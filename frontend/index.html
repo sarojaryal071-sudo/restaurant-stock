@@ -510,7 +510,14 @@
   <div class="modal-overlay" id="adjustReasonModalOverlay" data-no-dismiss>
     <div class="modal-card" style="max-width:520px">
       <div class="modal-title">Reason for Changes</div>
+      <div class="adjust-reason-bulk-row">
+        <label class="field-label" for="adjustReasonBulkSelect">Same reason for all</label>
+        <select class="adjust-reason-select" id="adjustReasonBulkSelect">
+          <option value="">-- Select reason --</option>
+        </select>
+      </div>
       <div id="adjustReasonList"></div>
+      <button class="btn btn-ghost adjust-reason-discard-link" id="adjustReasonDiscard">Discard changes</button>
       <div class="modal-actions">
         <button class="btn btn-ghost" id="adjustReasonCancel">Cancel</button>
         <button class="btn btn-gold" id="adjustReasonConfirm" disabled>Save Changes</button>

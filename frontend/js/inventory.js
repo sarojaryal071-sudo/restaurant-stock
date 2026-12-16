@@ -517,8 +517,17 @@ const arModalOverlay = document.getElementById('adjustReasonModalOverlay');
 const arList = document.getElementById('adjustReasonList');
 const arConfirmBtn = document.getElementById('adjustReasonConfirm');
 const arCancelBtn = document.getElementById('adjustReasonCancel');
+const arBulkSelect = document.getElementById('adjustReasonBulkSelect');
+const arDiscardLink = document.getElementById('adjustReasonDiscard');
+
+// Scroll position of the inventory list at the moment the modal opened,
+// so Cancel (and the Discard link inside the modal) can put the user
+// back where they were instead of appearing to jump to the top - see
+// the restore in arCancelBtn and arDiscardLink below.
+let arSavedScrollY = 0;
 
 function openAdjustReasonModal(updates) {
+  arSavedScrollY = window.scrollY;
   pendingAdjustmentUpdates = updates;
   arList.innerHTML = '';
   updates.forEach(u => {
@@ -529,6 +538,7 @@ function openAdjustReasonModal(updates) {
     row.className = 'adjust-reason-row';
     row.dataset.itemId = u.itemId;
     const direction = u.quantity > oldQty ? 'increase' : 'decrease';
+    row.dataset.direction = direction;
     const reasons = (appConfig.adjustmentReasons && appConfig.adjustmentReasons[direction]) || [];
     row.innerHTML = `
       <div class="adjust-reason-header">
@@ -552,9 +562,33 @@ function openAdjustReasonModal(updates) {
     note.addEventListener('input', validateAdjustReasonForm);
     arList.appendChild(row);
   });
+  populateBulkReasonSelect();
   validateAdjustReasonForm();
   openModal(arModalOverlay);
 }
+
+function populateBulkReasonSelect() {
+  const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
+  const dec = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.decrease) || [];
+  const group = (label, reasons, direction) => reasons.length
+    ? `<optgroup label="${escapeHtml(label)}">${reasons.map(r => `<option value="${direction}|${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('')}</optgroup>`
+    : '';
+  arBulkSelect.innerHTML = '<option value="">-- Select reason --</option>' + group('Increase', inc, 'increase') + group('Decrease', dec, 'decrease');
+}
+
+arBulkSelect.addEventListener('change', () => {
+  if (!arBulkSelect.value) return;
+  const sepIdx = arBulkSelect.value.indexOf('|');
+  const direction = arBulkSelect.value.slice(0, sepIdx);
+  const value = arBulkSelect.value.slice(sepIdx + 1);
+  arList.querySelectorAll('.adjust-reason-row').forEach(row => {
+    if (row.dataset.direction !== direction) return;
+    const sel = row.querySelector('.adjust-reason-select');
+    sel.value = value;
+    sel.dispatchEvent(new Event('change'));
+  });
+  arBulkSelect.value = '';
+});
 
 function validateAdjustReasonForm() {
   const rows = arList.querySelectorAll('.adjust-reason-row');
@@ -571,6 +605,13 @@ function validateAdjustReasonForm() {
 arCancelBtn.addEventListener('click', () => {
   closeModal(arModalOverlay);
   pendingAdjustmentUpdates = [];
+  window.scrollTo(0, arSavedScrollY);
+});
+
+arDiscardLink.addEventListener('click', () => {
+  closeModal(arModalOverlay);
+  pendingAdjustmentUpdates = [];
+  discardChanges(arSavedScrollY);
 });
 
       arConfirmBtn.addEventListener('click', async () => {
