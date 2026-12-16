@@ -1,0 +1,240 @@
+'use strict';
+
+/**
+ * Covers the requireAuth rewrite: the 5-DB-round-trip-per-request
+ * sequence (settings lookup, session lookup, role lookup, 2 permission
+ * queries) replaced by a single joined query plus a short-lived,
+ * token-keyed cache. These are the two correctness properties the task
+ * explicitly calls for, since caching introduces a staleness window
+ * that didn't exist before:
+ *   - a deactivated user is rejected on the very next request
+ *   - a permission change applies on the very next request after saving
+ *
+ * Needs a real throwaway Postgres database (requireAuth runs real SQL).
+ * Skips cleanly if one isn't reachable so `npm test` stays green with
+ * no Postgres running.
+ *
+ * Run with: node --test test/
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { v4: uuidv4 } = require('uuid');
+const { setDatabaseUrl, canConnect } = require('./helpers/testDb');
+
+const TEST_DB_URL = process.env.TEST_AUTH_DATABASE_URL
+  || 'postgresql://stockspeed:stockspeed@localhost:5432/stockspeed_auth';
+
+let dbReady = false;
+let query, transaction, requireAuth, clearAuthCache, clearAllAuthCaches, runMigrations;
+let permissionsRepository;
+
+function makeRes() {
+  const res = {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  };
+  return res;
+}
+
+async function callRequireAuth(token) {
+  const req = { body: { token }, query: {} };
+  const res = makeRes();
+  let nextCalled = false;
+  await requireAuth(req, res, () => { nextCalled = true; });
+  return { req, res, nextCalled };
+}
+
+async function countQueries(fn) {
+  const { Client } = require('pg');
+  const original = Client.prototype.query;
+  let count = 0;
+  Client.prototype.query = function (...args) {
+    count++;
+    return original.apply(this, args);
+  };
+  try {
+    const result = await fn();
+    return { result, count };
+  } finally {
+    Client.prototype.query = original;
+  }
+}
+
+async function seedRestaurantAndUser({ role = 'staff', isActive = true } = {}) {
+  const restaurantId = uuidv4();
+  const userId = uuidv4();
+  await query(
+    `INSERT INTO restaurants (id, name, created_at) VALUES ($1, 'Test Restaurant', NOW())`,
+    [restaurantId]
+  );
+  await query(
+    `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, created_at)
+     VALUES ($1, 'Test User', $2, $3, $4, 'x', $5, NOW())`,
+    [userId, `user-${userId}`, role, restaurantId, isActive]
+  );
+  return { restaurantId, userId };
+}
+
+async function createSessionToken(userId, restaurantId, { expiresInMs = 24 * 60 * 60 * 1000 } = {}) {
+  const token = uuidv4();
+  await query(
+    `INSERT INTO sessions (id, user_id, restaurant_id, token, created_at, expires_at)
+     VALUES ($1, $2, $3, $4, NOW(), $5)`,
+    [uuidv4(), userId, restaurantId, token, new Date(Date.now() + expiresInMs).toISOString()]
+  );
+  return token;
+}
+
+test.before(async () => {
+  dbReady = await canConnect(TEST_DB_URL);
+  if (!dbReady) return;
+
+  setDatabaseUrl(TEST_DB_URL);
+  ({ query, transaction } = require('../database'));
+  ({ requireAuth, clearAuthCache, clearAllAuthCaches } = require('../auth'));
+  ({ runMigrations } = require('../migration'));
+  permissionsRepository = require('../src/permissions/permissions.repository');
+
+  await query(`
+    DROP SCHEMA public CASCADE;
+    CREATE SCHEMA public;
+  `);
+  await runMigrations();
+  // requireAuth's token branch only runs when this setting is 'true'.
+  await query(
+    `INSERT INTO settings (key, value) VALUES ('requireAuth', 'true')
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+  );
+});
+
+test.after(async () => {
+  if (!dbReady) return;
+  const { pool } = require('../database');
+  await pool.end();
+});
+
+test('missing token is rejected (unchanged behaviour)', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  const { res, nextCalled } = await callRequireAuth(undefined);
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.code, 'UNAUTHORIZED');
+});
+
+test('invalid token is rejected (unchanged behaviour)', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  const { res, nextCalled } = await callRequireAuth('not-a-real-token');
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 401);
+});
+
+test('valid token resolves the same role + permissions as the old per-request lookup', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'manager' });
+  const token = await createSessionToken(userId, restaurantId);
+
+  // New restaurants only get role_permissions rows seeded by migration's
+  // one-time loop over restaurants that existed at migration time;
+  // seed this one explicitly, same as a real restaurant-creation flow.
+  const expected = await permissionsRepository.getAllDefinitions(false);
+  for (const def of expected) {
+    await permissionsRepository.upsertRolePermission(restaurantId, 'manager', def.module, def.permission, true);
+  }
+
+  const { req, nextCalled } = await callRequireAuth(token);
+
+  assert.equal(nextCalled, true);
+  assert.equal(req.auth.userId, userId);
+  assert.equal(req.auth.restaurantId, restaurantId);
+  assert.equal(req.auth.role, 'manager');
+  // Manager gets every enabled definition set to true (migration's seed).
+  for (const def of expected) {
+    assert.equal(req.auth.permissions[def.module][def.permission], true,
+      `expected manager permission ${def.module}.${def.permission} to be true`);
+  }
+});
+
+test('a cache hit costs far fewer queries than a cache miss', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
+  const token = await createSessionToken(userId, restaurantId);
+
+  const miss = await countQueries(() => callRequireAuth(token));
+  assert.equal(miss.result.nextCalled, true);
+
+  const hit = await countQueries(() => callRequireAuth(token));
+  assert.equal(hit.result.nextCalled, true);
+
+  // Cache miss: 1 settings lookup (first time) + 1 joined query = 2.
+  // Cache hit: 1 tiny liveness/freshness check = 1.
+  assert.ok(hit.count < miss.count,
+    `expected a cache hit (${hit.count} queries) to cost fewer queries than a miss (${miss.count})`);
+  assert.ok(hit.count <= 1, `expected a cache hit to cost at most 1 query, got ${hit.count}`);
+});
+
+test('a deactivated user is rejected on the next request', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff', isActive: true });
+  const token = await createSessionToken(userId, restaurantId);
+
+  const first = await callRequireAuth(token);
+  assert.equal(first.nextCalled, true, 'active user should be let through');
+
+  await query(`UPDATE users SET is_active = FALSE WHERE id = $1`, [userId]);
+
+  const second = await callRequireAuth(token);
+  assert.equal(second.nextCalled, false, 'deactivated user must be rejected on the very next request');
+  assert.equal(second.res.statusCode, 401);
+});
+
+test('a permission change applies on the next request after saving', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
+  const token = await createSessionToken(userId, restaurantId);
+
+  const before = await callRequireAuth(token);
+  assert.equal(before.req.auth.permissions.recipes.edit, false, 'staff defaults to no recipes.edit');
+
+  await permissionsRepository.upsertRolePermission(restaurantId, 'staff', 'recipes', 'edit', true);
+
+  const after = await callRequireAuth(token);
+  assert.equal(after.nextCalled, true);
+  assert.equal(after.req.auth.permissions.recipes.edit, true,
+    'permission change must be visible on the very next request, not after the cache TTL');
+});
+
+test('logout clears the cache entry for that token', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { deleteSession } = require('../auth');
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
+  const token = await createSessionToken(userId, restaurantId);
+
+  await callRequireAuth(token); // populate cache
+  await deleteSession(token);
+
+  const after = await callRequireAuth(token);
+  assert.equal(after.nextCalled, false, 'a logged-out token must not be served from cache');
+  assert.equal(after.res.statusCode, 401);
+});
+
+test('legacy no-token mode (requireAuth setting not "true") still resolves staff permissions', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  await query(`UPDATE settings SET value = 'false' WHERE key = 'requireAuth'`);
+  try {
+    const { req, nextCalled } = await callRequireAuth(undefined);
+    assert.equal(nextCalled, true);
+    assert.equal(req.auth.role, 'staff');
+    assert.ok(req.auth.restaurantId, 'should resolve to some restaurant');
+  } finally {
+    await query(`UPDATE settings SET value = 'true' WHERE key = 'requireAuth'`);
+  }
+});

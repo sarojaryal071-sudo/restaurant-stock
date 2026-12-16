@@ -11,6 +11,48 @@ function hashPin(pin) {
 }
 
 // -------------------------------------------------------------------
+// requireAuth cache
+//
+// Keyed by session token. Caches the resolved role + permissions for up
+// to CACHE_TTL_MS so a repeat request skips the permission-definitions
+// join entirely. Every request still confirms, with one small indexed
+// lookup, that the account is still active and that role_permissions
+// hasn't changed since the entry was cached - so a deactivation or a
+// permission save takes effect on the very next request rather than
+// waiting out the TTL.
+// -------------------------------------------------------------------
+const CACHE_TTL_MS = 30 * 1000;
+const authCache = new Map();
+let settingCache = { value: null, cachedAt: 0 };
+
+function clearAuthCache(token) {
+  authCache.delete(token);
+}
+
+function clearAllAuthCaches() {
+  authCache.clear();
+  settingCache = { value: null, cachedAt: 0 };
+}
+
+const sweepTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [token, entry] of authCache) {
+    if (now - entry.cachedAt > CACHE_TTL_MS) authCache.delete(token);
+  }
+}, 60 * 1000);
+if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
+
+function buildPermissions(rows) {
+  const permissions = {};
+  for (const row of rows) {
+    if (!row.module) continue;
+    if (!permissions[row.module]) permissions[row.module] = {};
+    permissions[row.module][row.permission] = row.allowed;
+  }
+  return permissions;
+}
+
+// -------------------------------------------------------------------
 // Session helpers
 // -------------------------------------------------------------------
 async function createSession(userId, restaurantId) {
@@ -37,6 +79,7 @@ async function validateSession(token) {
 
 async function deleteSession(token) {
   await query(`DELETE FROM sessions WHERE token = $1`, [token]);
+  clearAuthCache(token);
 }
 
 
@@ -119,15 +162,35 @@ async function logout(req, res) {
 // -------------------------------------------------------------------
 // Middleware: requireAuth
 // -------------------------------------------------------------------
-async function requireAuth(req, res, next) {
+async function getRequireAuthSetting() {
+  const now = Date.now();
+  if (settingCache.value !== null && (now - settingCache.cachedAt) < CACHE_TTL_MS) {
+    return settingCache.value;
+  }
   const settingRes = await query(`SELECT value FROM settings WHERE key = 'requireAuth'`);
-  const requireAuthSetting = settingRes.rows.length > 0 ? settingRes.rows[0].value : 'false';
+  const value = settingRes.rows.length > 0 ? settingRes.rows[0].value : 'false';
+  settingCache = { value, cachedAt: now };
+  return value;
+}
+
+async function requireAuth(req, res, next) {
+  const requireAuthSetting = await getRequireAuthSetting();
 
   if (requireAuthSetting !== 'true') {
     try {
-      const restRes = await query(`SELECT id FROM restaurants ORDER BY created_at LIMIT 1`);
-      const restaurantId = restRes.rows.length > 0 ? restRes.rows[0].id : null;
-      const permissions = await permissionsService.getEffectivePermissions(restaurantId, 'staff');
+      const legacyRes = await query(`
+        WITH r AS (SELECT id FROM restaurants ORDER BY created_at LIMIT 1)
+        SELECT (SELECT id FROM r) AS restaurant_id, pd.module, pd.permission,
+               COALESCE(rp.allowed, FALSE) AS allowed
+        FROM permission_definitions pd
+        LEFT JOIN role_permissions rp
+          ON rp.module = pd.module AND rp.permission = pd.permission
+          AND rp.restaurant_id = (SELECT id FROM r) AND rp.role = 'staff'
+        WHERE pd.enabled = TRUE
+        ORDER BY pd.sort_order ASC
+      `);
+      const restaurantId = legacyRes.rows.length > 0 ? legacyRes.rows[0].restaurant_id : null;
+      const permissions = buildPermissions(legacyRes.rows);
       req.auth = { restaurantId, userId: null, role: 'staff', permissions };
       return next();
     } catch (err) {
@@ -141,22 +204,91 @@ async function requireAuth(req, res, next) {
     return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Missing authentication token.' });
   }
 
-  const session = await validateSession(token);
-  if (!session) {
+  const now = Date.now();
+  const cached = authCache.get(token);
+
+  if (cached && (now - cached.cachedAt) < CACHE_TTL_MS) {
+    const liveRes = await query(
+      `SELECT u.is_active,
+              (SELECT MAX(rp.updated_at) FROM role_permissions rp
+               WHERE rp.restaurant_id = $1 AND rp.role = $2) AS perms_updated_at
+       FROM users u WHERE u.id = $3`,
+      [cached.restaurantId, cached.role, cached.userId]
+    );
+    const live = liveRes.rows[0];
+    if (!live || !live.is_active) {
+      authCache.delete(token);
+      return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+    }
+    const livePermsUpdatedAt = live.perms_updated_at ? new Date(live.perms_updated_at).getTime() : null;
+    if (livePermsUpdatedAt === cached.permsUpdatedAt) {
+      req.auth = {
+        restaurantId: cached.restaurantId,
+        userId: cached.userId,
+        role: cached.role,
+        permissions: cached.permissions
+      };
+      return next();
+    }
+    authCache.delete(token);
+  }
+
+  const result = await query(
+    `WITH ctx AS (
+       SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = $1
+     )
+     SELECT ctx.user_id, ctx.restaurant_id, ctx.expires_at, ctx.role, ctx.is_active,
+            (SELECT MAX(rp2.updated_at) FROM role_permissions rp2
+             WHERE rp2.restaurant_id = ctx.restaurant_id AND rp2.role = ctx.role) AS perms_updated_at,
+            pd.module, pd.permission, COALESCE(rp.allowed, FALSE) AS allowed
+     FROM ctx
+     LEFT JOIN permission_definitions pd ON pd.enabled = TRUE
+     LEFT JOIN role_permissions rp
+       ON rp.module = pd.module AND rp.permission = pd.permission
+       AND rp.restaurant_id = ctx.restaurant_id AND rp.role = ctx.role
+     ORDER BY pd.sort_order ASC`,
+    [token]
+  );
+
+  if (result.rows.length === 0) {
     return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
   }
 
-  const userRes = await query(`SELECT role FROM users WHERE id = $1`, [session.userId]);
-  const role = userRes.rows.length > 0 ? (userRes.rows[0].role || 'staff') : 'staff';
-  const permissions = await permissionsService.getEffectivePermissions(session.restaurantId, role);
+  const first = result.rows[0];
+  if (new Date(first.expires_at) < new Date() || !first.is_active) {
+    authCache.delete(token);
+    return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+  }
 
-  req.auth = {
-    restaurantId: session.restaurantId,
-    userId: session.userId,
+  const role = first.role || 'staff';
+  const permissions = buildPermissions(result.rows);
+  const permsUpdatedAt = first.perms_updated_at ? new Date(first.perms_updated_at).getTime() : null;
+
+  authCache.set(token, {
+    restaurantId: first.restaurant_id,
+    userId: first.user_id,
     role,
-    permissions
-  };
+    permissions,
+    permsUpdatedAt,
+    cachedAt: now
+  });
+
+  req.auth = { restaurantId: first.restaurant_id, userId: first.user_id, role, permissions };
   next();
 }
 
-module.exports = { hashPin, createSession, validateSession, deleteSession, login, logout, requireAuth, getRestaurant };
+module.exports = {
+  hashPin,
+  createSession,
+  validateSession,
+  deleteSession,
+  login,
+  logout,
+  requireAuth,
+  getRestaurant,
+  clearAuthCache,
+  clearAllAuthCaches
+};
