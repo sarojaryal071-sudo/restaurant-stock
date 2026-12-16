@@ -77,6 +77,42 @@ function updateWasLink(nameEl, it) {
   link.textContent = `was ${it.lastConfirmedQty}`;
 }
 
+// Press-and-hold repeat for the +/- buttons (Bug 4 fix): a single
+// tap still changes the quantity by exactly one step (fired on
+// pointerdown, same as a click would be); holding the button repeats
+// the step every 120ms after an initial 400ms delay, then every 60ms
+// (twice as fast) once the button has been held for 1.5s in total.
+function attachHoldToRepeat(btn, step) {
+  let delayTimer = null;
+  let repeatTimer = null;
+  let pressing = false;
+
+  function stop() {
+    pressing = false;
+    if (delayTimer) { clearTimeout(delayTimer); delayTimer = null; }
+    if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+  }
+
+  btn.addEventListener('pointerdown', e => {
+    if (btn.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pressing = true;
+    step();
+    delayTimer = setTimeout(() => {
+      if (!pressing) return;
+      repeatTimer = setInterval(() => { if (pressing) step(); }, 120);
+      delayTimer = setTimeout(() => {
+        if (!pressing) return;
+        clearInterval(repeatTimer);
+        repeatTimer = setInterval(() => { if (pressing) step(); }, 60);
+      }, 1100);
+    }, 400);
+  });
+
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => btn.addEventListener(evt, stop));
+}
+
 function revertRow(iid) {
   const f = findItem(iid);
   if (!f) return;
@@ -103,7 +139,7 @@ function renderItemRowOrig(c, it) {
   mb.className = 'qty-btn minus';
   mb.setAttribute('aria-label', 'Decrease');
   mb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg>';
-  mb.addEventListener('click', e => { e.stopPropagation(); changeQty(it.id, -1); });
+  attachHoldToRepeat(mb, () => changeQty(it.id, -1));
         const qtyWrap = document.createElement('div');
         qtyWrap.className = 'qty-wrap';
 
@@ -129,6 +165,16 @@ function renderItemRowOrig(c, it) {
           setActive(it.id);
         });
 
+        qe.addEventListener('focus', () => qe.select());
+
+        qe.addEventListener('keydown', e => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          const inputs = Array.from(document.querySelectorAll('.qty-value.qty-input'));
+          const next = inputs[inputs.indexOf(qe) + 1];
+          if (next) { next.focus(); next.select(); } else { qe.blur(); }
+        });
+
         const remaining = document.createElement('div');
         remaining.className = 'qty-remaining';
         remaining.classList.add('hidden');
@@ -138,7 +184,7 @@ function renderItemRowOrig(c, it) {
   pb.className = 'qty-btn plus';
   pb.setAttribute('aria-label', 'Increase');
   pb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-  pb.addEventListener('click', e => { e.stopPropagation(); changeQty(it.id, 1); });
+  attachHoldToRepeat(pb, () => changeQty(it.id, 1));
         ctrls.appendChild(mb); ctrls.appendChild(qtyWrap); ctrls.appendChild(pb);
 
         const hasRemainder = Number(it.remainingVolume) > 0 || Math.floor(Number(it.qty)) !== Number(it.qty);
