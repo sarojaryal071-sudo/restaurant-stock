@@ -964,6 +964,7 @@ button {
   border-top: 1px solid var(--line);
   transition: background 0.2s ease;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .item-row.is-hidden-search {
@@ -1076,6 +1077,7 @@ button {
   border: 1px solid var(--line-strong);
   color: inherit;
   padding: 3px 4px;
+  touch-action: manipulation;
 }
 
 .qty-value.qty-input:focus {
@@ -1140,12 +1142,24 @@ button {
   border-radius: 50%;
   transition: background 0.15s ease, color 0.15s ease;
   flex-shrink: 0;
-  opacity: 0;
+  opacity: 1;
 }
 
-.item-row:hover .item-menu-btn,
-.item-menu-btn.context-open {
-  opacity: 1;
+/* Only hide the row menu button behind :hover on devices that can
+   actually hover with a precise pointer. On touch screens the first
+   tap was landing on an invisible button whose opacity: 1 only
+   applied after the tap was consumed as a simulated hover - iOS then
+   needed a second tap to register the click. Touch devices keep the
+   button visible at all times instead (see opacity: 1 above). */
+@media (hover: hover) and (pointer: fine) {
+  .item-menu-btn {
+    opacity: 0;
+  }
+
+  .item-row:hover .item-menu-btn,
+  .item-menu-btn.context-open {
+    opacity: 1;
+  }
 }
 
 .item-menu-btn:hover {
