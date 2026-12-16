@@ -118,6 +118,7 @@ function revertRow(iid) {
   if (!f) return;
   const { item } = f;
   item.qty = item.lastConfirmedQty;
+  delete item.elsewhereQty;
   updateItemRowUI(iid, item);
   updateOverview();
   updateDirty();
@@ -214,6 +215,7 @@ function renderItemRowOrig(c, it) {
   row.appendChild(ne);
   row.appendChild(ctrls);
   if (mnb) row.appendChild(mnb);
+  renderElsewhereBadge(row, it);
   return row;
 }
 
@@ -287,6 +289,7 @@ function changeQty(iid, delta) {
         row.classList.toggle('is-pending', it.qty !== it.lastConfirmedQty);
         const ne = row.querySelector('.item-name');
         if (ne) updateWasLink(ne, it);
+        renderElsewhereBadge(row, it);
       }
 
 function dirtyUpdates() {
@@ -312,7 +315,7 @@ function updateDirty() {
 }
 
 function revertAll() {
-  state.categories.forEach(c => c.items.forEach(it => { it.qty = it.lastConfirmedQty; }));
+  state.categories.forEach(c => c.items.forEach(it => { it.qty = it.lastConfirmedQty; delete it.elsewhereQty; }));
   render();
 }
 
@@ -736,40 +739,214 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
   }
 });
 
+      // -------------------------------------------------------------
+      // Stale-while-revalidate (Bug 5 fix)
+      //
+      // The cache (session or local) is shown instantly, but it is no
+      // longer treated as a reason to skip fetching: loadInventory()
+      // always goes to the server in the background, refreshInventoryFromServer()
+      // re-runs every 60s while the tab is visible and nothing is
+      // saving (and once more whenever the tab becomes visible again),
+      // and rows the user is actively editing are never overwritten -
+      // see mergeServerInventory()'s "elsewhere" tracking below.
+      // -------------------------------------------------------------
+      let inventoryPollTimer = null;
+      let expandedStateInitialized = false;
+
+      function initExpandedState() {
+        if (expandedStateInitialized) return;
+        expandedStateInitialized = true;
+        try { const r = localStorage.getItem(EXPANDED_KEY); expandedState = r ? JSON.parse(r) : {}; } catch (e) { expandedState = {}; }
+        if (!Object.keys(expandedState).length && state.categories[0]) expandedState[state.categories[0].id] = true;
+      }
+
+      function normalizeServerCategories(cats) {
+        const arr = (cats && Array.isArray(cats.categories)) ? cats.categories : (Array.isArray(cats) ? cats : []);
+        return arr.map(c => ({
+          id: c.id, name: c.name, icon: c.icon || 'default',
+          items: (c.items || []).map(it => ({
+            id: it.id, name: it.name, qty: Number(it.qty) || 0, custom: !!it.custom, unit: it.unit || undefined,
+            volume: it.volume !== undefined ? it.volume : undefined, volumeUnit: it.volumeUnit || undefined,
+            salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null,
+            remainingVolume: it.remainingVolume, remainingVolumeUnit: it.remainingVolumeUnit || null,
+            containerVolume: it.containerVolume, editable: it.editable, locked: it.locked
+          }))
+        }));
+      }
+
+      // Merge freshly-fetched server categories into state.categories.
+      // A row the user hasn't touched (qty === lastConfirmedQty) is
+      // simply replaced with the server's values. A row with an
+      // unsaved edit keeps that edit untouched; if the server's value
+      // for it has moved since we last confirmed it, elsewhereQty is
+      // set so the row can show "changed elsewhere: N" instead of
+      // silently overwriting what the user typed.
+      function mergeServerInventory(serverCats) {
+        if (!state.categories.length) {
+          state.categories = serverCats.map(c => ({ ...c, items: c.items.map(it => ({ ...it, lastConfirmedQty: it.qty })) }));
+          return;
+        }
+        const prevById = new Map();
+        state.categories.forEach(c => c.items.forEach(it => prevById.set(it.id, it)));
+
+        state.categories = serverCats.map(c => ({
+          id: c.id, name: c.name, icon: c.icon,
+          items: c.items.map(serverIt => {
+            const prev = prevById.get(serverIt.id);
+            if (!prev) return { ...serverIt, lastConfirmedQty: serverIt.qty };
+            const dirty = prev.qty !== prev.lastConfirmedQty;
+            if (!dirty) return { ...serverIt, qty: serverIt.qty, lastConfirmedQty: serverIt.qty };
+            const elsewhereQty = serverIt.qty !== prev.lastConfirmedQty ? serverIt.qty : prev.elsewhereQty;
+            const merged = { ...serverIt, qty: prev.qty, lastConfirmedQty: serverIt.qty };
+            if (elsewhereQty !== undefined) merged.elsewhereQty = elsewhereQty;
+            return merged;
+          })
+        }));
+      }
+
+      function structureMatches(prevCats, newCats) {
+        if (prevCats.length !== newCats.length) return false;
+        for (let i = 0; i < prevCats.length; i++) {
+          if (prevCats[i].id !== newCats[i].id) return false;
+          const pi = prevCats[i].items, ni = newCats[i].items;
+          if (pi.length !== ni.length) return false;
+          for (let j = 0; j < pi.length; j++) if (pi[j].id !== ni[j].id) return false;
+        }
+        return true;
+      }
+
+      function renderElsewhereBadge(row, item) {
+        const ne = row.querySelector('.item-name');
+        if (!ne) return;
+        let badge = ne.querySelector('.changed-elsewhere-badge');
+        if (item.elsewhereQty !== undefined && item.elsewhereQty !== null) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'changed-elsewhere-badge';
+            ne.appendChild(badge);
+          }
+          badge.textContent = `changed elsewhere: ${item.elsewhereQty}`;
+        } else if (badge) {
+          badge.remove();
+        }
+      }
+
+      // Patch a single row in place from the latest merged state,
+      // without disturbing a row that's mid-edit (dirty) or focused -
+      // unlike refreshItem(), this is safe to call on every row on
+      // every background refresh.
+      function refreshItemFromServer(id) {
+        const f = findItem(id);
+        if (!f) return;
+        const { item } = f;
+        const row = document.querySelector(`.item-row[data-item-id="${cssEscape(id)}"]`);
+        if (!row) return;
+        const dirty = item.qty !== item.lastConfirmedQty;
+
+        const ne = row.querySelector('.item-name');
+        if (ne) {
+          ne.innerHTML = escapeHtml(item.name) + (item.custom ? '<span class="custom-tag">Custom</span>' : '');
+          updateWasLink(ne, item);
+        }
+
+        const q = row.querySelector('.qty-value');
+        if (q && !dirty && document.activeElement !== q) {
+          q.value = item.qty;
+          q.className = 'qty-value qty-input ' + qtyClass(item.qty);
+        }
+
+        const rem = row.querySelector('.qty-remaining');
+        if (rem && !dirty) {
+          const hasRemainder = Number(item.remainingVolume) > 0 || Math.floor(Number(item.qty)) !== Number(item.qty);
+          if (item.remainingVolume !== undefined && item.remainingVolume !== null && item.remainingVolumeUnit && hasRemainder) {
+            const wholeUnits = Math.floor(Number(item.qty) || 0);
+            rem.textContent = formatStockRemainder(wholeUnits, item.unit, item.remainingVolume, item.remainingVolumeUnit);
+            rem.classList.remove('hidden');
+          } else {
+            rem.classList.add('hidden');
+          }
+        }
+
+        row.classList.toggle('is-pending', dirty);
+        row.dataset.itemName = item.name.toLowerCase();
+        renderElsewhereBadge(row, item);
+      }
+
+      function patchAllRows() {
+        state.categories.forEach(c => c.items.forEach(it => refreshItemFromServer(it.id)));
+        updateOverview();
+      }
+
+      async function refreshInventoryFromServer(isInitial) {
+        const prevStructure = state.categories.map(c => ({ id: c.id, items: c.items.map(it => ({ id: it.id })) }));
+        try {
+          const normalized = normalizeServerCategories(await api.loadStock());
+          const matches = structureMatches(prevStructure, normalized);
+          mergeServerInventory(normalized);
+          saveCache();
+          setSessionCache(CACHE_KEYS.inventory, state.categories);
+          if (matches && !isInitial) {
+            patchAllRows();
+          } else {
+            initExpandedState();
+            render();
+          }
+          applySearchFilter();
+          updateDirty();
+          setOnline(true);
+        } catch (e) {
+          if (isInitial) {
+            if (state.categories.length > 0) {
+              toast('Could not refresh inventory. Using cached data.', true);
+            } else {
+              document.getElementById('statusTitle').textContent = 'Could not load stock data';
+              document.getElementById('statusMsg').textContent = e.message || 'Something went wrong.';
+              document.getElementById('statusScreen').classList.remove('hidden');
+              document.getElementById('loadingScreen').classList.add('fade-out');
+              setOnline(false);
+              return;
+            }
+          }
+          setOnline(false);
+        }
+        if (isInitial) document.getElementById('loadingScreen').classList.add('fade-out');
+      }
+
+      function startInventoryPolling() {
+        if (inventoryPollTimer) return;
+        inventoryPollTimer = setInterval(() => {
+          if (document.hidden || isSaving) return;
+          refreshInventoryFromServer(false);
+        }, 60000);
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !isSaving) refreshInventoryFromServer(false);
+      });
+
       async function loadInventory() {
         document.getElementById('loadingText').textContent = 'Loading inventory…';
 
         const cachedInventory = getSessionCache(CACHE_KEYS.inventory);
+        let hadCache = false;
         if (cachedInventory) {
           state.categories = cachedInventory;
+          hadCache = true;
+        } else if (loadCache()) {
+          hadCache = true;
+        }
+
+        if (hadCache) {
+          initExpandedState();
           render();
           document.getElementById('loadingScreen').classList.add('fade-out');
           applySearchFilter();
           updateDirty();
           setOnline(true);
-          return;
         }
 
-        if (loadCache()) { render(); document.getElementById('loadingScreen').classList.add('fade-out'); applySearchFilter(); updateDirty(); }
-        try {
-          const cats = await api.loadStock();
-          const arr = (cats && Array.isArray(cats.categories)) ? cats.categories : (Array.isArray(cats) ? cats : []);
-          state.categories = arr.map(c => ({ id: c.id, name: c.name, icon: c.icon || 'default', items: (c.items || []).map(it => ({ id: it.id, name: it.name, qty: Number(it.qty) || 0, custom: !!it.custom, unit: it.unit || undefined, volume: it.volume !== undefined ? it.volume : undefined, volumeUnit: it.volumeUnit || undefined, salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null, remainingVolume: it.remainingVolume, remainingVolumeUnit: it.remainingVolumeUnit || null, containerVolume: it.containerVolume, editable: it.editable, locked: it.locked, lastConfirmedQty: Number(it.qty) || 0 })) }));
-          saveCache();
-          setSessionCache(CACHE_KEYS.inventory, state.categories);
-          render();
-        } catch (e) {
-          if (state.categories.length > 0) { toast('Could not refresh inventory. Using cached data.', true); }
-          else {
-            document.getElementById('statusTitle').textContent = 'Could not load stock data';
-            document.getElementById('statusMsg').textContent = e.message || 'Something went wrong.';
-            document.getElementById('statusScreen').classList.remove('hidden');
-            document.getElementById('loadingScreen').classList.add('fade-out'); return;
-          }
-        }
-        try { const r = localStorage.getItem(EXPANDED_KEY); expandedState = r ? JSON.parse(r) : {}; } catch (e) { expandedState = {}; }
-        if (!Object.keys(expandedState).length && state.categories[0]) expandedState[state.categories[0].id] = true;
-        setOnline(true); document.getElementById('loadingScreen').classList.add('fade-out');
+        await refreshInventoryFromServer(!hadCache);
+        startInventoryPolling();
       }
 
 // -------------------------------------------------------------------

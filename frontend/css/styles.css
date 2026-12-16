@@ -1014,6 +1014,13 @@ button {
   touch-action: manipulation;
 }
 
+.changed-elsewhere-badge {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(0.68rem, 2vw, 0.74rem);
+  color: var(--ember-1);
+}
+
 .qty-controls {
   display: flex;
   align-items: center;
