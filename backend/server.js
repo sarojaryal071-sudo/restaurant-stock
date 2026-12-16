@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
 const { login, logout, requireAuth, validateSession, getRestaurant } = require('./auth');
@@ -44,6 +45,14 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true
 }));
+
+// gzip/deflate every response over the default 1KB threshold - the
+// JSON API responses (loadStock's 46KB uncompressed for 200 items,
+// per the audit) are what this is actually for; server.js serves no
+// static frontend files (the frontend is deployed separately), so
+// there is nothing here to add Cache-Control/ETag static-asset rules
+// to.
+app.use(compression());
 
 app.use(express.json());
 
