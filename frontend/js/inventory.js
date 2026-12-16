@@ -166,7 +166,17 @@ function renderItemRowOrig(c, it) {
           setActive(it.id);
         });
 
-        qe.addEventListener('focus', () => qe.select());
+        qe.addEventListener('focus', () => {
+          // input[type=number] doesn't support real text selection in
+          // Chromium/WebKit - select() is a silent no-op on it. Toggling
+          // to text just long enough to select, then back, is the
+          // standard workaround; inputMode stays 'decimal' throughout so
+          // the numeric keypad is unaffected on mobile.
+          const t = qe.type;
+          qe.type = 'text';
+          qe.select();
+          qe.type = t;
+        });
 
         qe.addEventListener('keydown', e => {
           if (e.key !== 'Enter') return;
