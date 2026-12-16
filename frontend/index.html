@@ -285,6 +285,13 @@
         stroke="currentColor" stroke-width="2.5">
         <path d="M20 6L9 17l-5-5" />
       </svg><span class="fab-spinner"></span><span id="saveBtnLabel">Save Changes</span></button>
+    <div class="dirty-bar hidden" id="dirtyBar">
+      <span class="dirty-bar-count" id="dirtyBarCount">0 changes</span>
+      <div class="dirty-bar-actions">
+        <button class="btn btn-ghost" id="dirtyBarDiscard">Discard</button>
+        <button class="btn btn-gold" id="dirtyBarSave">Save changes</button>
+      </div>
+    </div>
     <button class="fab" id="fabAction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
         <path d="M12 5v14M5 12h14" />
       </svg><span id="fabActionLabel">Actions</span></button>

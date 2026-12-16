@@ -1001,6 +1001,19 @@ button {
   vertical-align: middle;
 }
 
+.was-link {
+  display: block;
+  margin-top: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: clamp(0.68rem, 2vw, 0.74rem);
+  color: var(--paper-dim);
+  text-decoration: underline;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .qty-controls {
   display: flex;
   align-items: center;
@@ -1551,10 +1564,46 @@ button {
 }
 
 .fab-save {
-  bottom: calc(var(--nav-height) + clamp(20px, 4vw, 28px) + var(--tap) + 14px);
-  background: linear-gradient(135deg, #6fcf87, #3fa85f 60%, #2c7a45);
-  color: #08210f;
-  box-shadow: 0 8px 24px rgba(79, 175, 95, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4);
+  /* Replaced by .dirty-bar below - the single floating pill couldn't
+     show a change count, Discard or Undo. Force-hidden rather than
+     removed so the unrelated code elsewhere that still toggles its
+     "hidden" class has no visible effect. */
+  display: none !important;
+}
+
+.dirty-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--nav-height);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--charcoal-2);
+  border-top: 1px solid var(--line-strong);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.dirty-bar-count {
+  font-size: clamp(0.82rem, 2.6vw, 0.92rem);
+  font-weight: 700;
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.dirty-bar-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.dirty-bar-actions .btn {
+  flex: none;
+  padding: 10px 16px;
+  touch-action: manipulation;
 }
 
 .fab-save .fab-spinner {
@@ -2178,6 +2227,45 @@ textarea.field-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--nav-height) + 24px);
+  transform: translateX(-50%) translateY(10px);
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(90vw, 420px);
+  background: var(--charcoal-3);
+  border: 1px solid var(--line-strong);
+  color: var(--paper);
+  padding: 10px 10px 10px 18px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.undo-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.undo-toast span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-toast .btn {
+  flex: none;
+  padding: 8px 14px;
+  touch-action: manipulation;
 }
 
 @media (min-width: 900px) {

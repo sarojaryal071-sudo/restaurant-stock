@@ -60,6 +60,33 @@ function renderCat(c) {
   return card;
 }
 
+function updateWasLink(nameEl, it) {
+  let link = nameEl.querySelector('.was-link');
+  const dirty = it.qty !== it.lastConfirmedQty;
+  if (!dirty) {
+    if (link) link.remove();
+    return;
+  }
+  if (!link) {
+    link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'was-link';
+    link.addEventListener('click', e => { e.stopPropagation(); revertRow(it.id); });
+    nameEl.appendChild(link);
+  }
+  link.textContent = `was ${it.lastConfirmedQty}`;
+}
+
+function revertRow(iid) {
+  const f = findItem(iid);
+  if (!f) return;
+  const { item } = f;
+  item.qty = item.lastConfirmedQty;
+  updateItemRowUI(iid, item);
+  updateOverview();
+  updateDirty();
+}
+
 function renderItemRowOrig(c, it) {
   const row = document.createElement('div');
   row.className = 'item-row' + (it.qty !== it.lastConfirmedQty ? ' is-pending' : '');
@@ -69,6 +96,7 @@ function renderItemRowOrig(c, it) {
   const ne = document.createElement('div');
   ne.className = 'item-name';
   ne.innerHTML = escapeHtml(it.name) + (it.custom ? '<span class="custom-tag">Custom</span>' : '');
+  updateWasLink(ne, it);
   const ctrls = document.createElement('div');
   ctrls.className = 'qty-controls';
   const mb = document.createElement('button');
@@ -211,6 +239,8 @@ function changeQty(iid, delta) {
         }
 
         row.classList.toggle('is-pending', it.qty !== it.lastConfirmedQty);
+        const ne = row.querySelector('.item-name');
+        if (ne) updateWasLink(ne, it);
       }
 
 function dirtyUpdates() {
@@ -227,13 +257,85 @@ function isDirtyFn() {
 
 function updateDirty() {
   isDirty = isDirtyFn();
-  if (currentPage === 'inventory') svBtn.classList.toggle('hidden', !isDirty);
+  if (currentPage === 'inventory') {
+    svBtn.classList.toggle('hidden', !isDirty);
+    const n = dirtyUpdates().length;
+    dirtyBar.classList.toggle('hidden', !isDirty);
+    dirtyBarCount.textContent = n + (n === 1 ? ' change' : ' changes');
+  }
 }
 
 function revertAll() {
   state.categories.forEach(c => c.items.forEach(it => { it.qty = it.lastConfirmedQty; }));
   render();
 }
+
+// -------------------------------------------------------------------
+// Discard bar + Undo (Bug 2 fix)
+//
+// discardChanges() wraps the existing revertAll() with a scroll
+// position save/restore (revertAll's render() rebuilds every row, and
+// on mobile a layout change below the fold otherwise reads as "jumped
+// to the top") and a 6-second Undo toast that restores the exact
+// snapshot of edits that was just discarded.
+// -------------------------------------------------------------------
+let undoSnapshot = null;
+let undoToastTimer = null;
+let undoToastEl = null;
+
+function clearUndoToast() {
+  if (undoToastTimer) { clearTimeout(undoToastTimer); undoToastTimer = null; }
+  if (undoToastEl) { undoToastEl.remove(); undoToastEl = null; }
+  undoSnapshot = null;
+}
+
+function showUndoToast(snapshot) {
+  clearUndoToast();
+  undoSnapshot = snapshot;
+  undoToastEl = document.createElement('div');
+  undoToastEl.className = 'undo-toast';
+  const label = document.createElement('span');
+  label.textContent = snapshot.length + (snapshot.length === 1 ? ' change discarded' : ' changes discarded');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-ghost';
+  btn.textContent = 'Undo';
+  btn.addEventListener('click', undoDiscard);
+  undoToastEl.appendChild(label);
+  undoToastEl.appendChild(btn);
+  document.body.appendChild(undoToastEl);
+  requestAnimationFrame(() => undoToastEl.classList.add('show'));
+  undoToastTimer = setTimeout(clearUndoToast, 6000);
+}
+
+function undoDiscard() {
+  if (!undoSnapshot) return;
+  const snapshot = undoSnapshot;
+  const scrollY = window.scrollY;
+  snapshot.forEach(u => {
+    const f = findItem(u.itemId);
+    if (f) f.item.qty = u.quantity;
+  });
+  render();
+  window.scrollTo(0, scrollY);
+  updateOverview();
+  updateDirty();
+  clearUndoToast();
+}
+
+function discardChanges(explicitScrollY) {
+  const snapshot = dirtyUpdates();
+  if (!snapshot.length) return;
+  const scrollY = explicitScrollY !== undefined ? explicitScrollY : window.scrollY;
+  revertAll();
+  window.scrollTo(0, scrollY);
+  showUndoToast(snapshot);
+}
+
+const dirtyBar = document.getElementById('dirtyBar');
+const dirtyBarCount = document.getElementById('dirtyBarCount');
+document.getElementById('dirtyBarDiscard').addEventListener('click', () => discardChanges());
+document.getElementById('dirtyBarSave').addEventListener('click', doSave);
 
 function setActive(iid) {
   if (activeItemId === iid) return;
@@ -264,7 +366,9 @@ document.addEventListener('click', e => {
         const { item } = f;
         const row = document.querySelector(`.item-row[data-item-id="${cssEscape(id)}"]`);
         if (!row) return;
-        row.querySelector('.item-name').innerHTML = escapeHtml(item.name) + (item.custom ? '<span class="custom-tag">Custom</span>' : '');
+        const ne = row.querySelector('.item-name');
+        ne.innerHTML = escapeHtml(item.name) + (item.custom ? '<span class="custom-tag">Custom</span>' : '');
+        updateWasLink(ne, item);
         const q = row.querySelector('.qty-value');
         if (q) {
           q.value = item.qty;
