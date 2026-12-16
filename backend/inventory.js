@@ -127,22 +127,30 @@ async function saveStock(req, res) {
     let changed;   // <--- declared here, before the transaction
 
     await transaction(async (tx) => {
-      // 1. Load current stock and item names for this restaurant
+      // 1. Load current stock, item names and valid reasons for this
+      // restaurant up front - everything the per-item loop below needs
+      // is already in memory, so it validates without any further
+      // round trips per item.
       const stockRows = await tx(
         `SELECT item_id, quantity FROM stocks WHERE restaurant_id = $1`,
         [restaurantId]
       );
-      const stockMap = {};
+      const stockMap = new Map();
       for (const r of stockRows.rows) {
-        stockMap[r.item_id] = parseFloat(r.quantity) || 0;
+        stockMap.set(r.item_id, parseFloat(r.quantity) || 0);
       }
 
       const itemRows = await tx(
         `SELECT id, name FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE`,
         [restaurantId]
       );
-      const itemMap = {};
-      for (const r of itemRows.rows) { itemMap[r.id] = r.name; }
+      const itemMap = new Map();
+      for (const r of itemRows.rows) { itemMap.set(r.id, r.name); }
+
+      const reasonRows = await tx(
+        `SELECT value, direction FROM inventory_adjustment_reasons WHERE enabled = TRUE`
+      );
+      const validReasons = new Set(reasonRows.rows.map(r => `${r.value}|${r.direction}`));
 
       // 2. Collect only items whose quantity actually changes, validate reasons
       changed = [];   // <--- initialized here
@@ -152,34 +160,26 @@ async function saveStock(req, res) {
         if (!itemId || isNaN(newQty)) continue;
 
         // Verify item exists and is not deleted
-        const itemRes = await tx(
-          `SELECT id FROM items WHERE id = $1 AND restaurant_id = $2 AND is_deleted = FALSE`,
-          [itemId, restaurantId]
-        );
-        if (itemRes.rows.length === 0) continue;
+        if (!itemMap.has(itemId)) continue;
 
-        const oldQty = stockMap[itemId] || 0;
+        const oldQty = stockMap.has(itemId) ? stockMap.get(itemId) : 0;
         if (newQty === oldQty) continue;   // no change → skip
 
         // Reason required for every change
         const reason = (upd.reason || '').trim();
-        if (!reason) throw { code: 'VALIDATION_ERROR', error: `Reason is required for item "${itemMap[itemId] || itemId}".` };
+        if (!reason) throw { code: 'VALIDATION_ERROR', error: `Reason is required for item "${itemMap.get(itemId) || itemId}".` };
 
         // Determine direction from quantity change
         const direction = newQty > oldQty ? 'increase' : 'decrease';
 
-        // Validate reason against the database – must exist, be enabled, and have the correct direction
-        const reasonCheck = await tx(
-          `SELECT id FROM inventory_adjustment_reasons WHERE value = $1 AND enabled = TRUE AND direction = $2`,
-          [reason, direction]
-        );
-        if (reasonCheck.rows.length === 0) {
-          throw { code: 'VALIDATION_ERROR', error: `Invalid reason "${reason}" for a ${direction} adjustment on item "${itemMap[itemId] || itemId}".` };
+        // Validate reason – must exist, be enabled, and have the correct direction
+        if (!validReasons.has(`${reason}|${direction}`)) {
+          throw { code: 'VALIDATION_ERROR', error: `Invalid reason "${reason}" for a ${direction} adjustment on item "${itemMap.get(itemId) || itemId}".` };
         }
 
         // Special handling for "other" reasons – note required
         if (reason.startsWith('other_') && !(upd.note || '').trim()) {
-          throw { code: 'VALIDATION_ERROR', error: `A note is required when reason is "Other" for item "${itemMap[itemId] || itemId}".` };
+          throw { code: 'VALIDATION_ERROR', error: `A note is required when reason is "Other" for item "${itemMap.get(itemId) || itemId}".` };
         }
 
         changed.push({ itemId, oldQty, newQty, reason, note: (upd.note || '').trim() });
@@ -195,33 +195,58 @@ async function saveStock(req, res) {
         [adjId, restaurantId, userId || null]
       );
 
-      // 5. Update stocks and create adjustment item rows
-      for (const c of changed) {
-        const diff = c.newQty - c.oldQty;
+      // 5. Upsert stocks (set absolute quantity) in two batched
+      // statements - one for items that already have a stocks row
+      // (UPDATE), one for items that don't (INSERT) - instead of a
+      // per-item existence check + per-item write.
+      const toUpdate = changed.filter(c => stockMap.has(c.itemId));
+      const toInsert = changed.filter(c => !stockMap.has(c.itemId));
 
-        // Upsert stock (set absolute quantity)
-        const stockRes = await tx(
-          `SELECT id FROM stocks WHERE item_id = $1 AND restaurant_id = $2`,
-          [c.itemId, restaurantId]
-        );
-        if (stockRes.rows.length > 0) {
-          await tx(
-            `UPDATE stocks SET quantity = $1, updated_at = NOW() WHERE item_id = $2 AND restaurant_id = $3`,
-            [Math.max(0, c.newQty), c.itemId, restaurantId]
-          );
-        } else {
-          await tx(
-            `INSERT INTO stocks (id, item_id, restaurant_id, quantity, updated_at)
-             VALUES ($1, $2, $3, $4, NOW())`,
-            [uuidv4(), c.itemId, restaurantId, Math.max(0, c.newQty)]
-          );
+      if (toUpdate.length > 0) {
+        const rowsSql = [];
+        const params = [restaurantId];
+        let i = 2;
+        for (const c of toUpdate) {
+          rowsSql.push(`($${i++}::uuid, $${i++}::numeric)`);
+          params.push(c.itemId, Math.max(0, c.newQty));
         }
+        await tx(
+          `UPDATE stocks AS s SET quantity = v.quantity, updated_at = NOW()
+           FROM (VALUES ${rowsSql.join(', ')}) AS v(item_id, quantity)
+           WHERE s.item_id = v.item_id AND s.restaurant_id = $1`,
+          params
+        );
+      }
 
-        // Record adjustment item
+      if (toInsert.length > 0) {
+        const rowsSql = [];
+        const params = [];
+        let i = 1;
+        for (const c of toInsert) {
+          rowsSql.push(`($${i++}, $${i++}, $${i++}, $${i++}, NOW())`);
+          params.push(uuidv4(), c.itemId, restaurantId, Math.max(0, c.newQty));
+        }
+        await tx(
+          `INSERT INTO stocks (id, item_id, restaurant_id, quantity, updated_at)
+           VALUES ${rowsSql.join(', ')}`,
+          params
+        );
+      }
+
+      // 6. Record every adjustment item in one batched insert.
+      {
+        const rowsSql = [];
+        const params = [];
+        let i = 1;
+        for (const c of changed) {
+          const diff = c.newQty - c.oldQty;
+          rowsSql.push(`($${i++}, $${i++}, $${i++}, $${i++}, $${i++}, $${i++}, $${i++}, $${i++})`);
+          params.push(uuidv4(), adjId, c.itemId, c.oldQty, c.newQty, diff, c.reason, c.note || null);
+        }
         await tx(
           `INSERT INTO inventory_adjustment_items (id, adjustment_id, item_id, old_quantity, new_quantity, difference, reason, note)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [uuidv4(), adjId, c.itemId, c.oldQty, c.newQty, diff, c.reason, c.note || null]
+           VALUES ${rowsSql.join(', ')}`,
+          params
         );
       }
     });
