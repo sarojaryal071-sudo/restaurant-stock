@@ -110,6 +110,10 @@ async function snapshot(restaurantId) {
      ORDER BY ai.item_id`,
     [restaurantId]
   );
+  const logs = await query(
+    `SELECT action, details FROM logs WHERE restaurant_id = $1 AND action = 'BATCH_SAVE'`,
+    [restaurantId]
+  );
   return {
     stocks: stocks.rows.map(r => ({ itemId: r.item_id, quantity: Number(r.quantity) })),
     adjustmentItems: items.rows.map(r => ({
@@ -119,7 +123,8 @@ async function snapshot(restaurantId) {
       difference: Number(r.difference),
       reason: r.reason,
       note: r.note
-    }))
+    })),
+    batchSaveLogs: logs.rows.map(r => r.details)
   };
 }
 
@@ -202,6 +207,7 @@ for (const negativeStockAllowed of [false, true]) {
     const newByPos = normalizeByPosition(newSnapshot, itemIds2);
     assert.deepEqual(newByPos.stocks, oldByPos.stocks, 'resulting stock quantities must match');
     assert.deepEqual(newByPos.adjustmentItems, oldByPos.adjustmentItems, 'adjustment rows must match');
+    assert.deepEqual(newSnapshot.batchSaveLogs, oldSnapshot.batchSaveLogs, 'the BATCH_SAVE log entry must match too');
 
     assert.ok(newQueryCount <= 10,
       `expected saving ${ITEM_COUNT} items to take at most 10 DB round trips, got ${newQueryCount}`);
@@ -231,6 +237,50 @@ test('both old and new reject an "other" reason with no note, identically', asyn
   await resetSchema();
   const seededNew = await freshRestaurantWithItems();
   const updatesNew = [{ itemId: seededNew.itemIds[0], quantity: 999, reason: 'other_increase' }];
+  const newReq = { auth: { restaurantId: seededNew.restaurantId, userId: seededNew.userId }, body: { updates: updatesNew } };
+  const newRes = makeRes();
+  await saveStock(newReq, newRes);
+
+  assert.equal(oldRes.body.code, 'VALIDATION_ERROR');
+  assert.deepEqual(newRes.body, oldRes.body);
+});
+
+test('both old and new reject a decrease-only reason used for an increase, identically', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_STOCK_DATABASE_URL)');
+
+  await resetSchema();
+  const seededOld = await freshRestaurantWithItems();
+  // Item 0 starts at quantity 10; asking for 15 is an increase, but
+  // 'spillage' is a decrease-only reason.
+  const updatesOld = [{ itemId: seededOld.itemIds[0], quantity: 15, reason: 'spillage' }];
+  const oldReq = { auth: { restaurantId: seededOld.restaurantId, userId: seededOld.userId }, body: { updates: updatesOld } };
+  const oldRes = makeRes();
+  await saveStockOld(oldReq, oldRes);
+
+  await resetSchema();
+  const seededNew = await freshRestaurantWithItems();
+  const updatesNew = [{ itemId: seededNew.itemIds[0], quantity: 15, reason: 'spillage' }];
+  const newReq = { auth: { restaurantId: seededNew.restaurantId, userId: seededNew.userId }, body: { updates: updatesNew } };
+  const newRes = makeRes();
+  await saveStock(newReq, newRes);
+
+  assert.equal(oldRes.body.code, 'VALIDATION_ERROR');
+  assert.deepEqual(newRes.body, oldRes.body);
+});
+
+test('both old and new reject an unknown/disabled reason value, identically', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_STOCK_DATABASE_URL)');
+
+  await resetSchema();
+  const seededOld = await freshRestaurantWithItems();
+  const updatesOld = [{ itemId: seededOld.itemIds[0], quantity: 15, reason: 'not_a_real_reason' }];
+  const oldReq = { auth: { restaurantId: seededOld.restaurantId, userId: seededOld.userId }, body: { updates: updatesOld } };
+  const oldRes = makeRes();
+  await saveStockOld(oldReq, oldRes);
+
+  await resetSchema();
+  const seededNew = await freshRestaurantWithItems();
+  const updatesNew = [{ itemId: seededNew.itemIds[0], quantity: 15, reason: 'not_a_real_reason' }];
   const newReq = { auth: { restaurantId: seededNew.restaurantId, userId: seededNew.userId }, body: { updates: updatesNew } };
   const newRes = makeRes();
   await saveStock(newReq, newRes);

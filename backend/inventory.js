@@ -126,14 +126,22 @@ async function saveStock(req, res) {
 
     let changed;   // <--- declared here, before the transaction
 
+    // Only the items actually in this batch are needed - scope the
+    // stock/item lookups to them with = ANY($1) instead of pulling
+    // every item the restaurant has (which could be hundreds, for a
+    // save that touches 20).
+    const requestedItemIds = [...new Set(
+      updates.map(u => u.itemId).filter(id => typeof id === 'string' && id)
+    )];
+
     await transaction(async (tx) => {
-      // 1. Load current stock, item names and valid reasons for this
-      // restaurant up front - everything the per-item loop below needs
-      // is already in memory, so it validates without any further
-      // round trips per item.
+      // 1. Load current stock, item names and valid reasons for the
+      // items in this batch up front - everything the per-item loop
+      // below needs is already in memory, so it validates without any
+      // further round trips per item.
       const stockRows = await tx(
-        `SELECT item_id, quantity FROM stocks WHERE restaurant_id = $1`,
-        [restaurantId]
+        `SELECT item_id, quantity FROM stocks WHERE restaurant_id = $1 AND item_id = ANY($2)`,
+        [restaurantId, requestedItemIds]
       );
       const stockMap = new Map();
       for (const r of stockRows.rows) {
@@ -141,8 +149,8 @@ async function saveStock(req, res) {
       }
 
       const itemRows = await tx(
-        `SELECT id, name FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE`,
-        [restaurantId]
+        `SELECT id, name FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE AND id = ANY($2)`,
+        [restaurantId, requestedItemIds]
       );
       const itemMap = new Map();
       for (const r of itemRows.rows) { itemMap.set(r.id, r.name); }
@@ -249,9 +257,17 @@ async function saveStock(req, res) {
           params
         );
       }
+
+      // 7. Log entry is part of the same transaction now, instead of a
+      // separate call after commit - the log row and the stock change
+      // either both happen or neither does.
+      await tx(
+        `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
+         VALUES ($1, 'BATCH_SAVE', $2, $3, $4, NOW())`,
+        [uuidv4(), `Adjustment recorded for ${changed.length} items`, userId || null, restaurantId || null]
+      );
     });
 
-    await writeLog('BATCH_SAVE', `Adjustment recorded for ${changed.length} items`, restaurantId, userId);
     res.json({ ok: true });
   } catch (err) {
     if (err.code) return res.json({ ok: false, code: err.code, error: err.error });

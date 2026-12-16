@@ -1,14 +1,18 @@
 'use strict';
 
 /**
- * Covers the requireAuth rewrite: the 5-DB-round-trip-per-request
- * sequence (settings lookup, session lookup, role lookup, 2 permission
- * queries) replaced by a single joined query plus a short-lived,
- * token-keyed cache. These are the two correctness properties the task
- * explicitly calls for, since caching introduces a staleness window
- * that didn't exist before:
- *   - a deactivated user is rejected on the very next request
- *   - a permission change applies on the very next request after saving
+ * Covers the requireAuth + permissions-cache rewrite:
+ *   - requireAuth resolves a token with one joined query (session+user)
+ *     on a cache miss, and caches the session for up to 30s.
+ *   - permission definitions and each (restaurant, role) effective
+ *     permission set are cached in permissions.service.js, shared
+ *     across every token that resolves to that restaurant+role, and
+ *     cleared the instant they're saved.
+ *   - every cache hit still confirms is_active live (one tiny indexed
+ *     query) - the one deliberate exception to "0 queries on a hit",
+ *     because the clean fix needs a hook in backend/src/staff/*,
+ *     which is outside this task's scope. See auth.js's comment above
+ *     sessionCache for the full explanation.
  *
  * Needs a real throwaway Postgres database (requireAuth runs real SQL).
  * Skips cleanly if one isn't reachable so `npm test` stays green with
@@ -26,8 +30,8 @@ const TEST_DB_URL = process.env.TEST_AUTH_DATABASE_URL
   || 'postgresql://stockspeed:stockspeed@localhost:5432/stockspeed_auth';
 
 let dbReady = false;
-let query, transaction, requireAuth, clearAuthCache, clearAllAuthCaches, runMigrations;
-let permissionsRepository;
+let query, requireAuth, clearAllAuthCaches, deleteSession, runMigrations;
+let permissionsService, permissionsRepository, settingsService;
 
 function makeRes() {
   const res = {
@@ -93,10 +97,12 @@ test.before(async () => {
   if (!dbReady) return;
 
   setDatabaseUrl(TEST_DB_URL);
-  ({ query, transaction } = require('../database'));
-  ({ requireAuth, clearAuthCache, clearAllAuthCaches } = require('../auth'));
+  ({ query } = require('../database'));
+  ({ requireAuth, clearAllAuthCaches, deleteSession } = require('../auth'));
   ({ runMigrations } = require('../migration'));
+  permissionsService = require('../src/permissions/permissions.service');
   permissionsRepository = require('../src/permissions/permissions.repository');
+  settingsService = require('../src/settings/settings.service');
 
   await query(`
     DROP SCHEMA public CASCADE;
@@ -164,17 +170,40 @@ test('a cache hit costs far fewer queries than a cache miss', async (t) => {
   const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
   const token = await createSessionToken(userId, restaurantId);
 
+  // Cache miss, cold: 1 settings + 1 session join + 1 definitions + 1 role_permissions = 4.
   const miss = await countQueries(() => callRequireAuth(token));
   assert.equal(miss.result.nextCalled, true);
 
+  // Cache hit, warm: 1 tiny is_active liveness check, permissions served from the
+  // now-warm (restaurant, role) cache for 0 further queries.
   const hit = await countQueries(() => callRequireAuth(token));
   assert.equal(hit.result.nextCalled, true);
 
-  // Cache miss: 1 settings lookup (first time) + 1 joined query = 2.
-  // Cache hit: 1 tiny liveness/freshness check = 1.
   assert.ok(hit.count < miss.count,
     `expected a cache hit (${hit.count} queries) to cost fewer queries than a miss (${miss.count})`);
-  assert.ok(hit.count <= 1, `expected a cache hit to cost at most 1 query, got ${hit.count}`);
+  assert.ok(hit.count <= 1, `expected a cache hit to cost at most 1 query (the liveness check), got ${hit.count}`);
+});
+
+test('a second token for the same (restaurant, role) reuses the warm permissions cache', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+  const { restaurantId, userId: userId1 } = await seedRestaurantAndUser({ role: 'staff' });
+  const token1 = await createSessionToken(userId1, restaurantId);
+  await callRequireAuth(token1); // warms the (restaurantId, 'staff') permissions cache
+
+  const userId2 = uuidv4();
+  await query(
+    `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, created_at)
+     VALUES ($1, 'Second User', $2, 'staff', $3, 'x', TRUE, NOW())`,
+    [userId2, `user-${userId2}`, restaurantId]
+  );
+  const token2 = await createSessionToken(userId2, restaurantId);
+
+  // Brand new token (session cache miss) but the SAME restaurant+role, so
+  // permission resolution itself costs nothing: just the session join.
+  const result = await countQueries(() => callRequireAuth(token2));
+  assert.equal(result.result.nextCalled, true);
+  assert.equal(result.count, 1, 'a new session for an already-warm role should cost exactly the 1 session-join query');
 });
 
 test('a deactivated user is rejected on the next request', async (t) => {
@@ -193,7 +222,7 @@ test('a deactivated user is rejected on the next request', async (t) => {
   assert.equal(second.res.statusCode, 401);
 });
 
-test('a permission change applies on the next request after saving', async (t) => {
+test('a permission save (through permissions.service, like the real PATCH /api/permissions) applies on the next request', async (t) => {
   if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
   clearAllAuthCaches();
   const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
@@ -202,7 +231,7 @@ test('a permission change applies on the next request after saving', async (t) =
   const before = await callRequireAuth(token);
   assert.equal(before.req.auth.permissions.recipes.edit, false, 'staff defaults to no recipes.edit');
 
-  await permissionsRepository.upsertRolePermission(restaurantId, 'staff', 'recipes', 'edit', true);
+  await permissionsService.updateRolePermissions(restaurantId, 'staff', { recipes: { edit: true } });
 
   const after = await callRequireAuth(token);
   assert.equal(after.nextCalled, true);
@@ -210,10 +239,32 @@ test('a permission change applies on the next request after saving', async (t) =
     'permission change must be visible on the very next request, not after the cache TTL');
 });
 
-test('logout clears the cache entry for that token', async (t) => {
+test('toggling a permission definition clears the whole permissions cache', async (t) => {
   if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
   clearAllAuthCaches();
-  const { deleteSession } = require('../auth');
+  const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
+  const token = await createSessionToken(userId, restaurantId);
+
+  await callRequireAuth(token); // warm the cache
+  const defs = await permissionsRepository.getAllDefinitions(true);
+  const target = defs.find(d => d.module === 'recipes' && d.permission === 'view');
+  assert.ok(target, 'expected a recipes.view definition to exist');
+
+  await permissionsService.updateDefinitionEnabledBulk([{ definitionId: target.id, enabled: false }]);
+
+  const after = await callRequireAuth(token);
+  assert.equal(after.nextCalled, true);
+  assert.equal(after.req.auth.permissions.recipes.view, undefined,
+    'a disabled definition must disappear from effective permissions on the next request');
+
+  // restore, so later tests in this file aren't affected
+  await permissionsService.updateDefinitionEnabledBulk([{ definitionId: target.id, enabled: true }]);
+  clearAllAuthCaches();
+});
+
+test('logout clears the session cache for that token', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
   const { restaurantId, userId } = await seedRestaurantAndUser({ role: 'staff' });
   const token = await createSessionToken(userId, restaurantId);
 
@@ -223,6 +274,35 @@ test('logout clears the cache entry for that token', async (t) => {
   const after = await callRequireAuth(token);
   assert.equal(after.nextCalled, false, 'a logged-out token must not be served from cache');
   assert.equal(after.res.statusCode, 401);
+});
+
+test('cache clears when settings are saved', async (t) => {
+  if (!dbReady) return t.skip('no reachable test database (set TEST_AUTH_DATABASE_URL)');
+  clearAllAuthCaches();
+
+  // Warm the requireAuth-setting cache at 'true' (any call - with or
+  // without a token - reads and caches the setting first).
+  await callRequireAuth(undefined);
+  // Simulate the setting being flipped out from under the cache (there
+  // is no in-app write path for this particular global key - see the
+  // comment in settings.service.js).
+  await query(`UPDATE settings SET value = 'false' WHERE key = 'requireAuth'`);
+
+  // Still cached as 'true' - a token-less request still takes the
+  // token branch and is rejected for having no token.
+  const stillCached = await callRequireAuth(undefined);
+  assert.equal(stillCached.res.statusCode, 401);
+
+  // Any settings save clears the requireAuth-setting cache.
+  const { restaurantId } = await seedRestaurantAndUser({ role: 'staff' });
+  await settingsService.updateSection(restaurantId, 'inventoryBehaviour', { negativeStockAllowed: false, showNegativeWarning: true });
+
+  const afterSave = await callRequireAuth(undefined);
+  assert.equal(afterSave.nextCalled, true, 'after a settings save, the fresh requireAuth=false value must be picked up');
+  assert.equal(afterSave.req.auth.role, 'staff');
+
+  await query(`UPDATE settings SET value = 'true' WHERE key = 'requireAuth'`);
+  clearAllAuthCaches();
 });
 
 test('legacy no-token mode (requireAuth setting not "true") still resolves staff permissions', async (t) => {

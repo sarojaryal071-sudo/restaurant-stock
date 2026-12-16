@@ -11,46 +11,59 @@ function hashPin(pin) {
 }
 
 // -------------------------------------------------------------------
-// requireAuth cache
+// requireAuth caches (per server process - a second server instance,
+// or a restart, starts cold and rebuilds these from the database; they
+// are never shared or persisted).
 //
-// Keyed by session token. Caches the resolved role + permissions for up
-// to CACHE_TTL_MS so a repeat request skips the permission-definitions
-// join entirely. Every request still confirms, with one small indexed
-// lookup, that the account is still active and that role_permissions
-// hasn't changed since the entry was cached - so a deactivation or a
-// permission save takes effect on the very next request rather than
-// waiting out the TTL.
+// - settingCache: the global 'requireAuth' setting. TTL 30s.
+// - sessionCache: token -> { userId, restaurantId, role }, TTL 30s.
+//   Permissions themselves are NOT stored here - they're resolved via
+//   permissionsService.getEffectivePermissions(restaurantId, role),
+//   which has its own cache shared across every token that resolves
+//   to the same restaurant+role (see permissions.service.js).
+//
+// On a cache hit, requireAuth still confirms with one small indexed
+// lookup that the account is still active, because that's the one
+// piece of state that can change without any hook this module can
+// reach: staff deactivation lives in backend/src/staff/*, which is
+// outside this task's scope, so there's no in-scope place to call
+// clearSessionCache(token) from the instant someone is deactivated.
+// That one query is the deliberate exception to "0 queries on a
+// cache hit" - without it, "deactivated user rejected on the very
+// next request" could only be guaranteed after the cache's TTL
+// expires. The clean fix is a one-line call to clearSessionCache
+// (or clearAllSessionCaches) from staff.service.js's updateStaff.
+//
+// PIN changes need no invalidation at all: the PIN itself is never
+// part of a cached entry. "Role change" has no invalidation hook for
+// the same reason as deactivation, but it's moot today - nothing in
+// this codebase changes a user's role after creation.
 // -------------------------------------------------------------------
 const CACHE_TTL_MS = 30 * 1000;
-const authCache = new Map();
+const sessionCache = new Map();
 let settingCache = { value: null, cachedAt: 0 };
 
-function clearAuthCache(token) {
-  authCache.delete(token);
+function clearSessionCache(token) {
+  sessionCache.delete(token);
+}
+
+function clearRequireAuthSettingCache() {
+  settingCache = { value: null, cachedAt: 0 };
 }
 
 function clearAllAuthCaches() {
-  authCache.clear();
-  settingCache = { value: null, cachedAt: 0 };
+  sessionCache.clear();
+  clearRequireAuthSettingCache();
+  permissionsService.clearAllPermissionCaches();
 }
 
 const sweepTimer = setInterval(() => {
   const now = Date.now();
-  for (const [token, entry] of authCache) {
-    if (now - entry.cachedAt > CACHE_TTL_MS) authCache.delete(token);
+  for (const [token, entry] of sessionCache) {
+    if (now - entry.cachedAt > CACHE_TTL_MS) sessionCache.delete(token);
   }
 }, 60 * 1000);
 if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
-
-function buildPermissions(rows) {
-  const permissions = {};
-  for (const row of rows) {
-    if (!row.module) continue;
-    if (!permissions[row.module]) permissions[row.module] = {};
-    permissions[row.module][row.permission] = row.allowed;
-  }
-  return permissions;
-}
 
 // -------------------------------------------------------------------
 // Session helpers
@@ -79,10 +92,8 @@ async function validateSession(token) {
 
 async function deleteSession(token) {
   await query(`DELETE FROM sessions WHERE token = $1`, [token]);
-  clearAuthCache(token);
+  clearSessionCache(token);
 }
-
-
 
 // -------------------------------------------------------------------
 // Helper: get a restaurant object by ID
@@ -122,17 +133,25 @@ async function login(req, res) {
 
   const user = userRes.rows[0];
   const role = user.role || 'staff';
-  const restaurant = await getRestaurant(user.restaurant_id);
+
+  // Restaurant lookup and permission resolution don't depend on each
+  // other - run them together instead of one after the other. Session
+  // creation needs user.id/restaurant_id, which are already in hand,
+  // so it joins the same Promise.all rather than waiting on either.
+  const [restaurant, permissions, token] = await Promise.all([
+    getRestaurant(user.restaurant_id),
+    permissionsService.getEffectivePermissions(user.restaurant_id, role),
+    createSession(user.id, user.restaurant_id)
+  ]);
   if (!restaurant) return res.json({ ok: false, code: 'SERVER_ERROR', error: 'Restaurant not found.' });
 
-  const token = await createSession(user.id, user.restaurant_id);
-  const permissions = await permissionsService.getEffectivePermissions(user.restaurant_id, role);
-
-  await query(
+  // The LOGIN log entry is a record of what happened, not something
+  // the login response depends on - don't make the user wait on it.
+  query(
     `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
      VALUES ($1, 'LOGIN', $2, $3, $4, NOW())`,
     [uuidv4(), `User "${user.name}" logged in`, user.id, user.restaurant_id]
-  );
+  ).catch(err => console.error('Failed to write LOGIN log:', err));
 
   return res.json({
     ok: true,
@@ -178,19 +197,9 @@ async function requireAuth(req, res, next) {
 
   if (requireAuthSetting !== 'true') {
     try {
-      const legacyRes = await query(`
-        WITH r AS (SELECT id FROM restaurants ORDER BY created_at LIMIT 1)
-        SELECT (SELECT id FROM r) AS restaurant_id, pd.module, pd.permission,
-               COALESCE(rp.allowed, FALSE) AS allowed
-        FROM permission_definitions pd
-        LEFT JOIN role_permissions rp
-          ON rp.module = pd.module AND rp.permission = pd.permission
-          AND rp.restaurant_id = (SELECT id FROM r) AND rp.role = 'staff'
-        WHERE pd.enabled = TRUE
-        ORDER BY pd.sort_order ASC
-      `);
-      const restaurantId = legacyRes.rows.length > 0 ? legacyRes.rows[0].restaurant_id : null;
-      const permissions = buildPermissions(legacyRes.rows);
+      const restRes = await query(`SELECT id FROM restaurants ORDER BY created_at LIMIT 1`);
+      const restaurantId = restRes.rows.length > 0 ? restRes.rows[0].id : null;
+      const permissions = await permissionsService.getEffectivePermissions(restaurantId, 'staff');
       req.auth = { restaurantId, userId: null, role: 'staff', permissions };
       return next();
     } catch (err) {
@@ -205,78 +214,41 @@ async function requireAuth(req, res, next) {
   }
 
   const now = Date.now();
-  const cached = authCache.get(token);
+  let session = sessionCache.get(token);
 
-  if (cached && (now - cached.cachedAt) < CACHE_TTL_MS) {
-    const liveRes = await query(
-      `SELECT u.is_active,
-              (SELECT MAX(rp.updated_at) FROM role_permissions rp
-               WHERE rp.restaurant_id = $1 AND rp.role = $2) AS perms_updated_at
-       FROM users u WHERE u.id = $3`,
-      [cached.restaurantId, cached.role, cached.userId]
-    );
-    const live = liveRes.rows[0];
-    if (!live || !live.is_active) {
-      authCache.delete(token);
+  if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
+    const liveRes = await query(`SELECT is_active FROM users WHERE id = $1`, [session.userId]);
+    if (liveRes.rows.length === 0 || !liveRes.rows[0].is_active) {
+      sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
-    const livePermsUpdatedAt = live.perms_updated_at ? new Date(live.perms_updated_at).getTime() : null;
-    if (livePermsUpdatedAt === cached.permsUpdatedAt) {
-      req.auth = {
-        restaurantId: cached.restaurantId,
-        userId: cached.userId,
-        role: cached.role,
-        permissions: cached.permissions
-      };
-      return next();
-    }
-    authCache.delete(token);
-  }
-
-  const result = await query(
-    `WITH ctx AS (
-       SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active
+  } else {
+    const result = await query(
+      `SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token = $1
-     )
-     SELECT ctx.user_id, ctx.restaurant_id, ctx.expires_at, ctx.role, ctx.is_active,
-            (SELECT MAX(rp2.updated_at) FROM role_permissions rp2
-             WHERE rp2.restaurant_id = ctx.restaurant_id AND rp2.role = ctx.role) AS perms_updated_at,
-            pd.module, pd.permission, COALESCE(rp.allowed, FALSE) AS allowed
-     FROM ctx
-     LEFT JOIN permission_definitions pd ON pd.enabled = TRUE
-     LEFT JOIN role_permissions rp
-       ON rp.module = pd.module AND rp.permission = pd.permission
-       AND rp.restaurant_id = ctx.restaurant_id AND rp.role = ctx.role
-     ORDER BY pd.sort_order ASC`,
-    [token]
-  );
-
-  if (result.rows.length === 0) {
-    return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+       WHERE s.token = $1`,
+      [token]
+    );
+    if (result.rows.length === 0) {
+      return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+    }
+    const row = result.rows[0];
+    if (new Date(row.expires_at) < new Date() || !row.is_active) {
+      sessionCache.delete(token);
+      return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+    }
+    session = { userId: row.user_id, restaurantId: row.restaurant_id, role: row.role || 'staff', cachedAt: now };
+    sessionCache.set(token, session);
   }
 
-  const first = result.rows[0];
-  if (new Date(first.expires_at) < new Date() || !first.is_active) {
-    authCache.delete(token);
-    return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
-  }
-
-  const role = first.role || 'staff';
-  const permissions = buildPermissions(result.rows);
-  const permsUpdatedAt = first.perms_updated_at ? new Date(first.perms_updated_at).getTime() : null;
-
-  authCache.set(token, {
-    restaurantId: first.restaurant_id,
-    userId: first.user_id,
-    role,
-    permissions,
-    permsUpdatedAt,
-    cachedAt: now
-  });
-
-  req.auth = { restaurantId: first.restaurant_id, userId: first.user_id, role, permissions };
+  const permissions = await permissionsService.getEffectivePermissions(session.restaurantId, session.role);
+  req.auth = {
+    restaurantId: session.restaurantId,
+    userId: session.userId,
+    role: session.role,
+    permissions
+  };
   next();
 }
 
@@ -289,6 +261,7 @@ module.exports = {
   logout,
   requireAuth,
   getRestaurant,
-  clearAuthCache,
+  clearSessionCache,
+  clearRequireAuthSettingCache,
   clearAllAuthCaches
 };
