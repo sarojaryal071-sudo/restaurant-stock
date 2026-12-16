@@ -676,13 +676,35 @@ arDiscardLink.addEventListener('click', () => {
         arConfirmBtn.disabled = true; arConfirmBtn.textContent = 'Saving…';
         isSaving = true; svBtn.disabled = true; svBtn.classList.add('is-saving'); document.getElementById('saveBtnLabel').textContent = 'Saving…';
         try {
-          await api.saveStock(payload);
+          const result = await api.saveStock(payload);
           clearSessionCache(CACHE_KEYS.inventory);
           setOnline(true);
+
+          // Close immediately - don't make the user wait on a refetch
+          // just to see the modal go away.
           closeModal(arModalOverlay);
+          window.scrollTo(0, arSavedScrollY);
           pendingAdjustmentUpdates = [];
           toast('Inventory adjustment saved.');
-          await loadInventory();
+
+          const returnedItems = result && Array.isArray(result.items) ? result.items : null;
+          if (returnedItems) {
+            returnedItems.forEach(ri => {
+              const f = findItem(ri.itemId || ri.id);
+              if (!f || ri.qty === undefined || ri.qty === null) return;
+              f.item.lastConfirmedQty = Number(ri.qty);
+              f.item.qty = Number(ri.qty);
+              delete f.item.elsewhereQty;
+              updateItemRowUI(f.item.id, f.item);
+            });
+            updateOverview();
+            updateDirty();
+          } else {
+            // The save response doesn't return quantities - refetch
+            // once in the background (no full-screen spinner) to pick
+            // up the confirmed values.
+            await refreshInventoryFromServer(false);
+          }
         } catch (e) {
           setOnline(false);
           toast(e.message || 'Failed to save inventory.', true);
