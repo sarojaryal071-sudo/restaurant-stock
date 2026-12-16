@@ -465,6 +465,27 @@ async function runMigrations() {
     }
 
         // =================================================================
+    // Sales Imports (header table) - created here, ahead of its own
+    // "Sales Import tables" section further down, because pos_sales and
+    // sales_import_effects below reference sales_imports(id) and must
+    // not run before the table they reference exists. Moved up, not
+    // duplicated: the CREATE TABLE further down was removed.
+    // =================================================================
+    await tx(`
+      CREATE TABLE IF NOT EXISTS sales_imports (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        imported_by UUID REFERENCES users(id),
+        source TEXT NOT NULL DEFAULT 'flatpay',
+        period_start TIMESTAMPTZ,
+        period_end TIMESTAMPTZ,
+        file_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(restaurant_id, file_hash)
+      );
+    `);
+
+        // =================================================================
     // POS Sales table (aggregate sales summaries)
     // =================================================================
     await tx(`
@@ -612,22 +633,10 @@ async function runMigrations() {
     `);
 
         // =================================================================
-    // Sales Import tables (CSV import + product mappings)
+    // Sales Import tables (CSV import + product mappings) - sales_imports
+    // itself is created earlier (see "Sales Imports (header table)" above),
+    // ahead of pos_sales/sales_import_effects which reference it.
     // =================================================================
-    await tx(`
-      CREATE TABLE IF NOT EXISTS sales_imports (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-        imported_by UUID REFERENCES users(id),
-        source TEXT NOT NULL DEFAULT 'flatpay',
-        period_start TIMESTAMPTZ,
-        period_end TIMESTAMPTZ,
-        file_hash TEXT NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE(restaurant_id, file_hash)
-      );
-    `);
-
     await tx(`
       CREATE TABLE IF NOT EXISTS sales_import_items (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
