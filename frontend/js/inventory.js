@@ -392,9 +392,29 @@ function discardChanges(explicitScrollY) {
   showUndoToast(snapshot);
 }
 
+// A discard that throws away more than a handful of rows gets a
+// confirmation first (the 10s Undo still covers it either way); a
+// small discard just happens immediately.
+const DISCARD_CONFIRM_THRESHOLD = 5;
+
+function confirmAndDiscard(explicitScrollY) {
+  const n = dirtyUpdates().length;
+  if (!n) return;
+  if (n > DISCARD_CONFIRM_THRESHOLD) {
+    openConfirm(
+      `Discard ${n} changes?`,
+      'This clears every unsaved edit on this screen. You can still Undo for 10 seconds after.',
+      () => discardChanges(explicitScrollY),
+      'Discard'
+    );
+  } else {
+    discardChanges(explicitScrollY);
+  }
+}
+
 const dirtyBar = document.getElementById('dirtyBar');
 const dirtyBarCount = document.getElementById('dirtyBarCount');
-document.getElementById('dirtyBarDiscard').addEventListener('click', () => discardChanges());
+document.getElementById('dirtyBarDiscard').addEventListener('click', () => confirmAndDiscard());
 document.getElementById('dirtyBarSave').addEventListener('click', doSave);
 
 function setActive(iid) {
@@ -671,7 +691,7 @@ arCancelBtn.addEventListener('click', () => {
 arDiscardLink.addEventListener('click', () => {
   closeModal(arModalOverlay);
   pendingAdjustmentUpdates = [];
-  discardChanges(arSavedScrollY);
+  confirmAndDiscard(arSavedScrollY);
 });
 
       arConfirmBtn.addEventListener('click', async () => {
