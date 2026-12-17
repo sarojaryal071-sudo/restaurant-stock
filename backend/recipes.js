@@ -13,6 +13,7 @@ function amountToMl(amount, unit) {
 
   if (normalizedUnit === 'ml') return value;
   if (normalizedUnit === 'cl') return value * 10;
+  if (normalizedUnit === 'dl') return value * 100;
   if (normalizedUnit === 'l') return value * 1000;
 
   return null;

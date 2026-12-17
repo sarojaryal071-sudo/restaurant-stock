@@ -50,6 +50,11 @@ async function loadStock(req, res) {
 
     const categories = [];
 
+    // Bulk-fetch every item's "Sales report names" once, instead of a
+    // per-item query inside the loop below.
+    const { listSalesNamesForRestaurant } = require('./src/posSalesImport/posSalesImport.repository');
+    const salesNamesByItemId = await listSalesNamesForRestaurant(restaurantId);
+
     for (const cat of catRes.rows) {
       // Items in this category (active)
       const itemRes = await query(
@@ -91,6 +96,12 @@ async function loadStock(req, res) {
             : null,
           salesVolumeUnit: item.sales_volume_unit || null,
           servingName: item.serving_name || null,
+          salesNames: (salesNamesByItemId.get(item.id) || []).map(sn => ({
+            id: sn.id,
+            sourceProductName: sn.sourceProductName,
+            salesVolume: sn.salesVolume,
+            salesVolumeUnit: sn.salesVolumeUnit
+          })),
           qty,
           remainingVolume,
           remainingVolumeUnit
@@ -392,6 +403,91 @@ function resolveServingName(servingName, existingServingName) {
 // -------------------------------------------------------------------
 // updateItem
 // -------------------------------------------------------------------
+/**
+ * Validate and normalize the "Sales report names (Flatpay)" rows sent by
+ * Edit Item. Each row is either a plain name (salesVolume omitted/null -
+ * deducts via the item's own Default Serving Size, or a raw counted unit
+ * if it has none) or a sized/counted-unit row (salesVolume > 0, with
+ * salesVolumeUnit one of ml/cl/dl/l or this item's own "Counted in" unit).
+ * Throws a plain { code, error } on the first problem found - never
+ * partially saves. Names are compared ignoring case/spacing (see
+ * normalizeSalesName) for the per-restaurant uniqueness check only; the
+ * original text is what's stored and matched against sales reports later.
+ */
+async function validateSalesNames(restaurantId, itemId, itemUnit, itemVolume, itemVolumeUnit, salesNames) {
+  const { normalizeSalesName } = require('./src/posSalesImport/posSalesImport.repository');
+
+  const seen = new Map();
+  const result = [];
+
+  for (const raw of salesNames) {
+    const sourceProductName = String((raw && raw.sourceProductName) || '').trim();
+    if (!sourceProductName) {
+      throw { code: 'VALIDATION_ERROR', error: 'Every sales name must have text.' };
+    }
+
+    const normalized = normalizeSalesName(sourceProductName);
+    if (seen.has(normalized)) {
+      throw { code: 'VALIDATION_ERROR', error: `"${sourceProductName}" is listed more than once.` };
+    }
+    seen.set(normalized, sourceProductName);
+
+    let salesVolume = null;
+    let salesVolumeUnit = null;
+
+    if (raw && raw.salesVolume !== undefined && raw.salesVolume !== null && raw.salesVolume !== '') {
+      salesVolume = parseFloat(raw.salesVolume);
+      if (isNaN(salesVolume) || salesVolume <= 0) {
+        throw { code: 'VALIDATION_ERROR', error: `"${sourceProductName}": volume must be a positive number.` };
+      }
+
+      salesVolumeUnit = String((raw.salesVolumeUnit || '')).trim();
+      const isCountedUnit = itemUnit && salesVolumeUnit.toLowerCase() === String(itemUnit).trim().toLowerCase();
+      const isPhysicalUnit = ['ml', 'cl', 'dl', 'l'].includes(salesVolumeUnit.toLowerCase());
+
+      if (!isCountedUnit && !isPhysicalUnit) {
+        throw { code: 'VALIDATION_ERROR', error: `"${sourceProductName}": unit must be ml, cl, dl, l, or "${itemUnit || 'the item\'s counted unit'}".` };
+      }
+
+      if (isPhysicalUnit && !isCountedUnit && (itemVolume === null || itemVolume === undefined || !itemVolumeUnit)) {
+        throw { code: 'VALIDATION_ERROR', error: `"${sourceProductName}": this item has no Physical Volume set, so a ${salesVolumeUnit} size can't be converted to stock units.` };
+      }
+
+      // Store a counted-unit row in the item's own exact casing (never the
+      // caller's), so the Edit Item unit dropdown - whose only counted-unit
+      // option is the item's own unit string - always finds a match.
+      if (isCountedUnit) salesVolumeUnit = itemUnit;
+    }
+
+    result.push({ sourceProductName, salesVolume, salesVolumeUnit });
+  }
+
+  if (result.length === 0) return result;
+
+  // Cross-item uniqueness: a normalized name already used by a DIFFERENT
+  // item in this restaurant is rejected with a clear, specific error.
+  const { query: dbQuery } = require('./database');
+  const existing = await dbQuery(
+    `SELECT source_product_name, item_id, i.name AS item_name
+     FROM sales_product_mappings m
+     JOIN items i ON i.id = m.item_id
+     WHERE m.restaurant_id = $1 AND m.source = 'flatpay' AND m.is_sales_name = TRUE AND m.item_id != $2`,
+    [restaurantId, itemId]
+  );
+
+  for (const row of existing.rows) {
+    const normalized = normalizeSalesName(row.source_product_name);
+    if (seen.has(normalized)) {
+      throw {
+        code: 'DUPLICATE_SALES_NAME',
+        error: `"${seen.get(normalized)}" is already used by "${row.item_name}".`
+      };
+    }
+  }
+
+  return result;
+}
+
 async function updateItem(req, res) {
   const { restaurantId, userId } = req.auth;
   const {
@@ -406,7 +502,8 @@ async function updateItem(req, res) {
     salesVolume,
     salesVolumeUnit,
     servingName,
-    purchaseCost
+    purchaseCost,
+    salesNames
   } = req.body;
 
   if (!itemId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing itemId' });
@@ -524,14 +621,37 @@ async function updateItem(req, res) {
       }
     }
 
+    // "Sales report names" (Flatpay) - validated up front (never partially
+    // saved) against this save's own new unit/volume, so Physical Volume
+    // and a sized row can be set together in one Save. Saving other item
+    // fields without sending salesNames (undefined) leaves the existing
+    // list untouched - same "not sent = unchanged" convention as
+    // containerVolume/purchaseCost above.
+    let validatedSalesNames = null;
+    if (salesNames !== undefined) {
+      if (!Array.isArray(salesNames)) {
+        return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'salesNames must be an array.' });
+      }
+      try {
+        validatedSalesNames = await validateSalesNames(restaurantId, itemId, newUnit, newVolume, newVolumeUnit, salesNames);
+      } catch (err) {
+        return res.json({ ok: false, code: err.code || 'VALIDATION_ERROR', error: err.error || 'Invalid sales name.' });
+      }
+    }
+
     await query(
       `UPDATE items SET name = $1, category_id = $2, unit = $3, default_quantity = $4, container_volume = $5, volume = $6, volume_unit = $7, sales_volume = $8, sales_volume_unit = $9, serving_name = $10, purchase_cost = $11
        WHERE id = $12 AND restaurant_id = $13`,
       [newName, newCategoryId, newUnit, newDefaultQty, newContainerVolume, newVolume, newVolumeUnit, newSalesVolume, newSalesVolumeUnit, newServingName, newPurchaseCost, itemId, restaurantId]
     );
 
+    if (validatedSalesNames !== null) {
+      const { saveSalesNamesForItem } = require('./src/posSalesImport/posSalesImport.repository');
+      await saveSalesNamesForItem(restaurantId, itemId, validatedSalesNames);
+    }
+
     await writeLog('UPDATE_ITEM', `Item "${newName}" updated`, restaurantId, userId);
-    res.json({ ok: true, item: { id: itemId, name: newName, unit: newUnit, defaultQuantity: newDefaultQty, categoryId: newCategoryId, containerVolume: newContainerVolume, volume: newVolume, volumeUnit: newVolumeUnit, salesVolume: newSalesVolume, salesVolumeUnit: newSalesVolumeUnit, servingName: newServingName, purchaseCost: newPurchaseCost } });
+    res.json({ ok: true, item: { id: itemId, name: newName, unit: newUnit, defaultQuantity: newDefaultQty, categoryId: newCategoryId, containerVolume: newContainerVolume, volume: newVolume, volumeUnit: newVolumeUnit, salesVolume: newSalesVolume, salesVolumeUnit: newSalesVolumeUnit, servingName: newServingName, purchaseCost: newPurchaseCost, salesNames: validatedSalesNames !== null ? validatedSalesNames : undefined } });
   } catch (err) {
     console.error('updateItem error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });

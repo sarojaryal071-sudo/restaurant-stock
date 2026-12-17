@@ -676,6 +676,14 @@ async function runMigrations() {
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS sales_volume DECIMAL(10,2);`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS sales_volume_unit TEXT;`);
 
+    // "Sales report names (Flatpay)" - Edit Item's own per-name rows,
+    // distinguished from the pre-existing mapping rows above (which rely
+    // on the Sales screen's manual Unit column + the item's own Default
+    // Serving Size, unchanged). Only rows with is_sales_name = TRUE use
+    // sales_volume/sales_volume_unit above as a per-name override; every
+    // existing row defaults to FALSE and keeps its old behaviour exactly.
+    await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS is_sales_name BOOLEAN NOT NULL DEFAULT FALSE;`);
+
         // =================================================================
     // Product Barcode Cache (restaurant-scoped)
     // =================================================================

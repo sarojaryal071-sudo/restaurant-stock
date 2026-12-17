@@ -253,7 +253,7 @@ async function bulkResolveSalesProducts(restaurantId, mappings, productNames) {
   const unmappedNames = new Set();
 
   for (const name of productNames) {
-    const mapping = mappings[name] || null;
+    const mapping = mappings[repository.normalizeSalesName(name)] || null;
     if (mapping && mapping.itemId) {
       mappedItemIds.add(mapping.itemId);
     } else if (mapping && mapping.recipeId) {
@@ -272,7 +272,7 @@ async function bulkResolveSalesProducts(restaurantId, mappings, productNames) {
 
   if (mappedItemIds.size > 0) {
     const res = await query(
-      `SELECT id, name FROM items
+      `SELECT id, name, unit, volume, volume_unit, sales_volume, sales_volume_unit FROM items
        WHERE restaurant_id = $1 AND is_deleted = FALSE AND id = ANY($2::uuid[])`,
       [restaurantId, Array.from(mappedItemIds)]
     );
@@ -328,6 +328,35 @@ function resolveSaleFromMaps(sourceProductName, quantitySold, salesUnit, mapping
 
     if (mapping.itemId) {
       const item = maps.itemsById.get(mapping.itemId) || null;
+
+      // A "Sales report names" row (Edit Item) - this preview estimate
+      // mirrors applyImport's own computeSaleDeduction exactly, but is
+      // display-only; the apply step always re-derives it itself from
+      // the database, never from this preview.
+      if (item && mapping.isSalesName) {
+        const { stockReduction, error } = repository.computeSaleDeduction(
+          quantitySold,
+          mapping.salesVolume,
+          mapping.salesVolumeUnit,
+          item
+        );
+
+        return {
+          sourceProductName,
+          itemId: item.id,
+          itemName: item.name,
+          recipeId: null,
+          recipeName: null,
+          quantitySold,
+          unit: mapping.salesVolumeUnit || item.unit,
+          salesVolume: mapping.salesVolume,
+          stockReduction,
+          type: stockReduction !== null ? 'inventory' : 'needs_attention',
+          matched: stockReduction !== null,
+          error: error || null
+        };
+      }
+
       return {
         sourceProductName,
         itemId: item ? item.id : null,
@@ -440,7 +469,7 @@ async function previewSales(restaurantId, file) {
     sale.productName,
     sale.quantity,
     sale.unit || null,
-    mappings[sale.productName] || null,
+    mappings[repository.normalizeSalesName(sale.productName)] || null,
     maps
   ));
 

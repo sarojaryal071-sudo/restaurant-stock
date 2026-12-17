@@ -48,6 +48,12 @@ function makeMockTx(itemsById, stockByItemId = {}, negativeAllowed = false) {
       const item = itemsById[itemId];
       return { rows: item ? [item] : [] };
     }
+    // Sales report names (Flatpay) lookup - none of this file's items
+    // have one configured, so it always finds nothing and every case
+    // here falls through to the legacy behaviour being tested.
+    if (s.startsWith('SELECT source_product_name, sales_volume, sales_volume_unit')) {
+      return { rows: [] };
+    }
     if (s.startsWith('INSERT INTO sales_import_items')) {
       return { rows: [] };
     }

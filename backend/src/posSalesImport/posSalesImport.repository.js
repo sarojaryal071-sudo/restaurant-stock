@@ -11,12 +11,28 @@ function computeFileHash(buffer) {
 }
 
 /**
+ * Normalize a Flatpay sales name for matching only (never for display):
+ * trim, collapse repeated spaces, lowercase, and drop the space between a
+ * number and its unit ("16 cl" / "16cl" / "16   CL" all become "16cl").
+ */
+function normalizeSalesName(s) {
+  return String(s || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/(\d)\s+(cl|ml|dl|l)\b/gi, '$1$2')
+    .toLowerCase();
+}
+
+/**
  * Save or update a product mapping.
  *
  * Accepts either itemId or recipeId, plus an optional unit (existing
  * Flatpay/wine variable-pour override). Serving configuration lives only
  * on items (serving_name/sales_volume/sales_volume_unit) - there is no
- * separate per-mapping serving override.
+ * separate per-mapping serving override. This is the legacy/quick mapping
+ * path (the Sales screen's own per-row "map this name" dropdown) - rows it
+ * writes always have is_sales_name = FALSE and are untouched by the Edit
+ * Item "Sales report names" feature below.
  */
 async function saveProductMapping(restaurantId, sourceProductName, itemId = null, recipeId = null, unit = null, source = 'flatpay') {
   await query(
@@ -36,12 +52,16 @@ async function saveProductMapping(restaurantId, sourceProductName, itemId = null
 /**
  * Get all mappings for a restaurant + source.
  *
- * Returns an object keyed by source_product_name.
- * Each value contains itemId, recipeId, and unit.
+ * Returns an object keyed by the NORMALIZED source_product_name (see
+ * normalizeSalesName), so "R Quadis 16 cl" / "r quadis 16cl" both look up
+ * the same row. Each value contains itemId, recipeId, unit, and - for a
+ * row created via Edit Item's "Sales report names" (isSalesName true) -
+ * salesVolume/salesVolumeUnit, the per-name override used instead of the
+ * item's own Default Serving Size.
  */
 async function getMappings(restaurantId, source = 'flatpay') {
   const res = await query(
-    `SELECT source_product_name, item_id, recipe_id, unit
+    `SELECT source_product_name, item_id, recipe_id, unit, sales_volume, sales_volume_unit, is_sales_name
      FROM sales_product_mappings
      WHERE restaurant_id = $1 AND source = $2`,
     [restaurantId, source]
@@ -50,14 +70,129 @@ async function getMappings(restaurantId, source = 'flatpay') {
   const map = {};
 
   for (const row of res.rows) {
-    map[row.source_product_name] = {
+    map[normalizeSalesName(row.source_product_name)] = {
+      sourceProductName: row.source_product_name,
       itemId: row.item_id || null,
       recipeId: row.recipe_id || null,
-      unit: row.unit || null
+      unit: row.unit || null,
+      isSalesName: row.is_sales_name === true,
+      salesVolume: row.sales_volume !== null && row.sales_volume !== undefined ? parseFloat(row.sales_volume) : null,
+      salesVolumeUnit: row.sales_volume_unit || null
     };
   }
 
   return map;
+}
+
+/**
+ * How many stock units one sale deducts, for a Flatpay sales name:
+ *   - a sized/counted-unit row (mappingSalesVolume set): mappingSalesVolume
+ *     x quantitySold, converted via the item's Volume/Volume Unit (or 1:1
+ *     when mappingSalesVolumeUnit already equals the item's own stock
+ *     unit - a "Bottle"/"Keg" counted-unit row).
+ *   - a plain name (mappingSalesVolume null): the item's own Default
+ *     Serving Size, if configured; otherwise N raw counted units.
+ * Returns { stockReduction: null, error } - never 0, never rounded - when
+ * a cl/ml/dl/l size can't be converted because the item has no Volume.
+ */
+function computeSaleDeduction(quantitySold, mappingSalesVolume, mappingSalesVolumeUnit, item) {
+  const qty = parseFloat(quantitySold);
+  if (isNaN(qty) || qty <= 0) {
+    return { stockReduction: null, error: 'Each sales item must have a positive quantity.' };
+  }
+
+  let salesVolume = mappingSalesVolume;
+  let salesVolumeUnit = mappingSalesVolumeUnit;
+
+  if (salesVolume === null || salesVolume === undefined) {
+    salesVolume = item.sales_volume !== null && item.sales_volume !== undefined ? parseFloat(item.sales_volume) : null;
+    salesVolumeUnit = item.sales_volume_unit || null;
+  }
+
+  if (salesVolume === null || salesVolume === undefined) {
+    return { stockReduction: qty, error: null };
+  }
+
+  const reduction = stockUnitsFromSalesServing(qty, salesVolume, salesVolumeUnit, item.volume, item.volume_unit, item.unit);
+
+  if (reduction === null || isNaN(reduction)) {
+    return {
+      stockReduction: null,
+      error: `"${item.name}" has no Volume set, so this sales name can't be converted to stock units. Set the item's Physical Volume, then try importing again.`
+    };
+  }
+
+  return { stockReduction: reduction, error: null };
+}
+
+/**
+ * All "Sales report names" (is_sales_name = TRUE) for one item, in the
+ * order they were created - what Edit Item's own section lists/edits.
+ */
+async function listSalesNamesForItem(restaurantId, itemId, source = 'flatpay') {
+  const res = await query(
+    `SELECT id, source_product_name, sales_volume, sales_volume_unit
+     FROM sales_product_mappings
+     WHERE restaurant_id = $1 AND item_id = $2 AND source = $3 AND is_sales_name = TRUE
+     ORDER BY created_at ASC`,
+    [restaurantId, itemId, source]
+  );
+
+  return res.rows.map(row => ({
+    id: row.id,
+    sourceProductName: row.source_product_name,
+    salesVolume: row.sales_volume !== null && row.sales_volume !== undefined ? parseFloat(row.sales_volume) : null,
+    salesVolumeUnit: row.sales_volume_unit || null
+  }));
+}
+
+/**
+ * Bulk-load every item's "Sales report names" for a restaurant in one
+ * query, grouped by item_id - avoids an N+1 when listing every item.
+ */
+async function listSalesNamesForRestaurant(restaurantId, source = 'flatpay') {
+  const res = await query(
+    `SELECT item_id, id, source_product_name, sales_volume, sales_volume_unit
+     FROM sales_product_mappings
+     WHERE restaurant_id = $1 AND source = $2 AND is_sales_name = TRUE AND item_id IS NOT NULL
+     ORDER BY created_at ASC`,
+    [restaurantId, source]
+  );
+
+  const byItemId = new Map();
+  for (const row of res.rows) {
+    if (!byItemId.has(row.item_id)) byItemId.set(row.item_id, []);
+    byItemId.get(row.item_id).push({
+      id: row.id,
+      sourceProductName: row.source_product_name,
+      salesVolume: row.sales_volume !== null && row.sales_volume !== undefined ? parseFloat(row.sales_volume) : null,
+      salesVolumeUnit: row.sales_volume_unit || null
+    });
+  }
+  return byItemId;
+}
+
+/**
+ * Replace this item's whole "Sales report names" list in one go (Edit Item
+ * always saves the full list, never a single row). Validation (duplicate
+ * names, Volume requirements) is the caller's job (inventory.js) - this
+ * just persists whatever it's given. Never touches rows with
+ * is_sales_name = FALSE (the legacy/quick-mapping path) or other items'.
+ */
+async function saveSalesNamesForItem(restaurantId, itemId, salesNames, source = 'flatpay') {
+  await query(
+    `DELETE FROM sales_product_mappings WHERE restaurant_id = $1 AND item_id = $2 AND source = $3 AND is_sales_name = TRUE`,
+    [restaurantId, itemId, source]
+  );
+
+  for (const sn of salesNames) {
+    await query(
+      `INSERT INTO sales_product_mappings
+         (restaurant_id, source, source_product_name, item_id, sales_volume, sales_volume_unit, is_sales_name)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)`,
+      [restaurantId, source, sn.sourceProductName, itemId, sn.salesVolume, sn.salesVolumeUnit]
+    );
+  }
 }
 
 /**
@@ -154,6 +289,21 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
 
     const dbItem = itemRes.rows[0];
 
+    // Sales report names (Flatpay): an exact-name row saved from Edit
+    // Item, matched ignoring case/spacing - see normalizeSalesName. Takes
+    // priority over everything below, which is all legacy behaviour for
+    // names that were never configured this way.
+    const salesNameRows = await tx(
+      `SELECT source_product_name, sales_volume, sales_volume_unit
+       FROM sales_product_mappings
+       WHERE restaurant_id = $1 AND item_id = $2 AND source = 'flatpay' AND is_sales_name = TRUE`,
+      [restaurantId, itemId]
+    );
+    const normalizedIncoming = normalizeSalesName(productName);
+    const salesNameMatch = salesNameRows.rows.find(
+      r => normalizeSalesName(r.source_product_name) === normalizedIncoming
+    );
+
     // Does the selected Unit match this item's own configured serving
     // name? Item Configuration is the only source of truth for what a
     // serving means - never a product-specific rule, just a string
@@ -165,7 +315,24 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
     let stockReduction = quantitySold;
     let displayUnit = salesUnit || dbItem.unit;
 
-    if (isConfiguredServing) {
+    if (salesNameMatch) {
+      const mappingSalesVolume = salesNameMatch.sales_volume !== null && salesNameMatch.sales_volume !== undefined
+        ? parseFloat(salesNameMatch.sales_volume)
+        : null;
+      const { stockReduction: computed, error } = computeSaleDeduction(
+        quantitySold,
+        mappingSalesVolume,
+        salesNameMatch.sales_volume_unit,
+        dbItem
+      );
+
+      if (computed === null) {
+        throw { code: 'ITEM_HAS_NO_VOLUME', error };
+      }
+
+      stockReduction = computed;
+      displayUnit = salesNameMatch.sales_volume_unit || dbItem.unit;
+    } else if (isConfiguredServing) {
       // Configured-serving path: quantitySold means "servings sold" -
       // convert via the item's own sales_volume/sales_volume_unit. Always
       // either converts or refuses; never falls through to a raw
@@ -369,8 +536,13 @@ async function listImports(restaurantId, start, end) {
 
 module.exports = {
   computeFileHash,
+  normalizeSalesName,
+  computeSaleDeduction,
   saveProductMapping,
   getMappings,
+  listSalesNamesForItem,
+  listSalesNamesForRestaurant,
+  saveSalesNamesForItem,
   importExists,
   applyImport,
   cancelImport,
