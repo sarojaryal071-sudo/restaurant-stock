@@ -34,7 +34,11 @@ function switchPage(p) {
     navInv.classList.add('active');
     fabLbl.textContent = 'Actions';
     if (isDirty) svBtn.classList.remove('hidden');
-    fab.classList.toggle('hidden', !can('inventory', 'add'));
+    // The floating Actions button is retired on Inventory - it competed
+    // with the dirty bar for the same screen space and could swallow
+    // taps meant for Discard/Save. Owners add items/categories from
+    // Settings > Inventory Configuration instead.
+    fab.classList.add('hidden');
   } else if (p === 'recipes') {
     pgRec.classList.remove('hidden');
     navRec.classList.add('active');
@@ -68,7 +72,7 @@ function applyUIPermissions() {
   if (exportBtn) exportBtn.classList.toggle('hidden', !can('inventory', 'view'));
 
   if (currentPage === 'inventory') {
-    fab.classList.toggle('hidden', !can('inventory', 'add'));
+    fab.classList.add('hidden');
   } else if (currentPage === 'recipes') {
     fab.classList.toggle('hidden', !can('recipes', 'create'));
   } else {
