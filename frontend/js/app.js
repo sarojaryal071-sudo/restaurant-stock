@@ -28,6 +28,10 @@ async function init() {
       savePermissions(userPermissions);
       applyBranding(h.restaurant);
       if (h.user && h.user.name) document.getElementById('brandSub').textContent = h.user.name;
+      // Bug A fix: a plain reload with a still-valid stored token lands
+      // here, not in auth.js's login handler - the draft identity must
+      // be set here too, or a reload can never find its own draft.
+      setDraftIdentity(h.user && h.user.id, h.restaurant && h.restaurant.id);
       document.getElementById('loadingText').textContent = 'Preparing your workspace…';
       try {
         await preloadWorkspace();

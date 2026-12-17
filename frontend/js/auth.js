@@ -106,9 +106,21 @@ async function preloadWorkspace() {
     expandedState = r ? JSON.parse(r) : {};
   } catch (e) { expandedState = {}; }
   if (!Object.keys(expandedState).length && state.categories[0]) expandedState[state.categories[0].id] = true;
+
+  // Bug A fix: an unsaved-edit draft survives a reload/401/re-login in
+  // localStorage (see inventory.js) - this is the one place a plain
+  // reload-with-stored-token lands (via app.js's init()), so it must
+  // restore here, not only in loadInventory()'s own refresh path.
+  // markSessionBaselineEstablished (Bug B fix) marks this as the
+  // page's first real server response, since this path never goes
+  // through mergeServerInventory to set that itself.
+  markSessionBaselineEstablished();
+  const restoredCount = restoreDraftOnto(state.categories);
+
   render();
   setOnline(true);
   hideAuthLoading();
+  if (restoredCount > 0) toast(`Restored ${restoredCount} unsaved count${restoredCount === 1 ? '' : 's'}.`);
 }
 
 loginBtn.addEventListener('click', async () => {
@@ -128,6 +140,13 @@ loginBtn.addEventListener('click', async () => {
       savePermissions(userPermissions);
       if (r.restaurant) applyBranding(r.restaurant);
       if (r.user && r.user.name) document.getElementById('brandSub').textContent = r.user.name;
+      // Bug A fix: identify whose draft this device should read/write.
+      setDraftIdentity(r.user && r.user.id, r.restaurant && r.restaurant.id);
+      // Bug B fix: never let a previous session's (or a previous
+      // restaurant's, on a shared device) cached inventory leak into
+      // this one as a stale "changed elsewhere" baseline.
+      clearSessionCache(CACHE_KEYS.inventory);
+      clearCache();
       await preloadWorkspace();
       showApp();
     } else {
@@ -164,6 +183,12 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
 });
 
 function clearAuth() {
+  // Bug A fix: a pending debounced draft write (scheduleDraftWrite's
+  // 300ms timer) must not fire AFTER state.categories is wiped below -
+  // it would then see no dirty rows and erase the very draft it was
+  // about to persist. Flush synchronously first, from the still-intact
+  // state.
+  flushDraftWrite();
   authToken = null;
   restaurantData = null;
   delToken();
@@ -175,7 +200,13 @@ function clearAuth() {
   if (cr) cr.innerHTML = '';
   updateOverview();
   resetLogos();
+  // Bug B fix: logout (and a 401, which also calls this) must not leave
+  // a cached inventory snapshot around to seed the next login's
+  // "changed elsewhere" baseline. The unsaved-edit draft is deliberately
+  // left alone - a 401/expired session must not delete it; it is keyed
+  // per user+restaurant anyway, so it never leaks to a different login.
   clearCache();
+  clearSessionCache(CACHE_KEYS.inventory);
 }
 
 window.showLogin = showLogin;

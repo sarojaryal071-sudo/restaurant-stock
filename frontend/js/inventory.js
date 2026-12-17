@@ -2,6 +2,101 @@
 
 const rootEl = document.getElementById('categoriesRoot');
 
+// -------------------------------------------------------------------
+// Unsaved-edit draft persistence (Bug A fix: counts entered on screen
+// only ever lived in memory and were silently lost on a reload, a
+// 401/session expiry, or any other full re-fetch. A debounced local
+// draft - keyed per user+restaurant so it never leaks across staff or
+// restaurants on a shared device - survives all of those.)
+// -------------------------------------------------------------------
+let draftUserId = null;
+let draftRestaurantId = null;
+const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function setDraftIdentity(userId, restaurantId) {
+  draftUserId = userId || null;
+  draftRestaurantId = restaurantId || null;
+}
+
+function draftKey() {
+  if (!draftUserId || !draftRestaurantId) return null;
+  return `draft:${draftUserId}:${draftRestaurantId}`;
+}
+
+function readDraft() {
+  const key = draftKey();
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.ts || !parsed.items) return null;
+    if (Date.now() - parsed.ts > DRAFT_MAX_AGE_MS) { localStorage.removeItem(key); return null; }
+    return parsed.items;
+  } catch (e) { return null; }
+}
+
+function clearDraft() {
+  const key = draftKey();
+  if (!key) return;
+  try { localStorage.removeItem(key); } catch (e) { }
+}
+
+function writeDraftNow() {
+  const key = draftKey();
+  if (!key) return;
+  const items = {};
+  state.categories.forEach(c => c.items.forEach(it => {
+    if (it.qty !== it.lastConfirmedQty) items[it.id] = { qty: it.qty, baseQty: it.lastConfirmedQty };
+  }));
+  try {
+    if (Object.keys(items).length === 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify({ ts: Date.now(), items }));
+  } catch (e) { }
+}
+
+let draftWriteTimer = null;
+function scheduleDraftWrite() {
+  if (draftWriteTimer) clearTimeout(draftWriteTimer);
+  draftWriteTimer = setTimeout(writeDraftNow, 300);
+}
+
+function flushDraftWrite() {
+  if (draftWriteTimer) { clearTimeout(draftWriteTimer); draftWriteTimer = null; }
+  writeDraftNow();
+}
+
+window.addEventListener('pagehide', flushDraftWrite);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraftWrite(); });
+
+// Restore draft edits onto freshly-loaded server categories. Called
+// after every load (preloadWorkspace's full replace, and
+// loadInventory()'s merge) once the real data has landed. A row
+// already dirty in memory (the normal, already-running-app case) is
+// left alone - the draft on disk is, at most, the same value it just
+// wrote. Only a row that was NOT already dirty gets restored, which is
+// what makes this meaningful after a reload/401/re-login, where the
+// in-memory state was just rebuilt from scratch and carries no edits
+// of its own yet. An item the draft mentions that no longer exists is
+// silently skipped (never found below), and the draft is rewritten
+// right after so a stale entry for a deleted item does not linger.
+function restoreDraftOnto(categories) {
+  const draft = readDraft();
+  if (!draft) return 0;
+  let restored = 0;
+  categories.forEach(c => c.items.forEach(it => {
+    const d = draft[it.id];
+    if (!d) return;
+    const alreadyDirty = it.qty !== it.lastConfirmedQty;
+    if (alreadyDirty) return;
+    it.qty = d.qty;
+    if (d.baseQty !== undefined && d.baseQty !== it.lastConfirmedQty) it.elsewhereQty = it.lastConfirmedQty;
+    restored++;
+  }));
+  if (restored > 0) scheduleDraftWrite();
+  return restored;
+}
+
 function render() {
   rootEl.innerHTML = '';
   state.categories.forEach(c => rootEl.appendChild(renderCat(c)));
@@ -316,6 +411,7 @@ function isDirtyFn() {
 
 function updateDirty() {
   isDirty = isDirtyFn();
+  scheduleDraftWrite();
   if (currentPage === 'inventory') {
     svBtn.classList.toggle('hidden', !isDirty);
     const n = dirtyUpdates().length;
@@ -380,6 +476,8 @@ function undoDiscard() {
   window.scrollTo(0, scrollY);
   updateOverview();
   updateDirty();
+  flushDraftWrite();
+  bumpDataGeneration();
   clearUndoToast();
 }
 
@@ -389,6 +487,8 @@ function discardChanges(explicitScrollY) {
   const scrollY = explicitScrollY !== undefined ? explicitScrollY : window.scrollY;
   revertAll();
   window.scrollTo(0, scrollY);
+  clearDraft();
+  bumpDataGeneration();
   showUndoToast(snapshot);
 }
 
@@ -710,6 +810,7 @@ arDiscardLink.addEventListener('click', () => {
           const result = await api.saveStock(payload);
           clearSessionCache(CACHE_KEYS.inventory);
           setOnline(true);
+          bumpDataGeneration();
 
           // Close immediately - don't make the user wait on a refetch
           // just to see the modal go away.
@@ -718,23 +819,37 @@ arDiscardLink.addEventListener('click', () => {
           pendingAdjustmentUpdates = [];
           toast('Inventory adjustment saved.');
 
+          // Bug B fix: the save succeeded as one all-or-nothing batch
+          // (ok:true means every row in `payload` was accepted), so
+          // confirm each saved row from the payload itself right away -
+          // don't leave it marked dirty until a refetch comes back.
+          // Without this, the backend's response never carries the new
+          // quantities (saveStock only ever returns {ok:true}, no
+          // `items`), so every save fell into the refetch-only branch
+          // below with the row still dirty; mergeServerInventory then
+          // compared the server's (now-updated) qty against the row's
+          // stale pre-save lastConfirmedQty and raised a false "Server
+          // now: X" badge on the very row that was just saved.
+          payload.forEach(p => {
+            const f = findItem(p.itemId);
+            if (!f) return;
+            f.item.lastConfirmedQty = p.quantity;
+            f.item.qty = p.quantity;
+            delete f.item.elsewhereQty;
+            updateItemRowUI(f.item.id, f.item);
+          });
+          updateOverview();
+          updateDirty();
+          flushDraftWrite();
+
           const returnedItems = result && Array.isArray(result.items) ? result.items : null;
-          if (returnedItems) {
-            returnedItems.forEach(ri => {
-              const f = findItem(ri.itemId || ri.id);
-              if (!f || ri.qty === undefined || ri.qty === null) return;
-              f.item.lastConfirmedQty = Number(ri.qty);
-              f.item.qty = Number(ri.qty);
-              delete f.item.elsewhereQty;
-              updateItemRowUI(f.item.id, f.item);
-            });
-            updateOverview();
-            updateDirty();
-          } else {
-            // The save response doesn't return quantities - refetch
-            // once in the background (no full-screen spinner) to pick
-            // up the confirmed values.
+          if (!returnedItems) {
+            // The save response doesn't carry quantities beyond what we
+            // already confirmed above - refetch once in the background
+            // (no full-screen spinner) only to pick up any other rows
+            // that changed server-side meanwhile.
             await refreshInventoryFromServer(false);
+            flushDraftWrite();
           }
         } catch (e) {
           setOnline(false);
@@ -830,11 +945,31 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
       // Merge freshly-fetched server categories into state.categories.
       // A row the user hasn't touched (qty === lastConfirmedQty) is
       // simply replaced with the server's values. A row with an
-      // unsaved edit keeps that edit untouched; if the server's value
-      // for it has moved since we last confirmed it, elsewhereQty is
-      // set so the row can show "changed elsewhere: N" instead of
-      // silently overwriting what the user typed.
+      // unsaved edit keeps that edit untouched; if a LATER server
+      // response (one received after this page's own first response -
+      // see sessionBaselineEstablished below) has moved since we last
+      // confirmed it, elsewhereQty is set so the row can show "Server
+      // now: N" instead of silently overwriting what the user typed.
+      //
+      // Bug B fix: a cached copy (session cache or the long-term
+      // localStorage cache) can be stale relative to the server - most
+      // dramatically right after a database wipe. It must never be
+      // treated as a "changed elsewhere" baseline. The very first
+      // server response actually received in this page's lifetime
+      // always rebases lastConfirmedQty silently (keeping any already-
+      // dirty qty), whether state.categories was empty or came from a
+      // cache; only a response after that first one can raise the
+      // badge.
+      let sessionBaselineEstablished = false;
+
+      function markSessionBaselineEstablished() {
+        sessionBaselineEstablished = true;
+      }
+
       function mergeServerInventory(serverCats) {
+        const isFirstResponseThisSession = !sessionBaselineEstablished;
+        sessionBaselineEstablished = true;
+
         if (!state.categories.length) {
           state.categories = serverCats.map(c => ({ ...c, items: c.items.map(it => ({ ...it, lastConfirmedQty: it.qty })) }));
           return;
@@ -849,6 +984,9 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
             if (!prev) return { ...serverIt, lastConfirmedQty: serverIt.qty };
             const dirty = prev.qty !== prev.lastConfirmedQty;
             if (!dirty) return { ...serverIt, qty: serverIt.qty, lastConfirmedQty: serverIt.qty };
+            if (isFirstResponseThisSession) {
+              return { ...serverIt, qty: prev.qty, lastConfirmedQty: serverIt.qty };
+            }
             const elsewhereQty = serverIt.qty !== prev.lastConfirmedQty ? serverIt.qty : prev.elsewhereQty;
             const merged = { ...serverIt, qty: prev.qty, lastConfirmedQty: serverIt.qty };
             if (elsewhereQty !== undefined) merged.elsewhereQty = elsewhereQty;
@@ -878,7 +1016,7 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
             badge.className = 'changed-elsewhere-badge';
             ne.appendChild(badge);
           }
-          badge.textContent = `changed elsewhere: ${item.elsewhereQty}`;
+          badge.textContent = `Server now: ${item.elsewhereQty}`;
         } else if (badge) {
           badge.remove();
         }
@@ -930,12 +1068,28 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
         updateOverview();
       }
 
+      // Sequence guard (Bug B fix): a refresh/poll request that started
+      // before the last save finished - or before the last local
+      // discard - can resolve AFTER it, carrying data from before that
+      // save/discard. Applying it then would silently revert the just-
+      // confirmed value (and could mark it "changed elsewhere" to make
+      // it worse). dataGeneration bumps on every save and every
+      // discard/undo; a response captured under an older generation is
+      // dropped instead of merged.
+      let dataGeneration = 0;
+      function bumpDataGeneration() {
+        dataGeneration++;
+      }
+
       async function refreshInventoryFromServer(isInitial) {
         const prevStructure = state.categories.map(c => ({ id: c.id, items: c.items.map(it => ({ id: it.id })) }));
+        const myGeneration = dataGeneration;
         try {
           const normalized = normalizeServerCategories(await api.loadStock());
+          if (myGeneration !== dataGeneration) return;
           const matches = structureMatches(prevStructure, normalized);
           mergeServerInventory(normalized);
+          const restoredCount = restoreDraftOnto(state.categories);
           saveCache();
           setSessionCache(CACHE_KEYS.inventory, state.categories);
           if (matches && !isInitial) {
@@ -947,6 +1101,7 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
           applySearchFilter();
           updateDirty();
           setOnline(true);
+          if (restoredCount > 0) toast(`Restored ${restoredCount} unsaved count${restoredCount === 1 ? '' : 's'}.`);
         } catch (e) {
           if (isInitial) {
             if (state.categories.length > 0) {
@@ -980,12 +1135,23 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
       async function loadInventory() {
         document.getElementById('loadingText').textContent = 'Loading inventory…';
 
-        const cachedInventory = getSessionCache(CACHE_KEYS.inventory);
-        let hadCache = false;
+        // Bug B fix: a cache snapshot is only ever useful to paint
+        // something on screen before the very first real response of
+        // this page's lifetime. If state.categories is already
+        // populated - true every time this runs after the normal boot
+        // (preloadWorkspace already ran), e.g. from a Sales Import or
+        // Stock Intake save - the in-memory data is already at least as
+        // fresh as any cache, and loading a cache over it would both
+        // regress it and reintroduce the stale-baseline bug a cache
+        // can carry. Only ever consult the cache on a genuine cold
+        // start (nothing in memory yet).
+        const alreadyHasData = state.categories.length > 0;
+        const cachedInventory = alreadyHasData ? null : getSessionCache(CACHE_KEYS.inventory);
+        let hadCache = alreadyHasData;
         if (cachedInventory) {
           state.categories = cachedInventory;
           hadCache = true;
-        } else if (loadCache()) {
+        } else if (!alreadyHasData && loadCache()) {
           hadCache = true;
         }
 
@@ -1218,3 +1384,12 @@ window.openAdjustReasonModal = openAdjustReasonModal;
 window.validateAdjustReasonForm = validateAdjustReasonForm;
 window.doSave = doSave;
 window.loadInventory = loadInventory;
+window.setDraftIdentity = setDraftIdentity;
+window.restoreDraftOnto = restoreDraftOnto;
+window.clearDraft = clearDraft;
+window.flushDraftWrite = flushDraftWrite;
+window.markSessionBaselineEstablished = markSessionBaselineEstablished;
+window.bumpDataGeneration = bumpDataGeneration;
+window.mergeServerInventory = mergeServerInventory;
+window.refreshInventoryFromServer = refreshInventoryFromServer;
+window.patchAllRows = patchAllRows;
