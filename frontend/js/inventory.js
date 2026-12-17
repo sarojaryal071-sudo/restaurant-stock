@@ -336,7 +336,7 @@ function revertAll() {
 // discardChanges() wraps the existing revertAll() with a scroll
 // position save/restore (revertAll's render() rebuilds every row, and
 // on mobile a layout change below the fold otherwise reads as "jumped
-// to the top") and a 6-second Undo toast that restores the exact
+// to the top") and a 10-second Undo toast that restores the exact
 // snapshot of edits that was just discarded.
 // -------------------------------------------------------------------
 let undoSnapshot = null;
@@ -365,7 +365,7 @@ function showUndoToast(snapshot) {
   undoToastEl.appendChild(btn);
   document.body.appendChild(undoToastEl);
   requestAnimationFrame(() => undoToastEl.classList.add('show'));
-  undoToastTimer = setTimeout(clearUndoToast, 6000);
+  undoToastTimer = setTimeout(clearUndoToast, 10000);
 }
 
 function undoDiscard() {
