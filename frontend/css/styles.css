@@ -1582,23 +1582,32 @@ button {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: var(--nav-height);
-  z-index: 40;
+  /* Above the bottom nav, and above the iPhone home-indicator safe
+     area so the bar itself is never drawn under it. */
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  /* Above every other fixed element on the page (bottom nav 35, fab
+     40) as a guard against anything there stealing a tap meant for
+     Discard/Save. Modals, toasts and menus still sit above this. */
+  z-index: 45;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+  padding: var(--space-3);
   background: var(--charcoal-2);
   border-top: 1px solid var(--line-strong);
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
 }
 
 .dirty-bar-count {
-  font-size: clamp(0.82rem, 2.6vw, 0.92rem);
+  font-size: clamp(0.78rem, 2.4vw, 0.92rem);
   font-weight: 700;
   color: var(--paper);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .dirty-bar-actions {
@@ -1609,8 +1618,16 @@ button {
 
 .dirty-bar-actions .btn {
   flex: none;
-  padding: 10px 16px;
+  padding: 10px 14px;
+  white-space: nowrap;
   touch-action: manipulation;
+}
+
+/* Bug 2: with the dirty bar up, the list needs enough bottom padding
+   that the last item of the last category can scroll fully clear of
+   it (on top of the page's own baseline padding). */
+#categoriesRoot.with-dirty-bar {
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 72px + var(--space-4));
 }
 
 .fab-save .fab-spinner {

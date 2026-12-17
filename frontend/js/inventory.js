@@ -321,6 +321,7 @@ function updateDirty() {
     const n = dirtyUpdates().length;
     dirtyBar.classList.toggle('hidden', !isDirty);
     dirtyBarCount.textContent = n + (n === 1 ? ' change' : ' changes');
+    rootEl.classList.toggle('with-dirty-bar', isDirty);
   }
 }
 
