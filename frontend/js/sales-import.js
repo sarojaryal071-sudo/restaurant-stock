@@ -173,6 +173,9 @@ function getSalesPreviewBadge(item) {
   if (item.type === 'recipe' && item.matched) {
     return '<span class="badge-active">🥃 Recipe · ✓ Found</span>';
   }
+  if (item.type === 'needs_attention') {
+    return '<span class="badge-inactive">⚠ Needs attention</span>';
+  }
   if (item.type === 'unresolved') {
     return '<span class="badge-inactive">⚠ Unresolved · Needs mapping</span>';
   }
@@ -182,6 +185,36 @@ function getSalesPreviewBadge(item) {
   return item.matched
     ? '<span class="badge-active">✓ Matched</span>'
     : '<span class="badge-inactive">Needs mapping</span>';
+}
+
+/**
+ * "R Quadis 16 cl x3 -> 48 cl -> 0.64 bottle" - what a "Sales report
+ * names" row (Edit Item) read from this line. Only called for a row that
+ * came from such a match (see 'stockReduction' in item below) - display
+ * only, the backend always recalculates for real when Apply is clicked.
+ */
+function formatSalesNameBreakdown(item) {
+  if (item.type === 'needs_attention') {
+    return `<span style="color:var(--danger);">⚠ ${escapeHtml(item.error || "This item's Physical Volume isn't set.")}</span>`;
+  }
+  if (item.stockReduction === undefined || item.stockReduction === null) return '';
+
+  const found = findItem(item.itemId);
+  const stockUnit = (found && found.item && found.item.unit) || '';
+  const qty = item.quantitySold;
+  const svUnit = item.unit || '';
+  const reduction = Number(item.stockReduction.toFixed(4));
+
+  if (item.salesVolume !== null && item.salesVolume !== undefined) {
+    if (stockUnit && svUnit.toLowerCase() === stockUnit.toLowerCase()) {
+      return `x${qty} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
+    }
+    const total = qty * item.salesVolume;
+    const totalStr = Number.isInteger(total) ? total : Number(total.toFixed(2));
+    return `x${qty} &rarr; ${totalStr} ${escapeHtml(svUnit)} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
+  }
+
+  return `x${qty} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
 }
 
 function renderSalesPreview() {
@@ -197,39 +230,49 @@ function renderSalesPreview() {
 
   salesItems.forEach((item, idx) => {
     const badge = getSalesPreviewBadge(item);
+    const isSalesNameRow = 'stockReduction' in item;
     let resolvedTo = '';
+    let unitControl = '—';
+    let needsAttention = item.type === 'needs_attention' || item.type === 'unresolved' || item.type === 'ambiguous';
 
-    if (item.matched && item.type === 'inventory') {
+    if (isSalesNameRow) {
+      // A "Sales report names" row (Edit Item) already resolved this
+      // line exactly - show what it read instead of a manual picker.
+      resolvedTo = `<div>${escapeHtml(item.itemName || '—')}</div>
+        <div style="font-size:0.72rem;color:var(--paper-faint);margin-top:2px;">${formatSalesNameBreakdown(item)}</div>`;
+      unitControl = escapeHtml(item.unit || '—');
+    } else if (item.matched && item.type === 'inventory') {
       resolvedTo = escapeHtml(item.itemName || '—');
     } else if (item.matched && item.type === 'recipe') {
       resolvedTo = escapeHtml(item.recipeName || '—');
     } else {
-      resolvedTo = '<span class="badge-inactive">Unmatched</span>';
-    }
-
-    const mappingSelect = `<select class="field-select sales-map-select" id="mapSelect_${idx}" style="width:auto;min-width:160px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildMappingOptionsHtml(item)}</select>`;
-
-    let defaultUnit = item.unit || '';
-
-    // If no explicit CSV/mapping unit was provided, default to this
-    // item's configured serving name (Item Configuration is the source
-    // of truth for what a serving is - "Shot"/"Glass" are only examples).
-    // Falls back to the item's stock unit when no serving is configured.
-    if (!defaultUnit && item.matched && item.type === 'inventory' && item.itemId) {
-      const resolvedItem = findItem(item.itemId);
-      if (resolvedItem && resolvedItem.item) {
-        defaultUnit = resolvedItem.item.servingName || resolvedItem.item.unit || '';
-        item.unit = defaultUnit || null; // keep for apply payload
+      resolvedTo = `<select class="field-select sales-map-select" id="mapSelect_${idx}" style="width:auto;min-width:160px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildMappingOptionsHtml(item)}</select>`;
+      if (needsAttention) {
+        resolvedTo += `<button class="btn btn-ghost btn-small sales-map-btn" data-idx="${idx}" type="button" style="margin-top:6px;min-height:44px;">Map…</button>`;
       }
     }
 
-    const unitControl = item.type === 'inventory'
-      ? `<select class="field-select sales-unit-select" id="unitSelect_${idx}" style="width:auto;min-width:100px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildUnitOptionsHtml(defaultUnit)}</select>`
-      : '—';
+    if (!isSalesNameRow && item.type === 'inventory') {
+      let defaultUnit = item.unit || '';
 
-    html += `<tr>
+      // If no explicit CSV/mapping unit was provided, default to this
+      // item's configured serving name (Item Configuration is the source
+      // of truth for what a serving is - "Shot"/"Glass" are only examples).
+      // Falls back to the item's stock unit when no serving is configured.
+      if (!defaultUnit && item.matched && item.itemId) {
+        const resolvedItem = findItem(item.itemId);
+        if (resolvedItem && resolvedItem.item) {
+          defaultUnit = resolvedItem.item.servingName || resolvedItem.item.unit || '';
+          item.unit = defaultUnit || null; // keep for apply payload
+        }
+      }
+
+      unitControl = `<select class="field-select sales-unit-select" id="unitSelect_${idx}" style="width:auto;min-width:100px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildUnitOptionsHtml(defaultUnit)}</select>`;
+    }
+
+    html += `<tr${needsAttention ? ' style="background:rgba(224,80,63,0.06);"' : ''}>
       <td>${escapeHtml(item.sourceProductName)}</td>
-      <td>${mappingSelect}</td>
+      <td>${resolvedTo}</td>
       <td>${item.quantitySold}</td>
       <td>${unitControl}</td>
       <td>${badge}</td>
@@ -289,6 +332,26 @@ function renderSalesPreview() {
     if (unitSelect) {
       unitSelect.addEventListener('change', (e) => {
         item.unit = e.target.value || null;
+      });
+    }
+
+    const mapBtn = previewDiv.querySelector(`.sales-map-btn[data-idx="${idx}"]`);
+    if (mapBtn) {
+      mapBtn.addEventListener('click', () => {
+        const select = document.getElementById(`mapSelect_${idx}`);
+        const selectedOption = select ? select.selectedOptions[0] : null;
+        const mappingType = selectedOption ? selectedOption.dataset.mappingType : null;
+        if (!select || !select.value || mappingType !== 'inventory') {
+          toast('Select an inventory item above first.', true);
+          return;
+        }
+        const found = findItem(select.value);
+        if (!found || !found.item) {
+          toast('Item not found.', true);
+          return;
+        }
+        window.eiSalesNamePrefill = item.sourceProductName;
+        openEditItem(found.item);
       });
     }
   });

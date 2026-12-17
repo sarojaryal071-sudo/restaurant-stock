@@ -351,6 +351,26 @@
         <div class="field-help">The normal pour size when this item is sold on its own, outside of a recipe — e.g. a "glass" of 16&nbsp;cl. Only the quantity and unit are used to calculate stock deductions; the name is just a label.</div>
       </div>
 
+      <details class="config-group" id="editItemSalesNamesGroup">
+        <summary class="config-group-label" style="cursor:pointer;">Sales report names (Flatpay)<span class="config-group-optional">Optional</span></summary>
+        <div class="toggle-row">
+          <div class="toggle-row-text">
+            <div class="toggle-row-title">Size is written in the sales name</div>
+            <div class="toggle-row-desc">Turn on when the report's own name says the size, e.g. "R Quadis 16 cl". Leave off for plain names like "Kalajoki Bay Surf Ale".</div>
+          </div>
+          <div class="toggle-3d">
+            <input type="checkbox" id="editItemSalesNameSized">
+            <label for="editItemSalesNameSized"><span class="thumb"></span></label>
+            <div class="lights"><span class="light-off"></span><span class="light-on"></span></div>
+          </div>
+        </div>
+        <div id="editItemSalesNamesList"></div>
+        <div style="margin-top:var(--space-2);">
+          <button class="btn btn-ghost btn-small" id="editItemSalesNamesAddBtn" type="button">+ Add name</button>
+        </div>
+        <div class="field-help">Each exact name from the sales report deducts from this item. A plain name deducts the Default Serving Size above (or 1 counted unit if none is set).</div>
+      </details>
+
       <div class="config-group">
         <div class="config-group-label">Purchase packages</div>
         <div class="field-help" style="margin-top:0;margin-bottom:var(--space-1);">How this item is normally bought from the supplier. The counted unit above is always available too.</div>

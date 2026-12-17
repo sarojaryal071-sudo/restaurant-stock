@@ -8,6 +8,198 @@ const eicf = document.getElementById('editItemConfirm');
 const eiVol = document.getElementById('editItemVolume'), eiVolUnit = document.getElementById('editItemVolumeUnit');
 const eiSalesVol = document.getElementById('editItemSalesVolume'), eiSalesVolUnit = document.getElementById('editItemSalesVolumeUnit');
 const eiServingName = document.getElementById('editItemServingName');
+const eiSalesNameSized = document.getElementById('editItemSalesNameSized');
+
+// "Sales report names (Flatpay)" - Edit Item's own list of exact sales-
+// report names that deduct from this item. [{sourceProductName,
+// salesVolume, salesVolumeUnit}] - salesVolume/salesVolumeUnit null means
+// a plain name (deducts via Default Serving Size above, or 1 counted
+// unit if that isn't set either). Reset from the item's own data every
+// time the modal opens - see openEditItem.
+let eiSalesNames = [];
+let eiSalesSizedMode = false;
+
+/**
+ * Same conversion math as backend/recipes.js (amountToMl /
+ * stockUnitsFromSalesServing) - duplicated here only for this live
+ * preview line; the backend always recalculates for real at import time,
+ * this never drives a stock change itself.
+ */
+function eiAmountToMl(amount, unit) {
+  const v = parseFloat(amount);
+  if (isNaN(v)) return null;
+  const u = String(unit || '').trim().toLowerCase();
+  if (u === 'ml') return v;
+  if (u === 'cl') return v * 10;
+  if (u === 'dl') return v * 100;
+  if (u === 'l') return v * 1000;
+  return null;
+}
+
+function eiPreviewDeduction(qty, salesVolume, salesVolumeUnit, itemVolume, itemVolumeUnit, itemUnit) {
+  const sv = parseFloat(salesVolume);
+  if (isNaN(sv) || sv <= 0) return null;
+  const su = String(salesVolumeUnit || '').trim().toLowerCase();
+  const iu = String(itemUnit || '').trim().toLowerCase();
+  if (su && iu && su === iu) return qty * sv;
+  const totalMl = eiAmountToMl(sv, salesVolumeUnit);
+  const itemMl = eiAmountToMl(itemVolume, itemVolumeUnit);
+  if (totalMl === null || itemMl === null || itemMl <= 0) return null;
+  return (qty * totalMl) / itemMl;
+}
+
+function eiRound4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function eiItemUnitLabel() {
+  return eiu.value || '';
+}
+
+function eiBuildVolumeUnitOptionsHtml(selected) {
+  const itemUnit = eiItemUnitLabel();
+  let html = '<option value="">--</option>';
+  ['ml', 'cl', 'dl', 'l'].forEach(u => {
+    html += `<option value="${u}"${selected === u ? ' selected' : ''}>${u}</option>`;
+  });
+  if (itemUnit && !['ml', 'cl', 'dl', 'l'].includes(itemUnit.toLowerCase())) {
+    html += `<option value="${escapeHtml(itemUnit)}"${selected === itemUnit ? ' selected' : ''}>${escapeHtml(itemUnit)} (counted)</option>`;
+  }
+  return html;
+}
+
+function eiRowExampleHtml(row) {
+  const itemVol = eiVol.value ? parseFloat(eiVol.value) : null;
+  const itemVolUnit = eiVolUnit.value || null;
+  const itemUnit = eiItemUnitLabel();
+  const name = (row.sourceProductName || '').trim() || '…';
+
+  if (eiSalesSizedMode) {
+    const sv = row.salesVolume !== null && row.salesVolume !== undefined && row.salesVolume !== '' ? parseFloat(row.salesVolume) : null;
+    const svu = row.salesVolumeUnit || '';
+
+    if (sv === null || isNaN(sv) || sv <= 0) {
+      return `<span style="color:var(--paper-faint);">Enter a volume to see the example.</span>`;
+    }
+    if (!svu) {
+      return `<span style="color:var(--paper-faint);">Select a unit to see the example.</span>`;
+    }
+    if (itemUnit && svu.toLowerCase() === itemUnit.toLowerCase()) {
+      return `${escapeHtml(name)} x1 &rarr; ${sv} ${escapeHtml(itemUnit)}`;
+    }
+
+    const reduction = eiPreviewDeduction(1, sv, svu, itemVol, itemVolUnit, itemUnit);
+    if (reduction === null) {
+      return `<span style="color:var(--danger);">⚠ Set this item's Physical Volume to calculate this size.</span>`;
+    }
+    return `${escapeHtml(name)} x1 &rarr; ${sv} ${escapeHtml(svu)} &rarr; ${eiRound4(reduction)} ${escapeHtml(itemUnit)}`;
+  }
+
+  const servingQty = eiSalesVol.value ? parseFloat(eiSalesVol.value) : null;
+  const servingUnit = eiSalesVolUnit.value || null;
+
+  if (servingQty && servingUnit) {
+    const reduction = eiPreviewDeduction(1, servingQty, servingUnit, itemVol, itemVolUnit, itemUnit);
+    if (reduction === null) {
+      return `<span style="color:var(--danger);">⚠ Set this item's Physical Volume to calculate the Default Serving Size.</span>`;
+    }
+    return `${escapeHtml(name)} x1 &rarr; ${servingQty} ${escapeHtml(servingUnit)} &rarr; ${eiRound4(reduction)} ${escapeHtml(itemUnit)}`;
+  }
+
+  return `1 sale = 1 ${escapeHtml(itemUnit || 'counted unit')}`;
+}
+
+function eiUpdateAllSalesNameExamples() {
+  eiSalesNames.forEach((row, idx) => {
+    const el = document.querySelector(`.sn-example[data-idx="${idx}"]`);
+    if (el) el.innerHTML = eiRowExampleHtml(row);
+  });
+}
+
+function renderEditItemSalesNames() {
+  const list = document.getElementById('editItemSalesNamesList');
+  if (!list) return;
+
+  if (!eiSalesNames.length) {
+    list.innerHTML = `<div class="field-help" style="margin-top:var(--space-2);">No sales names yet - add one below.</div>`;
+    return;
+  }
+
+  list.innerHTML = eiSalesNames.map((row, idx) => {
+    const rowHtml = eiSalesSizedMode
+      ? `<div class="config-row" style="grid-template-columns:84px 96px 1fr auto;align-items:end;gap:var(--space-2);margin-top:var(--space-2);">
+          <div><label class="field-label">Volume</label><input class="field-input sn-volume" data-idx="${idx}" type="number" min="0" step="0.01" placeholder="e.g. 16" value="${row.salesVolume !== null && row.salesVolume !== undefined ? row.salesVolume : ''}"></div>
+          <div><label class="field-label">Unit</label><select class="field-select sn-unit" data-idx="${idx}">${eiBuildVolumeUnitOptionsHtml(row.salesVolumeUnit)}</select></div>
+          <div><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis 16 cl" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <button class="btn btn-ghost btn-small sn-remove" data-idx="${idx}" type="button" aria-label="Remove" style="min-height:44px;min-width:44px;">✕</button>
+        </div>`
+      : `<div class="config-row" style="grid-template-columns:1fr auto;align-items:end;gap:var(--space-2);margin-top:var(--space-2);">
+          <div><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis Bottle" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <button class="btn btn-ghost btn-small sn-remove" data-idx="${idx}" type="button" aria-label="Remove" style="min-height:44px;min-width:44px;">✕</button>
+        </div>`;
+
+    return `${rowHtml}<div class="field-help sn-example" data-idx="${idx}" style="margin-top:4px;">${eiRowExampleHtml(row)}</div>`;
+  }).join('');
+
+  list.querySelectorAll('.sn-name').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      const idx = parseInt(e.target.dataset.idx, 10);
+      eiSalesNames[idx].sourceProductName = e.target.value;
+      const el = document.querySelector(`.sn-example[data-idx="${idx}"]`);
+      if (el) el.innerHTML = eiRowExampleHtml(eiSalesNames[idx]);
+    });
+  });
+  list.querySelectorAll('.sn-volume').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      const idx = parseInt(e.target.dataset.idx, 10);
+      const v = e.target.value;
+      eiSalesNames[idx].salesVolume = v === '' ? null : parseFloat(v);
+      const el = document.querySelector(`.sn-example[data-idx="${idx}"]`);
+      if (el) el.innerHTML = eiRowExampleHtml(eiSalesNames[idx]);
+    });
+  });
+  list.querySelectorAll('.sn-unit').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const idx = parseInt(e.target.dataset.idx, 10);
+      eiSalesNames[idx].salesVolumeUnit = e.target.value || null;
+      const el = document.querySelector(`.sn-example[data-idx="${idx}"]`);
+      if (el) el.innerHTML = eiRowExampleHtml(eiSalesNames[idx]);
+    });
+  });
+  list.querySelectorAll('.sn-remove').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt(e.currentTarget.dataset.idx, 10);
+      eiSalesNames.splice(idx, 1);
+      renderEditItemSalesNames();
+    });
+  });
+}
+
+document.getElementById('editItemSalesNameSized').addEventListener('change', (e) => {
+  eiSalesSizedMode = e.target.checked;
+  if (!eiSalesSizedMode) {
+    eiSalesNames.forEach(row => { row.salesVolume = null; row.salesVolumeUnit = null; });
+  }
+  renderEditItemSalesNames();
+});
+
+document.getElementById('editItemSalesNamesAddBtn').addEventListener('click', () => {
+  eiSalesNames.push({ sourceProductName: '', salesVolume: null, salesVolumeUnit: null });
+  renderEditItemSalesNames();
+});
+
+// The live example lines depend on this item's own Counted-in unit,
+// Physical Volume and Default Serving Size fields elsewhere in the same
+// modal - keep them in sync without rebuilding the sales-name inputs
+// themselves (which would drop focus/cursor position mid-edit).
+[eiVol, eiVolUnit, eiSalesVol, eiSalesVolUnit].forEach(el => {
+  el.addEventListener('input', eiUpdateAllSalesNameExamples);
+  el.addEventListener('change', eiUpdateAllSalesNameExamples);
+});
+// Counted-in unit also changes the sized-mode Unit dropdown's own
+// counted-unit option, so it needs a full re-render, not just the
+// example text.
+eiu.addEventListener('change', () => renderEditItemSalesNames());
 
 /**
  * Populate the shared "Serving as" <datalist> from serving names already
@@ -72,6 +264,21 @@ async function openEditItem(it) {
         eiSalesVolUnit.value = it.salesVolumeUnit || '';
         eiServingName.value = it.servingName || '';
         refreshServingNameSuggestions();
+
+        eiSalesNames = (it.salesNames || []).map(sn => ({
+          sourceProductName: sn.sourceProductName,
+          salesVolume: sn.salesVolume !== undefined ? sn.salesVolume : null,
+          salesVolumeUnit: sn.salesVolumeUnit || null
+        }));
+        eiSalesSizedMode = eiSalesNames.some(sn => sn.salesVolume !== null && sn.salesVolume !== undefined);
+        eiSalesNameSized.checked = eiSalesSizedMode;
+        if (window.eiSalesNamePrefill) {
+          eiSalesNames.push({ sourceProductName: window.eiSalesNamePrefill, salesVolume: null, salesVolumeUnit: null });
+          window.eiSalesNamePrefill = null;
+        }
+        renderEditItemSalesNames();
+        const eiSalesNamesGroup = document.getElementById('editItemSalesNamesGroup');
+        if (eiSalesNamesGroup) eiSalesNamesGroup.open = eiSalesNames.length > 0;
   try { await loadPackagesIfNeeded(); } catch (e) { }
   renderEditItemPackageSummary(it.id);
   syncServingVisibility();
@@ -114,10 +321,21 @@ eicf.addEventListener('click', async () => {
   if (!f) return;
   const { item, cat } = f;
   const oid = cat.id;
+
+  // Drop any row left completely blank (e.g. "+ Add name" clicked then
+  // abandoned) rather than rejecting the save over it.
+  const salesNamesToSend = eiSalesNames
+    .filter(row => (row.sourceProductName || '').trim())
+    .map(row => ({
+      sourceProductName: row.sourceProductName.trim(),
+      salesVolume: row.salesVolume,
+      salesVolumeUnit: row.salesVolumeUnit
+    }));
+
   eicf.disabled = true;
   eicf.textContent = 'Saving…';
   try {
-          await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName });
+          const r = await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName, salesNames: salesNamesToSend });
           item.name = name;
           item.unit = unit;
           item.volume = vol;
@@ -125,6 +343,7 @@ eicf.addEventListener('click', async () => {
           item.salesVolume = salesVol;
           item.salesVolumeUnit = salesVolUnit;
           item.servingName = servingName;
+          item.salesNames = (r && r.item && r.item.salesNames) || salesNamesToSend;
     if (cid !== oid) moveItem(editingItemId, oid, cid);
     else refreshItem(editingItemId);
     updateOverview();
