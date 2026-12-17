@@ -3449,6 +3449,20 @@ textarea.field-input {
   text-decoration: underline;
 }
 
+.adjust-reason-rows-toggle {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: var(--space-2) 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .adjust-reason-row {
   background: var(--charcoal-1);
   border: 1px solid var(--line);

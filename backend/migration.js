@@ -917,6 +917,15 @@ async function runMigrations() {
     // case always costs from the linked item's purchase_cost instead.
     await tx(`ALTER TABLE recipe_ingredients ADD COLUMN IF NOT EXISTS manual_cost DECIMAL(10,2)`);
 
+    // "Opening stock" increase reason - needs no note, for entering a
+    // restaurant's first counts. Additive only: does not touch any
+    // existing reason row.
+    await tx(`
+      INSERT INTO inventory_adjustment_reasons (value, display_name, direction, sort_order, enabled)
+      VALUES ('opening_stock', 'Opening stock', 'increase', 0, TRUE)
+      ON CONFLICT (value) DO NOTHING;
+    `);
+
     console.log('Migrations completed successfully.');
   });
 }

@@ -697,7 +697,12 @@ const arModalOverlay = document.getElementById('adjustReasonModalOverlay');
 const arList = document.getElementById('adjustReasonList');
 const arConfirmBtn = document.getElementById('adjustReasonConfirm');
 const arCancelBtn = document.getElementById('adjustReasonCancel');
-const arBulkSelect = document.getElementById('adjustReasonBulkSelect');
+const arBulkIncreaseSelect = document.getElementById('adjustReasonBulkIncreaseSelect');
+const arBulkDecreaseSelect = document.getElementById('adjustReasonBulkDecreaseSelect');
+const arBulkIncreaseRow = document.getElementById('adjustReasonBulkIncreaseRow');
+const arBulkDecreaseRow = document.getElementById('adjustReasonBulkDecreaseRow');
+const arSharedNote = document.getElementById('adjustReasonSharedNote');
+const arRowsToggle = document.getElementById('adjustReasonRowsToggle');
 const arDiscardLink = document.getElementById('adjustReasonDiscard');
 
 // Scroll position of the inventory list at the moment the modal opened,
@@ -706,10 +711,58 @@ const arDiscardLink = document.getElementById('adjustReasonDiscard');
 // the restore in arCancelBtn and arDiscardLink below.
 let arSavedScrollY = 0;
 
+// A reason needing a note (any "Other") used to require its own
+// separate note textarea per row (Bug C fix). One shared note now
+// covers every row that currently has such a reason selected, however
+// that reason was set - via a bulk select or by hand on one row.
+const ROWS_COLLAPSE_THRESHOLD = 8;
+let arRowsExpanded = false;
+
+function isOtherReason(value) {
+  return !!value && (value.includes('other_') || value === 'Other');
+}
+
+function reasonLabelFor(value) {
+  const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
+  const dec = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.decrease) || [];
+  const r = inc.find(x => x.value === value) || dec.find(x => x.value === value);
+  return r ? r.label : value;
+}
+
+function updateRowsCollapseAndSummary() {
+  const rows = Array.from(arList.querySelectorAll('.adjust-reason-row'));
+  if (rows.length <= ROWS_COLLAPSE_THRESHOLD) {
+    arRowsToggle.classList.add('hidden');
+    arList.classList.remove('hidden');
+    return;
+  }
+  arRowsToggle.classList.remove('hidden');
+  arList.classList.toggle('hidden', !arRowsExpanded);
+  const values = rows.map(r => r.querySelector('.adjust-reason-select').value);
+  const allSame = values.every(v => v && v === values[0]);
+  const summary = allSame
+    ? `${rows.length} items, all: ${escapeHtml(reasonLabelFor(values[0]))}`
+    : `${rows.length} items, mixed reasons`;
+  arRowsToggle.textContent = summary + (arRowsExpanded ? ' — Hide details' : ' — Show details');
+}
+
+arRowsToggle.addEventListener('click', () => {
+  arRowsExpanded = !arRowsExpanded;
+  updateRowsCollapseAndSummary();
+});
+
+function updateSharedNoteVisibility() {
+  const anyOther = Array.from(arList.querySelectorAll('.adjust-reason-select')).some(sel => isOtherReason(sel.value));
+  arSharedNote.classList.toggle('hidden', !anyOther);
+  if (!anyOther) arSharedNote.value = '';
+}
+
 function openAdjustReasonModal(updates) {
   arSavedScrollY = window.scrollY;
   pendingAdjustmentUpdates = updates;
   arList.innerHTML = '';
+  arSharedNote.value = '';
+  arRowsExpanded = updates.length <= ROWS_COLLAPSE_THRESHOLD;
   updates.forEach(u => {
     const f = findItem(u.itemId);
     const name = f ? f.item.name : 'Item';
@@ -729,56 +782,61 @@ function openAdjustReasonModal(updates) {
         <option value="">-- Select reason --</option>
         ${reasons.map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('')}
       </select>
-      <textarea class="adjust-reason-note hidden" rows="2" placeholder="Reason note (required)"></textarea>
     `;
     const sel = row.querySelector('.adjust-reason-select');
-    const note = row.querySelector('.adjust-reason-note');
     sel.addEventListener('change', () => {
-      const isOther = sel.value && (sel.value.includes('other_') || sel.value === 'Other');
-      note.classList.toggle('hidden', !isOther);
-      if (!isOther) note.value = '';
+      updateSharedNoteVisibility();
+      updateRowsCollapseAndSummary();
       validateAdjustReasonForm();
     });
-    note.addEventListener('input', validateAdjustReasonForm);
     arList.appendChild(row);
   });
-  populateBulkReasonSelect();
+  arSharedNote.addEventListener('input', validateAdjustReasonForm);
+  populateBulkReasonSelects(updates);
+  updateSharedNoteVisibility();
+  updateRowsCollapseAndSummary();
   validateAdjustReasonForm();
   openModal(arModalOverlay);
 }
 
-function populateBulkReasonSelect() {
+function populateBulkReasonSelects(updates) {
   const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
   const dec = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.decrease) || [];
-  const group = (label, reasons, direction) => reasons.length
-    ? `<optgroup label="${escapeHtml(label)}">${reasons.map(r => `<option value="${direction}|${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('')}</optgroup>`
-    : '';
-  arBulkSelect.innerHTML = '<option value="">-- Select reason --</option>' + group('Increase', inc, 'increase') + group('Decrease', dec, 'decrease');
+  const opts = reasons => '<option value="">-- Select reason --</option>' + reasons.map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
+  arBulkIncreaseSelect.innerHTML = opts(inc);
+  arBulkDecreaseSelect.innerHTML = opts(dec);
+  const hasDirection = direction => Array.from(arList.querySelectorAll('.adjust-reason-row')).some(r => r.dataset.direction === direction);
+  arBulkIncreaseRow.classList.toggle('hidden', !hasDirection('increase'));
+  arBulkDecreaseRow.classList.toggle('hidden', !hasDirection('decrease'));
+  arBulkIncreaseSelect.value = '';
+  arBulkDecreaseSelect.value = '';
 }
 
-arBulkSelect.addEventListener('change', () => {
-  if (!arBulkSelect.value) return;
-  const sepIdx = arBulkSelect.value.indexOf('|');
-  const direction = arBulkSelect.value.slice(0, sepIdx);
-  const value = arBulkSelect.value.slice(sepIdx + 1);
+function applyBulkReason(direction, value) {
+  if (!value) return;
   arList.querySelectorAll('.adjust-reason-row').forEach(row => {
     if (row.dataset.direction !== direction) return;
     const sel = row.querySelector('.adjust-reason-select');
     sel.value = value;
-    sel.dispatchEvent(new Event('change'));
   });
-  arBulkSelect.value = '';
-});
+  updateSharedNoteVisibility();
+  updateRowsCollapseAndSummary();
+  validateAdjustReasonForm();
+}
+
+arBulkIncreaseSelect.addEventListener('change', () => { applyBulkReason('increase', arBulkIncreaseSelect.value); arBulkIncreaseSelect.value = ''; });
+arBulkDecreaseSelect.addEventListener('change', () => { applyBulkReason('decrease', arBulkDecreaseSelect.value); arBulkDecreaseSelect.value = ''; });
 
 function validateAdjustReasonForm() {
   const rows = arList.querySelectorAll('.adjust-reason-row');
   let allValid = rows.length > 0;
+  let anyOther = false;
   rows.forEach(row => {
     const sel = row.querySelector('.adjust-reason-select');
-    const note = row.querySelector('.adjust-reason-note');
     if (!sel.value) { allValid = false; return; }
-    if ((sel.value && sel.value.includes('other_')) && !note.value.trim()) { allValid = false; }
+    if (isOtherReason(sel.value)) anyOther = true;
   });
+  if (anyOther && !arSharedNote.value.trim()) allValid = false;
   arConfirmBtn.disabled = !allValid;
 }
 
@@ -796,13 +854,13 @@ arDiscardLink.addEventListener('click', () => {
 
       arConfirmBtn.addEventListener('click', async () => {
         const rows = arList.querySelectorAll('.adjust-reason-row');
+        const sharedNote = arSharedNote.value.trim();
         const payload = [];
         rows.forEach(row => {
           const itemId = row.dataset.itemId;
           const sel = row.querySelector('.adjust-reason-select');
-          const note = row.querySelector('.adjust-reason-note');
           const u = pendingAdjustmentUpdates.find(x => x.itemId === itemId);
-          if (u) payload.push({ itemId: u.itemId, quantity: u.quantity, reason: sel.value, note: (sel.value && sel.value.includes('other_')) ? note.value.trim() : '' });
+          if (u) payload.push({ itemId: u.itemId, quantity: u.quantity, reason: sel.value, note: isOtherReason(sel.value) ? sharedNote : '' });
         });
         arConfirmBtn.disabled = true; arConfirmBtn.textContent = 'Saving…';
         isSaving = true; svBtn.disabled = true; svBtn.classList.add('is-saving'); document.getElementById('saveBtnLabel').textContent = 'Saving…';
