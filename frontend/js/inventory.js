@@ -804,6 +804,9 @@ function openAdjustReasonModal(updates) {
       updateSharedNoteVisibility();
       updateRowsCollapseAndSummary();
       validateAdjustReasonForm();
+      // This row's own reason just changed - the bulk dropdown for its
+      // direction needs to reflect whether its rows still agree.
+      syncBulkSelectDisplay(direction);
     });
     arList.appendChild(row);
   });
@@ -815,21 +818,54 @@ function openAdjustReasonModal(updates) {
   openModal(arModalOverlay);
 }
 
+// Sentinel for the bulk select's own "rows disagree" display state -
+// a disabled option, so the user can't pick it directly, only land on
+// it programmatically when the rows of that direction no longer share
+// one reason.
+const BULK_DIFFERENT_REASONS = '__different__';
+
 function populateBulkReasonSelects(updates) {
   const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
   const dec = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.decrease) || [];
-  const opts = reasons => '<option value="">-- Select reason --</option>' + reasons.map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
+  const opts = reasons => '<option value="">-- Select reason --</option>'
+    + `<option value="${BULK_DIFFERENT_REASONS}" disabled>Different reasons</option>`
+    + reasons.map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
   arBulkIncreaseSelect.innerHTML = opts(inc);
   arBulkDecreaseSelect.innerHTML = opts(dec);
   const hasDirection = direction => Array.from(arList.querySelectorAll('.adjust-reason-row')).some(r => r.dataset.direction === direction);
   arBulkIncreaseRow.classList.toggle('hidden', !hasDirection('increase'));
   arBulkDecreaseRow.classList.toggle('hidden', !hasDirection('decrease'));
-  arBulkIncreaseSelect.value = '';
-  arBulkDecreaseSelect.value = '';
+  syncBulkSelectDisplay('increase');
+  syncBulkSelectDisplay('decrease');
+}
+
+// Whether every row of `direction` currently shares the same reason:
+// 'none' (nothing chosen for that direction yet), 'same' (with the
+// shared value), or 'different'.
+function bulkReasonStateFor(direction) {
+  const values = Array.from(arList.querySelectorAll('.adjust-reason-row'))
+    .filter(row => row.dataset.direction === direction)
+    .map(row => row.querySelector('.adjust-reason-select').value);
+  if (values.every(v => !v)) return { state: 'none' };
+  if (values.every(v => v === values[0])) return { state: 'same', value: values[0] };
+  return { state: 'different' };
+}
+
+// Keeps the "All increases"/"All decreases" dropdown showing the
+// reason that was just applied (bug 3): it must NOT reset itself to
+// the placeholder after applying, and must show "Different reasons"
+// rather than the placeholder once an individual row diverges.
+function syncBulkSelectDisplay(direction) {
+  const sel = direction === 'increase' ? arBulkIncreaseSelect : arBulkDecreaseSelect;
+  if (!sel) return;
+  const result = bulkReasonStateFor(direction);
+  sel.value = result.state === 'same' ? result.value
+    : result.state === 'different' ? BULK_DIFFERENT_REASONS
+    : '';
 }
 
 function applyBulkReason(direction, value) {
-  if (!value) return;
+  if (!value || value === BULK_DIFFERENT_REASONS) return;
   arList.querySelectorAll('.adjust-reason-row').forEach(row => {
     if (row.dataset.direction !== direction) return;
     const sel = row.querySelector('.adjust-reason-select');
@@ -838,10 +874,11 @@ function applyBulkReason(direction, value) {
   updateSharedNoteVisibility();
   updateRowsCollapseAndSummary();
   validateAdjustReasonForm();
+  syncBulkSelectDisplay(direction);
 }
 
-arBulkIncreaseSelect.addEventListener('change', () => { applyBulkReason('increase', arBulkIncreaseSelect.value); arBulkIncreaseSelect.value = ''; });
-arBulkDecreaseSelect.addEventListener('change', () => { applyBulkReason('decrease', arBulkDecreaseSelect.value); arBulkDecreaseSelect.value = ''; });
+arBulkIncreaseSelect.addEventListener('change', () => applyBulkReason('increase', arBulkIncreaseSelect.value));
+arBulkDecreaseSelect.addEventListener('change', () => applyBulkReason('decrease', arBulkDecreaseSelect.value));
 
 function validateAdjustReasonForm() {
   const rows = arList.querySelectorAll('.adjust-reason-row');
