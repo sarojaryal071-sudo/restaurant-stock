@@ -954,6 +954,27 @@ async function runMigrations() {
     await tx(`ALTER TABLE inventory_adjustment_reasons ADD COLUMN IF NOT EXISTS requires_note BOOLEAN NOT NULL DEFAULT FALSE`);
     await tx(`UPDATE inventory_adjustment_reasons SET requires_note = TRUE WHERE value IN ('other_increase', 'other_decrease')`);
 
+    // sort_order needs a value strictly between two existing integers to
+    // place the new reasons just before Other without touching any
+    // existing row's sort_order - widen the column (every existing
+    // integer value is preserved exactly, e.g. 5 becomes 5.00).
+    await tx(`ALTER TABLE inventory_adjustment_reasons ALTER COLUMN sort_order TYPE NUMERIC(10,2) USING sort_order::numeric(10,2)`);
+
+    // "Borrowed from another place" / "Paid back", and the lending pair
+    // ("Lent out" / "Lent item returned") - additive only, each always
+    // requires a note. Placed just before each direction's "Other"
+    // entry; ON CONFLICT DO NOTHING so a manager can disable one later
+    // without a restart re-enabling it.
+    await tx(`
+      INSERT INTO inventory_adjustment_reasons (value, display_name, direction, sort_order, enabled, requires_note)
+      VALUES
+        ('borrowed', 'Borrowed from another place', 'increase', 4.5, TRUE, TRUE),
+        ('lent_returned', 'Lent item returned', 'increase', 4.6, TRUE, TRUE),
+        ('paid_back', 'Paid back', 'decrease', 5.5, TRUE, TRUE),
+        ('lent_out', 'Lent out', 'decrease', 5.6, TRUE, TRUE)
+      ON CONFLICT (value) DO NOTHING;
+    `);
+
     console.log('Migrations completed successfully.');
   });
 }
