@@ -19,7 +19,8 @@ const assert = require('node:assert/strict');
 const {
   computeIngredientCost,
   computePricing,
-  sellingPriceFromTargetMargin
+  sellingPriceFromTargetMargin,
+  computeEffectiveVat
 } = require('../recipeCost');
 
 // -------------------------------------------------------------------
@@ -241,4 +242,81 @@ test('rounding: full precision is kept internally, only display formatting round
   // The raw value is not pre-rounded to 2dp.
   assert.notEqual(cost, 1.43);
   assert.equal(Number(cost.toFixed(2)), 1.43);
+});
+
+// -------------------------------------------------------------------
+// computeEffectiveVat
+// -------------------------------------------------------------------
+
+test('effective VAT: spirit (rate A) + juice (lower rate B) -> highest wins (A)', () => {
+  const rows = [
+    { inventoryItemId: 'spirit', categoryName: 'Spirits', taxRatePercent: 21, taxRateName: 'Alcohol' },
+    { inventoryItemId: 'juice', categoryName: 'Soft Drinks', taxRatePercent: 10, taxRateName: 'Food & Soft Drinks' }
+  ];
+  const r = computeEffectiveVat(rows, 0);
+  assert.equal(r.vatPercent, 21);
+  assert.equal(r.vatSource, 'category');
+  assert.equal(r.vatRateName, 'Alcohol');
+  assert.deepEqual(r.vatMissingCategories, []);
+});
+
+test('effective VAT: only juice and syrup, same category rate -> that rate (B)', () => {
+  const rows = [
+    { inventoryItemId: 'juice', categoryName: 'Soft Drinks', taxRatePercent: 10, taxRateName: 'Food & Soft Drinks' },
+    { inventoryItemId: 'syrup', categoryName: 'Soft Drinks', taxRatePercent: 10, taxRateName: 'Food & Soft Drinks' }
+  ];
+  const r = computeEffectiveVat(rows, 0);
+  assert.equal(r.vatPercent, 10);
+  assert.equal(r.vatSource, 'category');
+  assert.equal(r.vatRateName, 'Food & Soft Drinks');
+});
+
+test('effective VAT: an ingredient whose category has no rate is ignored when another ingredient has one', () => {
+  const rows = [
+    { inventoryItemId: 'spirit', categoryName: 'Spirits', taxRatePercent: 21, taxRateName: 'Alcohol' },
+    { inventoryItemId: 'garnish', categoryName: 'Garnish', taxRatePercent: null, taxRateName: null }
+  ];
+  const r = computeEffectiveVat(rows, 0);
+  assert.equal(r.vatPercent, 21);
+  assert.equal(r.vatSource, 'category');
+  assert.deepEqual(r.vatMissingCategories, []);
+});
+
+test('effective VAT: no ingredient category has a rate -> falls back to stored value, flagged', () => {
+  const rows = [
+    { inventoryItemId: 'garnish', categoryName: 'Garnish', taxRatePercent: null, taxRateName: null },
+    { inventoryItemId: 'mixer', categoryName: 'Mixers', taxRatePercent: null, taxRateName: null }
+  ];
+  const r = computeEffectiveVat(rows, 14);
+  assert.equal(r.vatPercent, 14);
+  assert.equal(r.vatSource, 'stored');
+  assert.equal(r.vatRateName, null);
+  assert.deepEqual(r.vatMissingCategories.sort(), ['Garnish', 'Mixers']);
+});
+
+test('effective VAT: no ingredients at all -> stored value, no missing categories', () => {
+  const r = computeEffectiveVat([], 0);
+  assert.equal(r.vatPercent, 0);
+  assert.equal(r.vatSource, 'stored');
+  assert.deepEqual(r.vatMissingCategories, []);
+});
+
+test('effective VAT: ingredient with no inventory item (custom/unlinked) is ignored entirely, never "missing"', () => {
+  const rows = [
+    { inventoryItemId: null, categoryName: null, taxRatePercent: null, taxRateName: null }
+  ];
+  const r = computeEffectiveVat(rows, 5);
+  assert.equal(r.vatPercent, 5);
+  assert.equal(r.vatSource, 'stored');
+  assert.deepEqual(r.vatMissingCategories, []);
+});
+
+test('effective VAT: ingredient with an item but no category at all is not reported as "missing a rate"', () => {
+  const rows = [
+    { inventoryItemId: 'item1', categoryName: null, taxRatePercent: null, taxRateName: null }
+  ];
+  const r = computeEffectiveVat(rows, 7);
+  assert.equal(r.vatPercent, 7);
+  assert.equal(r.vatSource, 'stored');
+  assert.deepEqual(r.vatMissingCategories, []);
 });
