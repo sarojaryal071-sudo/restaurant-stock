@@ -941,6 +941,49 @@ function doSave() {
   openAdjustReasonModal(u);
 }
 
+// -------------------------------------------------------------------
+// Keyboard-overlap fix: on a touch device, the dirty bar and bottom
+// nav (both position:fixed) float over the on-screen number keyboard
+// instead of the page resizing around it. While a qty input is
+// focused, hide both via #app.kbd-open (see styles.css) and restore
+// them on blur - including the iOS keyboard's Done checkmark, which
+// blurs the input rather than firing any other event. Delegated on
+// rootEl so it covers every row, including ones rendered later.
+// Desktop (pointer: fine) never gets kbd-open, so nothing changes
+// there. Tapping +/- never blurs a focused input (its pointerdown
+// handler calls preventDefault()), so it never triggers this either.
+// -------------------------------------------------------------------
+const COARSE_POINTER = window.matchMedia('(pointer: coarse)');
+let kbdCloseTimer = null;
+
+function setKeyboardOpen(open) {
+  appEl.classList.toggle('kbd-open', open);
+}
+
+rootEl.addEventListener('focusin', e => {
+  if (!COARSE_POINTER.matches) return;
+  const input = e.target.closest('.qty-value.qty-input');
+  if (!input) return;
+  if (kbdCloseTimer) { clearTimeout(kbdCloseTimer); kbdCloseTimer = null; }
+  setKeyboardOpen(true);
+  setTimeout(() => input.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+});
+
+rootEl.addEventListener('focusout', e => {
+  if (!COARSE_POINTER.matches) return;
+  if (!e.target.closest('.qty-value.qty-input')) return;
+  // Defer: if focus is landing straight on another qty input (Enter-
+  // to-next-field, or tapping a different row), the keyboard never
+  // actually closes - don't flash the bar/nav back open in between.
+  kbdCloseTimer = setTimeout(() => {
+    const active = document.activeElement;
+    if (!(active && active.classList && active.classList.contains('qty-input'))) {
+      setKeyboardOpen(false);
+    }
+    kbdCloseTimer = null;
+  }, 50);
+});
+
 svBtn.addEventListener('click', doSave);
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {

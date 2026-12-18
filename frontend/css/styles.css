@@ -1630,6 +1630,20 @@ button {
   touch-action: manipulation;
 }
 
+/* On a touch device, iOS floats position:fixed elements (the dirty
+   bar, the bottom nav) above the on-screen keyboard instead of the
+   page resizing around it, leaving them stranded mid-screen while a
+   quantity input is focused. #app.kbd-open (toggled from inventory.js
+   on focusin/focusout of a .qty-input, touch devices only) hides both
+   for as long as the keyboard is up. Desktop (pointer: fine) is
+   unaffected - there is no on-screen keyboard to float over. */
+@media (pointer: coarse) {
+  #app.kbd-open .dirty-bar,
+  #app.kbd-open .bottom-nav {
+    display: none !important;
+  }
+}
+
 /* Bug 2: with the dirty bar up, the list needs enough bottom padding
    that the last item of the last category can scroll fully clear of
    it (on top of the page's own baseline padding). */
