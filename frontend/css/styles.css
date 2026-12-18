@@ -1743,8 +1743,13 @@ button {
   background: rgba(8, 6, 5, 0.72);
   backdrop-filter: blur(4px);
   display: flex;
-  align-items: flex-end;
+  /* Centred on every screen size, not just desktop - these modals are
+     small dialogs, not bottom sheets. padding keeps the card clear of
+     the screen edges on narrow phones. */
+  align-items: center;
   justify-content: center;
+  padding: var(--space-4);
+  box-sizing: border-box;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
@@ -1755,33 +1760,35 @@ button {
   pointer-events: auto;
 }
 
-@media(min-width:640px) {
-  .modal-overlay {
-    align-items: center;
-  }
-}
-
 .modal-card {
   width: 100%;
   max-width: 460px;
   box-sizing: border-box;
   background: linear-gradient(170deg, var(--charcoal-2), var(--charcoal-1));
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  border-radius: var(--radius-lg);
   padding: var(--space-4);
   box-shadow: var(--shadow-pop);
-  transform: translateY(30px);
+  transform: translateY(10px) scale(0.97);
   transition: transform 0.3s cubic-bezier(.4, 0, .2, 1);
   max-height: 88vh;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
-@media(min-width:640px) {
-  .modal-card {
-    border-radius: var(--radius-lg);
-    transform: translateY(10px) scale(0.97);
-  }
+/* Add/Rename Category is a small, single-field dialog - narrower than
+   the shared modal-card default so it doesn't look oversized centred
+   on screen. Scoped to this one dialog only. */
+#categoryDialogOverlay .modal-card {
+  max-width: 420px;
+}
+
+/* The "Discard changes?" confirm dialog (openConfirm) can now open on
+   top of another already-open modal (the back-guard in modals.js) - with
+   every .modal-overlay sharing the same z-index, stacking would otherwise
+   follow DOM order, not open order. Keep it above any other modal. */
+#confirmOverlay {
+  z-index: 70;
 }
 
 .modal-overlay.open .modal-card {
@@ -3904,6 +3911,64 @@ input[type="date"].field-input::-webkit-calendar-picker-indicator {
   .config-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==================================================================
+   Item page (Add Item / Edit Item) — one full-screen page replacing
+   the old Add Custom Item and Edit Item modals. Reuses .config-group /
+   .field-* / .modal-actions tokens throughout - only this chrome
+   (top bar + fixed bottom bar) is new.
+   ================================================================== */
+.item-page-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.item-page-back {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+}
+
+.item-page-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 2.8vw, 1.3rem);
+  font-weight: 700;
+  color: var(--gold-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.item-page-content {
+  /* Clears the fixed bottom bar (button row + its own padding + the
+     iPhone home-indicator safe area) so the last field can always
+     scroll fully into view. */
+  padding-bottom: calc(env(safe-area-inset-bottom) + 72px + var(--space-4));
+}
+
+.item-page-bottombar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: var(--space-3) var(--space-4);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  background: var(--charcoal-2);
+  border-top: 1px solid var(--line-strong);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.item-page-bottombar .modal-actions {
+  margin-top: 0;
 }
 
 /* ==================================================================

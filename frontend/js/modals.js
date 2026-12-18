@@ -8,13 +8,15 @@ function closeModal(o) {
   o.classList.remove('open');
 }
 
-function openConfirm(title, bodyHtml, onConfirm, okLabel = 'Delete') {
+function openConfirm(title, bodyHtml, onConfirm, okLabel = 'Delete', cancelLabel = 'Cancel') {
   const ct = document.getElementById('confirmTitle');
   const cb = document.getElementById('confirmBody');
   const cok = document.getElementById('confirmOk');
+  const ccancel = document.getElementById('confirmCancel');
   ct.textContent = title;
   cb.innerHTML = bodyHtml;
   cok.textContent = okLabel;
+  ccancel.textContent = cancelLabel;
   confirmCallback = onConfirm;
   openModal(document.getElementById('confirmOverlay'));
 }
@@ -26,6 +28,7 @@ document.getElementById('confirmCancel').addEventListener('click', () => {
 
 document.getElementById('confirmOk').addEventListener('click', async () => {
   const cbFn = confirmCallback;
+  const okLabel = document.getElementById('confirmOk').textContent;
   closeModal(document.getElementById('confirmOverlay'));
   confirmCallback = null;
   if (typeof cbFn === 'function') {
@@ -36,9 +39,66 @@ document.getElementById('confirmOk').addEventListener('click', async () => {
       await cbFn();
     } finally {
       cok.disabled = false;
-      cok.textContent = 'Delete';
+      cok.textContent = okLabel;
     }
   }
+});
+
+// -------------------------------------------------------------------
+// Back-guard: lets a modal or full-screen page respond to the phone's
+// back gesture (and to its own Cancel/backdrop) by closing itself,
+// with an optional "Discard changes?" prompt, instead of letting the
+// gesture navigate the real browser history. Only one of these is
+// ever open at a time in this app (the Add Category dialog, or the
+// Item page) - pushBackGuard() on open, then every way of leaving
+// (Cancel, backdrop, Save, the back gesture) funnels through exactly
+// one history.back() so the pushed state is always popped once.
+// -------------------------------------------------------------------
+let currentBackGuard = null;
+
+function pushBackGuard({ isDirty, onLeave, discardBody }) {
+  currentBackGuard = { isDirty, onLeave, discardBody, forceLeave: false };
+  history.pushState({ scBackGuard: true }, '', location.href);
+  return currentBackGuard;
+}
+
+function requestBackGuardLeave() {
+  const g = currentBackGuard;
+  if (!g) return;
+  if (g.isDirty()) {
+    openConfirm('Discard changes?', g.discardBody || 'You have unsaved changes.', () => {
+      g.forceLeave = true;
+      history.back();
+    }, 'Discard', 'Keep editing');
+  } else {
+    g.forceLeave = true;
+    history.back();
+  }
+}
+
+function leaveBackGuardSilently() {
+  const g = currentBackGuard;
+  if (!g) return;
+  g.forceLeave = true;
+  history.back();
+}
+
+window.addEventListener('popstate', () => {
+  const g = currentBackGuard;
+  if (!g) return;
+  if (!g.forceLeave && g.isDirty()) {
+    // The phone's back gesture already moved history - re-push the
+    // state we just left so the user visually stays put while the
+    // prompt decides whether they actually leave.
+    history.pushState({ scBackGuard: true }, '', location.href);
+    openConfirm('Discard changes?', g.discardBody || 'You have unsaved changes.', () => {
+      g.forceLeave = true;
+      history.back();
+    }, 'Discard', 'Keep editing');
+    return;
+  }
+  currentBackGuard = null;
+  g.onLeave();
 });
 
 function closeMenus() {
@@ -101,22 +161,24 @@ window.addEventListener('resize', () => {
 });
 
 const modalOverlays = [
-  'actionSheetOverlay', 'editItemOverlay', 'confirmOverlay', 'categoryDialogOverlay',
-  'addModalOverlay', 'resetModalOverlay', 'recipeModalOverlay', 'resolveAllocationModal',
+  'actionSheetOverlay', 'confirmOverlay', 'categoryDialogOverlay',
+  'resetModalOverlay', 'recipeModalOverlay', 'resolveAllocationModal',
   'staffAddModalOverlay', 'staffEditModalOverlay', 'adjustReasonModalOverlay',
   'packageManagerModalOverlay', 'purchaseModalOverlay', 'purchaseDetailsModalOverlay', 'salesImportDetailsModalOverlay'
 ];
 
-// Data-entry modals (Edit Item, Add Custom Item, Add/Rename Category,
-// Recipe, Purchase, Package Manager, Add/Edit Staff, Reason for Changes,
-// Resolve Pending Allocation) carry a `data-no-dismiss` attribute in
-// index.html and are protected here from accidental dismissal. They can
-// only be closed via their own Cancel/X button or a successful save —
-// never by clicking the backdrop or pressing Escape. Confirmation/info
-// modals (Confirm, Action Sheet, Reset Quantities, Purchase Details,
-// Sales Import Details) carry no such attribute and keep the original
-// dismiss-anywhere behavior. One shared mechanism for all overlays,
-// not a second modal system.
+// Data-entry modals (Add/Rename Category, Recipe, Purchase, Package
+// Manager, Add/Edit Staff, Reason for Changes, Resolve Pending
+// Allocation) carry a `data-no-dismiss` attribute in index.html and are
+// protected here from accidental dismissal. They can only be closed via
+// their own Cancel/X button, a successful save, or (Category) the
+// discard-confirmation back-guard above — never by clicking the backdrop
+// or pressing Escape directly. Confirmation/info modals (Confirm, Action
+// Sheet, Reset Quantities, Purchase Details, Sales Import Details) carry
+// no such attribute and keep the original dismiss-anywhere behavior. One
+// shared mechanism for all overlays, not a second modal system. (Edit
+// Item / Add Item moved to the full-screen Item page - see
+// inventory-config.js.)
 modalOverlays.forEach(id => {
   const o = document.getElementById(id);
   if (o) {
@@ -140,3 +202,6 @@ window.closeModal = closeModal;
 window.openConfirm = openConfirm;
 window.closeMenus = closeMenus;
 window.openCtx = openCtx;
+window.pushBackGuard = pushBackGuard;
+window.requestBackGuardLeave = requestBackGuardLeave;
+window.leaveBackGuardSilently = leaveBackGuardSilently;
