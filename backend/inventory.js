@@ -172,9 +172,10 @@ async function saveStock(req, res) {
       for (const r of itemRows.rows) { itemMap.set(r.id, r.name); }
 
       const reasonRows = await tx(
-        `SELECT value, direction FROM inventory_adjustment_reasons WHERE enabled = TRUE`
+        `SELECT value, direction, requires_note, display_name FROM inventory_adjustment_reasons WHERE enabled = TRUE`
       );
       const validReasons = new Set(reasonRows.rows.map(r => `${r.value}|${r.direction}`));
+      const reasonInfoByValue = new Map(reasonRows.rows.map(r => [r.value, r]));
 
       // 2. Collect only items whose quantity actually changes, validate reasons
       changed = [];   // <--- initialized here
@@ -201,9 +202,14 @@ async function saveStock(req, res) {
           throw { code: 'VALIDATION_ERROR', error: `Invalid reason "${reason}" for a ${direction} adjustment on item "${itemMap.get(itemId) || itemId}".` };
         }
 
-        // Special handling for "other" reasons – note required
-        if (reason.startsWith('other_') && !(upd.note || '').trim()) {
-          throw { code: 'VALIDATION_ERROR', error: `A note is required when reason is "Other" for item "${itemMap.get(itemId) || itemId}".` };
+        // Note required – generalized via requires_note (falls back to
+        // the old 'other_' string match if the reason row predates the
+        // column, which it never does once migrated, but is harmless).
+        const reasonInfo = reasonInfoByValue.get(reason);
+        const requiresNote = reasonInfo ? reasonInfo.requires_note : reason.startsWith('other_');
+        if (requiresNote && !(upd.note || '').trim()) {
+          const label = reasonInfo ? reasonInfo.display_name : 'Other';
+          throw { code: 'VALIDATION_ERROR', error: `A note is required when reason is "${label}" for item "${itemMap.get(itemId) || itemId}".` };
         }
 
         changed.push({ itemId, oldQty, newQty, reason, note: (upd.note || '').trim() });

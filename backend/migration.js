@@ -946,6 +946,14 @@ async function runMigrations() {
 
     await tx(`ALTER TABLE categories ADD COLUMN IF NOT EXISTS tax_rate_id UUID REFERENCES tax_rates(id);`);
 
+    // Note required on a reason, generalized beyond the 'other_' string
+    // match the frontend used before (see server.js's /api/config,
+    // inventory.js's saveStock, and the reason modal in
+    // frontend/js/inventory.js). Defaults to FALSE so no existing
+    // reason's behaviour changes by itself.
+    await tx(`ALTER TABLE inventory_adjustment_reasons ADD COLUMN IF NOT EXISTS requires_note BOOLEAN NOT NULL DEFAULT FALSE`);
+    await tx(`UPDATE inventory_adjustment_reasons SET requires_note = TRUE WHERE value IN ('other_increase', 'other_decrease')`);
+
     console.log('Migrations completed successfully.');
   });
 }

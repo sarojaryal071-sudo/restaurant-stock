@@ -126,7 +126,7 @@ app.get('/api/config', async (req, res) => {
       `SELECT value, display_name AS label FROM inventory_units WHERE enabled = TRUE ORDER BY sort_order ASC`
     );
     const reasonsRes = await pool.query(
-      `SELECT value, display_name AS label, direction
+      `SELECT value, display_name AS label, direction, requires_note AS "requiresNote"
        FROM inventory_adjustment_reasons
        WHERE enabled = TRUE
        ORDER BY direction, sort_order ASC`
@@ -135,8 +135,8 @@ app.get('/api/config', async (req, res) => {
     const increaseReasons = [];
     const decreaseReasons = [];
     for (const row of reasonsRes.rows) {
-      if (row.direction === 'increase') increaseReasons.push({ value: row.value, label: row.label });
-      else if (row.direction === 'decrease') decreaseReasons.push({ value: row.value, label: row.label });
+      if (row.direction === 'increase') increaseReasons.push({ value: row.value, label: row.label, requiresNote: row.requiresNote });
+      else if (row.direction === 'decrease') decreaseReasons.push({ value: row.value, label: row.label, requiresNote: row.requiresNote });
     }
 
     res.json({

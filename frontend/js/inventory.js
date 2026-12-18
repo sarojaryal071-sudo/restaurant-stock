@@ -734,9 +734,23 @@ let arSavedScrollY = 0;
 const ROWS_COLLAPSE_THRESHOLD = 8;
 let arRowsExpanded = false;
 
-function isOtherReason(value) {
-  return !!value && (value.includes('other_') || value === 'Other');
+// Whether a reason needs a note. Uses the requiresNote flag the server
+// sends with each reason (generalizes beyond "Other" to e.g. Borrowed/
+// Paid back); falls back to the old 'other_' string match only if the
+// flag is missing (a server that hasn't migrated yet).
+function reasonRequiresNote(value) {
+  if (!value) return false;
+  const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
+  const dec = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.decrease) || [];
+  const r = inc.find(x => x.value === value) || dec.find(x => x.value === value);
+  if (r && typeof r.requiresNote === 'boolean') return r.requiresNote;
+  return value.includes('other_') || value === 'Other';
 }
+
+// Reasons that ask specifically about another place (borrowing/lending) -
+// the shared note field's placeholder calls this out instead of the
+// generic "Reason note (required)" text.
+const PLACE_NOTE_REASONS = new Set(['borrowed', 'paid_back', 'lent_out', 'lent_returned']);
 
 function reasonLabelFor(value) {
   const inc = (appConfig.adjustmentReasons && appConfig.adjustmentReasons.increase) || [];
@@ -768,8 +782,12 @@ arRowsToggle.addEventListener('click', () => {
 });
 
 function updateSharedNoteVisibility() {
-  const anyOther = Array.from(arList.querySelectorAll('.adjust-reason-select')).some(sel => isOtherReason(sel.value));
+  const values = Array.from(arList.querySelectorAll('.adjust-reason-select')).map(sel => sel.value);
+  const anyOther = values.some(v => reasonRequiresNote(v));
   arSharedNote.classList.toggle('hidden', !anyOther);
+  arSharedNote.placeholder = values.some(v => PLACE_NOTE_REASONS.has(v))
+    ? 'Note (required) - e.g. which place'
+    : 'Reason note (required)';
   if (!anyOther) arSharedNote.value = '';
 }
 
@@ -887,7 +905,7 @@ function validateAdjustReasonForm() {
   rows.forEach(row => {
     const sel = row.querySelector('.adjust-reason-select');
     if (!sel.value) { allValid = false; return; }
-    if (isOtherReason(sel.value)) anyOther = true;
+    if (reasonRequiresNote(sel.value)) anyOther = true;
   });
   if (anyOther && !arSharedNote.value.trim()) allValid = false;
   arConfirmBtn.disabled = !allValid;
@@ -913,7 +931,7 @@ arDiscardLink.addEventListener('click', () => {
           const itemId = row.dataset.itemId;
           const sel = row.querySelector('.adjust-reason-select');
           const u = pendingAdjustmentUpdates.find(x => x.itemId === itemId);
-          if (u) payload.push({ itemId: u.itemId, quantity: u.quantity, reason: sel.value, note: isOtherReason(sel.value) ? sharedNote : '' });
+          if (u) payload.push({ itemId: u.itemId, quantity: u.quantity, reason: sel.value, note: reasonRequiresNote(sel.value) ? sharedNote : '' });
         });
         arConfirmBtn.disabled = true; arConfirmBtn.textContent = 'Saving…';
         isSaving = true; svBtn.disabled = true; svBtn.classList.add('is-saving'); document.getElementById('saveBtnLabel').textContent = 'Saving…';
