@@ -245,6 +245,97 @@
       <div class="container" id="settingsContainer"></div>
     </div>
 
+    <!-- Add Item / Edit Item - one full-screen page for both (add = empty
+         form, edit = filled form). Opened over whatever page/sub-page the
+         user was on; Cancel, Save, the back arrow and the phone's back
+         gesture all return there. See navigation.js (openItemPage) and
+         inventory-config.js. -->
+    <div id="pageItem" class="hidden">
+      <div class="item-page-top">
+        <button class="btn btn-ghost item-page-back" id="itemPageBackBtn" type="button" aria-label="Back">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="item-page-title" id="itemPageTitle">New item</div>
+      </div>
+      <div class="container item-page-content">
+
+        <details class="config-group" open id="itemPageBasicsGroup">
+          <summary class="config-group-label" style="cursor:pointer;">Basics</summary>
+          <label class="field-label" for="editItemName">Item Name</label><input class="field-input" id="editItemName"
+            type="text" maxlength="60" placeholder="e.g. Negroni Mix">
+          <label class="field-label" for="editItemCategory">Category</label><select class="field-select"
+            id="editItemCategory"></select>
+          <div id="itemPageQtyGroup">
+            <label class="field-label" for="editItemQty">Initial Quantity</label><input class="field-input" id="editItemQty"
+              type="number" min="0" value="0" inputmode="numeric">
+          </div>
+          <label class="field-label" for="editItemUnit">Counted in</label><select class="field-select" id="editItemUnit"></select>
+          <div class="field-help">This is the unit you count and adjust in Inventory — e.g. Bottle, Keg, Box, Piece.</div>
+        </details>
+
+        <details class="config-group" id="editItemVolumeGroup">
+          <summary class="config-group-label" style="cursor:pointer;">Physical volume<span class="config-group-optional">Optional</span></summary>
+          <div class="config-row">
+            <div><label class="field-label" for="editItemVolume">Volume</label><input class="field-input" id="editItemVolume"
+                type="number" min="0" step="0.01" placeholder="e.g. 750"></div>
+            <div><label class="field-label" for="editItemVolumeUnit">Unit</label><select class="field-select" id="editItemVolumeUnit"></select></div>
+          </div>
+          <div class="field-help">How much physical product one counted unit contains — e.g. a 750&nbsp;ml bottle, a 30&nbsp;L keg. Leave blank for items that are never partially used, like napkins.</div>
+        </details>
+
+        <details class="config-group" id="editItemServingGroup">
+          <summary class="config-group-label" style="cursor:pointer;">Default serving size<span class="config-group-optional">Optional</span></summary>
+          <label class="field-label" for="editItemServingName">Serving as</label>
+          <input class="field-input" id="editItemServingName" type="text" maxlength="40" placeholder="e.g. glass, shot, pint"
+            list="servingNameSuggestions" autocomplete="off">
+          <div class="config-row">
+            <div><label class="field-label" for="editItemSalesVolume">Serving quantity</label><input class="field-input" id="editItemSalesVolume"
+                type="number" min="0" step="0.01" placeholder="e.g. 16"></div>
+            <div><label class="field-label" for="editItemSalesVolumeUnit">Serving unit</label><select class="field-select" id="editItemSalesVolumeUnit"></select></div>
+          </div>
+          <div class="field-help">The normal pour size when this item is sold on its own, outside of a recipe — e.g. a "glass" of 16&nbsp;cl. Only the quantity and unit are used to calculate stock deductions; the name is just a label.</div>
+        </details>
+
+        <details class="config-group" id="editItemSalesNamesGroup">
+          <summary class="config-group-label" style="cursor:pointer;">Sales report names (Flatpay)<span class="config-group-optional">Optional</span></summary>
+          <div class="toggle-row">
+            <div class="toggle-row-text">
+              <div class="toggle-row-title">Size is written in the sales name</div>
+              <div class="toggle-row-desc">Turn on when the report's own name says the size, e.g. "R Quadis 16 cl". Leave off for plain names like "Kalajoki Bay Surf Ale".</div>
+            </div>
+            <div class="toggle-3d">
+              <input type="checkbox" id="editItemSalesNameSized">
+              <label for="editItemSalesNameSized"><span class="thumb"></span></label>
+              <div class="lights"><span class="light-off"></span><span class="light-on"></span></div>
+            </div>
+          </div>
+          <div id="editItemSalesNamesList"></div>
+          <div style="margin-top:var(--space-2);">
+            <button class="btn btn-ghost btn-small" id="editItemSalesNamesAddBtn" type="button">+ Add name</button>
+          </div>
+          <div class="field-help">Each exact name from the sales report deducts from this item. A plain name deducts the Default Serving Size above (or 1 counted unit if none is set).</div>
+        </details>
+
+        <details class="config-group" id="itemPagePackagesGroup">
+          <summary class="config-group-label" style="cursor:pointer;">Purchase packages</summary>
+          <div class="field-help" style="margin-top:0;margin-bottom:var(--space-1);">How this item is normally bought from the supplier. The counted unit above is always available too.</div>
+          <div id="editItemPackagesList" class="package-readonly-list"></div>
+          <div style="margin-top:var(--space-3);">
+            <button class="btn btn-ghost btn-small" id="editItemPackagesBtn" type="button">Manage Packages</button>
+          </div>
+        </details>
+
+        <div class="config-group field-help" id="itemPagePackagesNote" style="margin-top:var(--space-2);">Purchase packages (e.g. "Case = 6 Bottles") can be added right after — the Package Manager opens automatically once this item is created.</div>
+
+      </div>
+      <div class="item-page-bottombar">
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="itemPageCancelBtn" type="button">Cancel</button>
+          <button class="btn btn-gold" id="itemPageSaveBtn" type="button">Save Changes</button>
+        </div>
+      </div>
+    </div>
+
     <nav class="bottom-nav sidebar" id="sidebar">
       <button class="bottom-nav-btn nav-item active" id="navInventory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2">
@@ -314,76 +405,6 @@
     </div>
   </div>
 
-  <div class="modal-overlay" id="editItemOverlay" data-no-dismiss>
-    <div class="modal-card">
-      <div class="modal-title">Edit Item</div>
-
-      <div class="config-group">
-        <div class="config-group-label">Basics</div>
-        <label class="field-label" for="editItemName">Item Name</label><input class="field-input" id="editItemName"
-          type="text" maxlength="60">
-        <label class="field-label" for="editItemCategory">Category</label><select class="field-select"
-          id="editItemCategory"></select>
-        <label class="field-label" for="editItemUnit">Counted in</label><select class="field-select" id="editItemUnit"></select>
-        <div class="field-help">This is the unit you count and adjust in Inventory — e.g. Bottle, Keg, Box, Piece.</div>
-      </div>
-
-      <div class="config-group">
-        <div class="config-group-label">Physical volume<span class="config-group-optional">Optional</span></div>
-        <div class="config-row">
-          <div><label class="field-label" for="editItemVolume">Volume</label><input class="field-input" id="editItemVolume"
-              type="number" min="0" step="0.01" placeholder="e.g. 750"></div>
-          <div><label class="field-label" for="editItemVolumeUnit">Unit</label><select class="field-select" id="editItemVolumeUnit"></select></div>
-        </div>
-        <div class="field-help">How much physical product one counted unit contains — e.g. a 750&nbsp;ml bottle, a 30&nbsp;L keg. Leave blank for items that are never partially used, like napkins.</div>
-      </div>
-
-      <div class="config-group" id="editItemServingGroup">
-        <div class="config-group-label">Default serving size<span class="config-group-optional">Optional</span></div>
-        <label class="field-label" for="editItemServingName">Serving as</label>
-        <input class="field-input" id="editItemServingName" type="text" maxlength="40" placeholder="e.g. glass, shot, pint"
-          list="servingNameSuggestions" autocomplete="off">
-        <div class="config-row">
-          <div><label class="field-label" for="editItemSalesVolume">Serving quantity</label><input class="field-input" id="editItemSalesVolume"
-              type="number" min="0" step="0.01" placeholder="e.g. 16"></div>
-          <div><label class="field-label" for="editItemSalesVolumeUnit">Serving unit</label><select class="field-select" id="editItemSalesVolumeUnit"></select></div>
-        </div>
-        <div class="field-help">The normal pour size when this item is sold on its own, outside of a recipe — e.g. a "glass" of 16&nbsp;cl. Only the quantity and unit are used to calculate stock deductions; the name is just a label.</div>
-      </div>
-
-      <details class="config-group" id="editItemSalesNamesGroup">
-        <summary class="config-group-label" style="cursor:pointer;">Sales report names (Flatpay)<span class="config-group-optional">Optional</span></summary>
-        <div class="toggle-row">
-          <div class="toggle-row-text">
-            <div class="toggle-row-title">Size is written in the sales name</div>
-            <div class="toggle-row-desc">Turn on when the report's own name says the size, e.g. "R Quadis 16 cl". Leave off for plain names like "Kalajoki Bay Surf Ale".</div>
-          </div>
-          <div class="toggle-3d">
-            <input type="checkbox" id="editItemSalesNameSized">
-            <label for="editItemSalesNameSized"><span class="thumb"></span></label>
-            <div class="lights"><span class="light-off"></span><span class="light-on"></span></div>
-          </div>
-        </div>
-        <div id="editItemSalesNamesList"></div>
-        <div style="margin-top:var(--space-2);">
-          <button class="btn btn-ghost btn-small" id="editItemSalesNamesAddBtn" type="button">+ Add name</button>
-        </div>
-        <div class="field-help">Each exact name from the sales report deducts from this item. A plain name deducts the Default Serving Size above (or 1 counted unit if none is set).</div>
-      </details>
-
-      <div class="config-group">
-        <div class="config-group-label">Purchase packages</div>
-        <div class="field-help" style="margin-top:0;margin-bottom:var(--space-1);">How this item is normally bought from the supplier. The counted unit above is always available too.</div>
-        <div id="editItemPackagesList" class="package-readonly-list"></div>
-        <div style="margin-top:var(--space-3);">
-          <button class="btn btn-ghost btn-small" id="editItemPackagesBtn" type="button">Manage Packages</button>
-        </div>
-      </div>
-
-      <div class="modal-actions"><button class="btn btn-ghost" id="editItemCancel">Cancel</button><button
-          class="btn btn-gold" id="editItemConfirm">Save Changes</button></div>    </div>
-  </div>
-
   <div class="modal-overlay" id="confirmOverlay">
     <div class="modal-card">
       <div class="modal-title" id="confirmTitle">Confirm</div>
@@ -400,52 +421,6 @@
         id="categoryDialogName" type="text" maxlength="60" placeholder="e.g. Dry Storage">
       <div class="modal-actions"><button class="btn btn-ghost" id="categoryDialogCancel">Cancel</button><button
           class="btn btn-gold" id="categoryDialogConfirm">Save</button></div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="addModalOverlay" data-no-dismiss>
-    <div class="modal-card">
-      <div class="modal-title">Add Custom Item</div>
-
-      <div class="config-group">
-        <div class="config-group-label">Basics</div>
-        <label class="field-label" for="newItemCategory">Category</label><select class="field-select"
-          id="newItemCategory"></select>
-        <label class="field-label" for="newItemName">Item Name</label><input class="field-input" id="newItemName"
-          type="text" placeholder="e.g. Negroni Mix" maxlength="60">
-        <label class="field-label" for="newItemQty">Initial Quantity</label><input class="field-input" id="newItemQty"
-          type="number" min="0" value="0" inputmode="numeric">
-        <label class="field-label" for="newItemUnit">Counted in</label><select class="field-select" id="newItemUnit"></select>
-        <div class="field-help">This is the unit you count and adjust in Inventory — e.g. Bottle, Keg, Box, Piece.</div>
-      </div>
-
-      <div class="config-group">
-        <div class="config-group-label">Physical volume<span class="config-group-optional">Optional</span></div>
-        <div class="config-row">
-          <div><label class="field-label" for="newItemVolume">Volume</label><input class="field-input" id="newItemVolume"
-              type="number" min="0" step="0.01" placeholder="e.g. 750"></div>
-          <div><label class="field-label" for="newItemVolumeUnit">Unit</label><select class="field-select" id="newItemVolumeUnit"></select></div>
-        </div>
-        <div class="field-help">How much physical product one counted unit contains — e.g. a 750&nbsp;ml bottle, a 30&nbsp;L keg. Leave blank for items that are never partially used, like napkins.</div>
-      </div>
-
-      <div class="config-group" id="newItemServingGroup">
-        <div class="config-group-label">Default serving size<span class="config-group-optional">Optional</span></div>
-        <label class="field-label" for="newItemServingName">Serving as</label>
-        <input class="field-input" id="newItemServingName" type="text" maxlength="40" placeholder="e.g. glass, shot, pint"
-          list="servingNameSuggestions" autocomplete="off">
-        <div class="config-row">
-          <div><label class="field-label" for="newItemSalesVolume">Serving quantity</label><input class="field-input" id="newItemSalesVolume"
-              type="number" min="0" step="0.01" placeholder="e.g. 16"></div>
-          <div><label class="field-label" for="newItemSalesVolumeUnit">Serving unit</label><select class="field-select" id="newItemSalesVolumeUnit"></select></div>
-        </div>
-        <div class="field-help">The normal pour size when this item is sold on its own, outside of a recipe — e.g. a "glass" of 16&nbsp;cl. Only the quantity and unit are used to calculate stock deductions; the name is just a label.</div>
-      </div>
-
-      <div class="field-help" style="margin-top:var(--space-2);">Purchase packages (e.g. "Case = 6 Bottles") can be added right after — the Package Manager opens automatically once this item is created.</div>
-
-      <div class="modal-actions"><button class="btn btn-ghost" id="addModalCancel">Cancel</button><button
-          class="btn btn-gold" id="addModalConfirm">Add Item</button></div>
     </div>
   </div>
 

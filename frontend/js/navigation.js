@@ -5,6 +5,7 @@ const pgRec = document.getElementById('pageRecipes');
 const pgSet = document.getElementById('pageSettings');
 const pgSI = document.getElementById('pageStockIntake');
 const pgSales = document.getElementById('pageSales');
+const pgItem = document.getElementById('pageItem');
 const navInv = document.getElementById('navInventory');
 const navRec = document.getElementById('navRecipes');
 const navSet = document.getElementById('navSettings');
@@ -21,6 +22,7 @@ function switchPage(p) {
   pgSet.classList.add('hidden');
   pgSI.classList.add('hidden');
   pgSales.classList.add('hidden');
+  pgItem.classList.add('hidden');
   navInv.classList.remove('active');
   navRec.classList.remove('active');
   navSet.classList.remove('active');
@@ -83,6 +85,31 @@ function applyUIPermissions() {
   navSales.classList.toggle('hidden', !can('settings', 'manage'));
 }
 
+// Reveal a top-level page without re-running its own load/render logic
+// - unlike switchPage(), which always reloads/rebuilds a page's content
+// (e.g. Settings always resets to its top-level menu, Sales always
+// rebuilds its upload/preview screen from scratch). Used only when
+// returning from the Item page, so whatever was on screen before it
+// opened (a Sales import mid-review, an expanded Settings sub-page, a
+// scrolled Inventory list) is exactly as the user left it.
+function showPageRaw(p) {
+  currentPage = p;
+  pgInv.classList.toggle('hidden', p !== 'inventory');
+  pgRec.classList.toggle('hidden', p !== 'recipes');
+  pgSI.classList.toggle('hidden', p !== 'stockintake');
+  pgSales.classList.toggle('hidden', p !== 'sales');
+  pgSet.classList.toggle('hidden', p !== 'settings');
+  pgItem.classList.add('hidden');
+  navInv.classList.toggle('active', p === 'inventory');
+  navRec.classList.toggle('active', p === 'recipes');
+  navSI.classList.toggle('active', p === 'stockintake');
+  navSales.classList.toggle('active', p === 'sales');
+  navSet.classList.toggle('active', p === 'settings');
+  fab.classList.add('hidden');
+  svBtn.classList.toggle('hidden', !(p === 'inventory' && isDirty));
+  applyUIPermissions();
+}
+
 navInv.addEventListener('click', () => switchPage('inventory'));
 navRec.addEventListener('click', () => switchPage('recipes'));
 navSI.addEventListener('click', () => switchPage('stockintake'));
@@ -120,19 +147,7 @@ document.getElementById('actionAddItem').addEventListener('click', () => {
     toast('No categories loaded.', true);
     return;
   }
-  popCatSel();
-  document.getElementById('newItemName').value = '';
-  document.getElementById('newItemQty').value = 0;
-  document.getElementById('newItemVolume').value = '';
-  document.getElementById('newItemSalesVolume').value = '';
-  document.getElementById('newItemServingName').value = '';
-  popStockUnitSel(document.getElementById('newItemUnit'));
-  popVolumeUnitSel(document.getElementById('newItemVolumeUnit'));
-  popSalesVolumeUnitSel(document.getElementById('newItemSalesVolumeUnit'));
-  refreshServingNameSuggestions();
-  syncServingVisibility();
-  openModal(document.getElementById('addModalOverlay'));
-  setTimeout(() => document.getElementById('newItemName').focus(), 250);
+  openItemPage('add');
 });
 
 document.getElementById('actionAddCategory').addEventListener('click', () => {
@@ -145,6 +160,7 @@ window.pgRec = pgRec;
 window.pgSet = pgSet;
 window.pgSI = pgSI;
 window.pgSales = pgSales;
+window.pgItem = pgItem;
 window.navInv = navInv;
 window.navRec = navRec;
 window.navSet = navSet;
@@ -154,4 +170,5 @@ window.fab = fab;
 window.fabLbl = fabLbl;
 window.svBtn = svBtn;
 window.switchPage = switchPage;
+window.showPageRaw = showPageRaw;
 window.applyUIPermissions = applyUIPermissions;

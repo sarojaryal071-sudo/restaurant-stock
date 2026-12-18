@@ -155,18 +155,7 @@ function renderInventoryConfig() {
   const addItemBtn = document.getElementById('icAddItemBtn');
   if (addItemBtn) addItemBtn.addEventListener('click', () => {
     if (!state.categories.length) { toast('Add a category first.', true); return; }
-    popCatSel();
-    document.getElementById('newItemName').value = '';
-    document.getElementById('newItemQty').value = 0;
-    document.getElementById('newItemVolume').value = '';
-    document.getElementById('newItemSalesVolume').value = '';
-    document.getElementById('newItemServingName').value = '';
-    popStockUnitSel(document.getElementById('newItemUnit'));
-    popVolumeUnitSel(document.getElementById('newItemVolumeUnit'));
-    popSalesVolumeUnitSel(document.getElementById('newItemSalesVolumeUnit'));
-    refreshServingNameSuggestions();
-    syncServingVisibility();
-    openModal(document.getElementById('addModalOverlay'));
+    openItemPage('add');
   });
   content.querySelectorAll('.ic-edit-item-btn').forEach(btn => {
     btn.addEventListener('click', () => {

@@ -1,23 +1,37 @@
 'use strict';
 
-const eio = document.getElementById('editItemOverlay');
 const ein = document.getElementById('editItemName');
 const eic = document.getElementById('editItemCategory');
+const eiq = document.getElementById('editItemQty');
 const eiu = document.getElementById('editItemUnit');
-const eicf = document.getElementById('editItemConfirm');
+const itemPageBackBtn = document.getElementById('itemPageBackBtn');
+const itemPageCancelBtn = document.getElementById('itemPageCancelBtn');
+const itemPageSaveBtn = document.getElementById('itemPageSaveBtn');
+const itemPageTitle = document.getElementById('itemPageTitle');
+const itemPageQtyGroup = document.getElementById('itemPageQtyGroup');
+const itemPagePackagesGroup = document.getElementById('itemPagePackagesGroup');
+const itemPagePackagesNote = document.getElementById('itemPagePackagesNote');
 const eiVol = document.getElementById('editItemVolume'), eiVolUnit = document.getElementById('editItemVolumeUnit');
 const eiSalesVol = document.getElementById('editItemSalesVolume'), eiSalesVolUnit = document.getElementById('editItemSalesVolumeUnit');
 const eiServingName = document.getElementById('editItemServingName');
 const eiSalesNameSized = document.getElementById('editItemSalesNameSized');
 
-// "Sales report names (Flatpay)" - Edit Item's own list of exact sales-
-// report names that deduct from this item. [{sourceProductName,
+// "Sales report names (Flatpay)" - the item page's own list of exact
+// sales-report names that deduct from this item. [{sourceProductName,
 // salesVolume, salesVolumeUnit}] - salesVolume/salesVolumeUnit null means
 // a plain name (deducts via Default Serving Size above, or 1 counted
 // unit if that isn't set either). Reset from the item's own data every
-// time the modal opens - see openEditItem.
+// time the page opens - see openItemPage.
 let eiSalesNames = [];
 let eiSalesSizedMode = false;
+
+// One full-screen page for both Add Item and Edit Item (see openItemPage
+// below). itemPageOrigin is the page to return to on Cancel/Save/back;
+// the back-guard in modals.js (pushBackGuard/requestBackGuardLeave)
+// handles the phone's back gesture and the "Discard changes?" prompt.
+let itemPageMode = null; // 'add' | 'edit'
+let itemPageOrigin = 'inventory';
+let itemPageInitialSnapshot = null;
 
 /**
  * Same conversion math as backend/recipes.js (amountToMl /
@@ -226,89 +240,160 @@ function popEditCat(sel) {
   });
 }
 
-async function openEditItem(it) {
-  editingItemId = it.id;
-  ein.value = it.name;
-  const f = findItem(it.id);
+// Dirty-check snapshot - a string covering every field the page can save,
+// so Cancel/back/the phone's back gesture only prompt when something was
+// actually touched.
+function itemPageSnapshot() {
+  return JSON.stringify({
+    name: ein.value, categoryId: eic.value, qty: eiq.value, unit: eiu.value,
+    volume: eiVol.value, volumeUnit: eiVolUnit.value, servingName: eiServingName.value,
+    salesVolume: eiSalesVol.value, salesVolumeUnit: eiSalesVolUnit.value,
+    salesNames: eiSalesNames, salesSizedMode: eiSalesSizedMode
+  });
+}
+
+// Only this - hiding the page and un-hiding wherever the user came from -
+// should ever run as the back-guard's onLeave. Queue work for after it
+// (e.g. auto-opening Package Manager for a new item) via itemPageAfterLeave
+// so it never races the history pop that triggers this.
+let itemPageAfterLeave = null;
+function closeItemPage() {
+  pgItem.classList.add('hidden');
+  document.getElementById('sidebar').classList.remove('hidden');
+  showPageRaw(itemPageOrigin);
+  editingItemId = null;
+  itemPageMode = null;
+  if (itemPageAfterLeave) {
+    const fn = itemPageAfterLeave;
+    itemPageAfterLeave = null;
+    fn();
+  }
+}
+
+function openItemPage(mode, it) {
+  itemPageMode = mode;
+  itemPageOrigin = currentPage;
+  editingItemId = mode === 'edit' && it ? it.id : null;
+
+  ein.value = mode === 'edit' && it ? it.name : '';
+  itemPageTitle.textContent = mode === 'edit' && it ? it.name : 'New item';
+  itemPageSaveBtn.textContent = mode === 'edit' ? 'Save Changes' : 'Add Item';
+  itemPageQtyGroup.classList.toggle('hidden', mode !== 'add');
+  const eiSalesNamesGroup = document.getElementById('editItemSalesNamesGroup');
+  eiSalesNamesGroup.classList.toggle('hidden', mode !== 'edit');
+  itemPagePackagesGroup.classList.toggle('hidden', mode !== 'edit');
+  itemPagePackagesNote.classList.toggle('hidden', mode !== 'add');
+
+  const f = mode === 'edit' && it ? findItem(it.id) : null;
   popEditCat(f ? f.cat.id : '');
   eiu.innerHTML = '<option value="">--</option>';
   (appConfig.units || []).forEach(u => {
     const opt = document.createElement('option');
     opt.value = u.value;
     opt.textContent = u.label;
-    if (u.value === (it.unit || '')) opt.selected = true;
+    if (mode === 'edit' && it && u.value === (it.unit || '')) opt.selected = true;
     eiu.appendChild(opt);
   });
-        eiVol.value = it.volume !== undefined ? it.volume : '';
-        eiVolUnit.innerHTML = '<option value="">--</option>';
-        (appConfig.units || []).filter(u => ['ml', 'cl', 'L'].includes(u.value)).forEach(u => {
-          const opt = document.createElement('option');
-          opt.value = u.value;
-          opt.textContent = u.label;
-          if (u.value === (it.volumeUnit || '')) opt.selected = true;
-          eiVolUnit.appendChild(opt);
-        });
 
-        eiSalesVol.value = it.salesVolume !== undefined && it.salesVolume !== null ? it.salesVolume : '';
-        popSalesVolumeUnitSel(eiSalesVolUnit);
-        // If this item's existing sales-volume unit predates the ml/cl/L
-        // filter, keep it selectable rather than silently dropping it —
-        // saving the form without touching this field must never change
-        // a value the user didn't ask to change.
-        if (it.salesVolumeUnit && !Array.from(eiSalesVolUnit.options).some(o => o.value === it.salesVolumeUnit)) {
-          const extra = document.createElement('option');
-          extra.value = it.salesVolumeUnit;
-          extra.textContent = it.salesVolumeUnit;
-          eiSalesVolUnit.appendChild(extra);
-        }
-        eiSalesVolUnit.value = it.salesVolumeUnit || '';
-        eiServingName.value = it.servingName || '';
-        refreshServingNameSuggestions();
+  eiq.value = 0;
 
-        eiSalesNames = (it.salesNames || []).map(sn => ({
-          sourceProductName: sn.sourceProductName,
-          salesVolume: sn.salesVolume !== undefined ? sn.salesVolume : null,
-          salesVolumeUnit: sn.salesVolumeUnit || null
-        }));
-        eiSalesSizedMode = eiSalesNames.some(sn => sn.salesVolume !== null && sn.salesVolume !== undefined);
-        eiSalesNameSized.checked = eiSalesSizedMode;
-        if (window.eiSalesNamePrefill) {
-          eiSalesNames.push({ sourceProductName: window.eiSalesNamePrefill, salesVolume: null, salesVolumeUnit: null });
-          window.eiSalesNamePrefill = null;
-        }
-        renderEditItemSalesNames();
-        const eiSalesNamesGroup = document.getElementById('editItemSalesNamesGroup');
-        if (eiSalesNamesGroup) eiSalesNamesGroup.open = eiSalesNames.length > 0;
-  try { await loadPackagesIfNeeded(); } catch (e) { }
-  renderEditItemPackageSummary(it.id);
+  eiVol.value = mode === 'edit' && it && it.volume !== undefined ? it.volume : '';
+  eiVolUnit.innerHTML = '<option value="">--</option>';
+  (appConfig.units || []).filter(u => ['ml', 'cl', 'L'].includes(u.value)).forEach(u => {
+    const opt = document.createElement('option');
+    opt.value = u.value;
+    opt.textContent = u.label;
+    if (mode === 'edit' && it && u.value === (it.volumeUnit || '')) opt.selected = true;
+    eiVolUnit.appendChild(opt);
+  });
+
+  eiSalesVol.value = mode === 'edit' && it && it.salesVolume !== undefined && it.salesVolume !== null ? it.salesVolume : '';
+  popSalesVolumeUnitSel(eiSalesVolUnit);
+  // If this item's existing sales-volume unit predates the ml/cl/L
+  // filter, keep it selectable rather than silently dropping it —
+  // saving the form without touching this field must never change a
+  // value the user didn't ask to change.
+  if (mode === 'edit' && it && it.salesVolumeUnit && !Array.from(eiSalesVolUnit.options).some(o => o.value === it.salesVolumeUnit)) {
+    const extra = document.createElement('option');
+    extra.value = it.salesVolumeUnit;
+    extra.textContent = it.salesVolumeUnit;
+    eiSalesVolUnit.appendChild(extra);
+  }
+  eiSalesVolUnit.value = mode === 'edit' && it ? (it.salesVolumeUnit || '') : '';
+  eiServingName.value = mode === 'edit' && it ? (it.servingName || '') : '';
+  refreshServingNameSuggestions();
+
+  eiSalesNames = mode === 'edit' && it ? (it.salesNames || []).map(sn => ({
+    sourceProductName: sn.sourceProductName,
+    salesVolume: sn.salesVolume !== undefined ? sn.salesVolume : null,
+    salesVolumeUnit: sn.salesVolumeUnit || null
+  })) : [];
+  eiSalesSizedMode = eiSalesNames.some(sn => sn.salesVolume !== null && sn.salesVolume !== undefined);
+  eiSalesNameSized.checked = eiSalesSizedMode;
+  if (mode === 'edit' && window.eiSalesNamePrefill) {
+    eiSalesNames.push({ sourceProductName: window.eiSalesNamePrefill, salesVolume: null, salesVolumeUnit: null });
+    window.eiSalesNamePrefill = null;
+  }
+  renderEditItemSalesNames();
+  eiSalesNamesGroup.open = eiSalesNames.length > 0;
+
+  document.getElementById('itemPageBasicsGroup').open = true;
+  document.getElementById('editItemVolumeGroup').open = mode === 'edit' && !!(it && it.volume);
+
+  if (mode === 'edit') {
+    (async () => {
+      try { await loadPackagesIfNeeded(); } catch (e) { }
+      renderEditItemPackageSummary(it.id);
+      itemPagePackagesGroup.open = packagesForItem(it.id).length > 0;
+    })();
+  }
   syncServingVisibility();
-  openModal(eio);
+  document.getElementById('editItemServingGroup').open = mode === 'edit' && !!(it && (it.servingName || it.salesVolume));
+
+  pgInv.classList.add('hidden');
+  pgRec.classList.add('hidden');
+  pgSet.classList.add('hidden');
+  pgSI.classList.add('hidden');
+  pgSales.classList.add('hidden');
+  pgItem.classList.remove('hidden');
+  document.getElementById('sidebar').classList.add('hidden');
+  currentPage = 'item';
+  applyUIPermissions();
+
+  itemPageInitialSnapshot = itemPageSnapshot();
+  pushBackGuard({
+    isDirty: () => itemPageSnapshot() !== itemPageInitialSnapshot,
+    onLeave: closeItemPage,
+    discardBody: 'You have unsaved changes to this item.'
+  });
+
   setTimeout(() => ein.focus(), 250);
 }
 
-document.getElementById('editItemCancel').addEventListener('click', () => {
-  closeModal(eio);
-  editingItemId = null;
-});
+function openEditItem(it) {
+  openItemPage('edit', it);
+}
+
+itemPageBackBtn.addEventListener('click', () => requestBackGuardLeave());
+itemPageCancelBtn.addEventListener('click', () => requestBackGuardLeave());
 
 document.getElementById('editItemPackagesBtn').addEventListener('click', () => {
   if (!editingItemId) return;
   openPackageManager(editingItemId);
 });
 
-eicf.addEventListener('click', async () => {
-  if (!editingItemId) return;
+itemPageSaveBtn.addEventListener('click', async () => {
   const name = ein.value.trim();
   if (!name) { ein.focus(); return; }
   const cid = eic.value;
   const unit = eiu.value || undefined;
-        const volRaw = eiVol.value;
-        const vol = volRaw ? parseFloat(volRaw) : undefined;
-        const volUnit = eiVolUnit.value || undefined;
-        const salesVolRaw = eiSalesVol.value;
-        const salesVol = salesVolRaw ? parseFloat(salesVolRaw) : null;
-        const salesVolUnit = salesVol ? (eiSalesVolUnit.value || null) : null;
-        const servingName = eiServingName.value.trim() || null;
+  const volRaw = eiVol.value;
+  const vol = volRaw ? parseFloat(volRaw) : undefined;
+  const volUnit = eiVolUnit.value || undefined;
+  const salesVolRaw = eiSalesVol.value;
+  const salesVol = salesVolRaw ? parseFloat(salesVolRaw) : null;
+  const salesVolUnit = salesVol ? (eiSalesVolUnit.value || null) : null;
+  const servingName = eiServingName.value.trim() || null;
   if (vol !== undefined && (isNaN(vol) || vol <= 0)) {
     toast('Volume must be greater than 0.', true);
     return;
@@ -317,46 +402,79 @@ eicf.addEventListener('click', async () => {
     toast('Select a volume unit.', true);
     return;
   }
-  const f = findItem(editingItemId);
-  if (!f) return;
-  const { item, cat } = f;
-  const oid = cat.id;
 
-  // Drop any row left completely blank (e.g. "+ Add name" clicked then
-  // abandoned) rather than rejecting the save over it.
-  const salesNamesToSend = eiSalesNames
-    .filter(row => (row.sourceProductName || '').trim())
-    .map(row => ({
-      sourceProductName: row.sourceProductName.trim(),
-      salesVolume: row.salesVolume,
-      salesVolumeUnit: row.salesVolumeUnit
-    }));
+  if (itemPageMode === 'edit') {
+    if (!editingItemId) return;
+    const f = findItem(editingItemId);
+    if (!f) return;
+    const { item, cat } = f;
+    const oid = cat.id;
 
-  eicf.disabled = true;
-  eicf.textContent = 'Saving…';
-  try {
-          const r = await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName, salesNames: salesNamesToSend });
-          item.name = name;
-          item.unit = unit;
-          item.volume = vol;
-          item.volumeUnit = volUnit;
-          item.salesVolume = salesVol;
-          item.salesVolumeUnit = salesVolUnit;
-          item.servingName = servingName;
-          item.salesNames = (r && r.item && r.item.salesNames) || salesNamesToSend;
-    if (cid !== oid) moveItem(editingItemId, oid, cid);
-    else refreshItem(editingItemId);
-    updateOverview();
-    updateDirty();
-    closeModal(eio);
-    editingItemId = null;
-    toast('Item updated.');
-    if (settingsSubPage === 'inventoryConfig') renderInventoryConfig();
-  } catch (e) {
-    toast(e.message || 'Failed to update item', true);
-  } finally {
-    eicf.disabled = false;
-    eicf.textContent = 'Save Changes';
+    // Drop any row left completely blank (e.g. "+ Add name" clicked then
+    // abandoned) rather than rejecting the save over it.
+    const salesNamesToSend = eiSalesNames
+      .filter(row => (row.sourceProductName || '').trim())
+      .map(row => ({
+        sourceProductName: row.sourceProductName.trim(),
+        salesVolume: row.salesVolume,
+        salesVolumeUnit: row.salesVolumeUnit
+      }));
+
+    itemPageSaveBtn.disabled = true;
+    itemPageSaveBtn.textContent = 'Saving…';
+    try {
+      const r = await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName, salesNames: salesNamesToSend });
+      item.name = name;
+      item.unit = unit;
+      item.volume = vol;
+      item.volumeUnit = volUnit;
+      item.salesVolume = salesVol;
+      item.salesVolumeUnit = salesVolUnit;
+      item.servingName = servingName;
+      item.salesNames = (r && r.item && r.item.salesNames) || salesNamesToSend;
+      if (cid !== oid) moveItem(editingItemId, oid, cid);
+      else refreshItem(editingItemId);
+      updateOverview();
+      updateDirty();
+      toast('Item updated.');
+      if (settingsSubPage === 'inventoryConfig') renderInventoryConfig();
+      leaveBackGuardSilently();
+    } catch (e) {
+      toast(e.message || 'Failed to update item', true);
+    } finally {
+      itemPageSaveBtn.disabled = false;
+      itemPageSaveBtn.textContent = 'Save Changes';
+    }
+  } else {
+    let q = parseInt(eiq.value, 10);
+    if (isNaN(q) || q < 0) q = 0;
+    const c = state.categories.find(x => x.id === cid);
+    if (!c) return;
+
+    itemPageSaveBtn.disabled = true;
+    itemPageSaveBtn.textContent = 'Adding…';
+    try {
+      const r = await api.addCustomItem(cid, name, q, { unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName });
+      const ni = (r && r.item) ? r.item : { id: uid(), name, q, custom: true };
+      ni.custom = true;
+      ni.lastConfirmedQty = ni.qty;
+      ni.unit = unit;
+      ni.volume = vol;
+      ni.volumeUnit = volUnit;
+      ni.salesVolume = salesVol;
+      ni.salesVolumeUnit = salesVolUnit;
+      ni.servingName = servingName;
+      appendItem(cid, ni);
+      toast('Added "' + name + '"');
+      if (settingsSubPage === 'inventoryConfig') renderInventoryConfig();
+      itemPageAfterLeave = () => openPackageManager(ni.id);
+      leaveBackGuardSilently();
+    } catch (e) {
+      toast(e.message || 'Could not add item', true);
+    } finally {
+      itemPageSaveBtn.disabled = false;
+      itemPageSaveBtn.textContent = 'Add Item';
+    }
   }
 });
 
@@ -376,19 +494,30 @@ const cdo = document.getElementById('categoryDialogOverlay');
 const cdt = document.getElementById('categoryDialogTitle');
 const cdn = document.getElementById('categoryDialogName');
 const cdc = document.getElementById('categoryDialogConfirm');
+let cdInitialValue = '';
 
 function openCatDialog(mode, cat = null) {
   editingCategoryId = mode === 'rename' && cat ? cat.id : null;
   cdt.textContent = mode === 'rename' ? 'Rename Category' : 'Add Category';
   cdn.value = mode === 'rename' && cat ? cat.name : '';
+  cdInitialValue = cdn.value;
   cdc.textContent = mode === 'rename' ? 'Save' : 'Add Category';
   openModal(cdo);
+  pushBackGuard({
+    isDirty: () => cdn.value.trim() !== cdInitialValue.trim(),
+    onLeave: () => { closeModal(cdo); editingCategoryId = null; },
+    discardBody: 'You have unsaved changes to this category.'
+  });
   setTimeout(() => cdn.focus(), 250);
 }
 
-document.getElementById('categoryDialogCancel').addEventListener('click', () => {
-  closeModal(cdo);
-  editingCategoryId = null;
+document.getElementById('categoryDialogCancel').addEventListener('click', () => requestBackGuardLeave());
+
+// categoryDialogOverlay carries data-no-dismiss, so modals.js's generic
+// backdrop handler skips it - wire the backdrop to the same discard-aware
+// leave as Cancel/the back gesture instead of leaving it a no-op.
+cdo.addEventListener('click', e => {
+  if (e.target === cdo) requestBackGuardLeave();
 });
 
 cdc.addEventListener('click', async () => {
@@ -417,8 +546,7 @@ cdc.addEventListener('click', async () => {
       appendCat(nc);
       toast('Category added.');
     }
-    closeModal(cdo);
-    editingCategoryId = null;
+    leaveBackGuardSilently();
   } catch (e) {
     toast(e.message || 'Operation failed', true);
   } finally {
@@ -428,7 +556,6 @@ cdc.addEventListener('click', async () => {
 });
 
 function updateCatSelects() {
-  popCatSel();
   const cv = document.getElementById('editItemCategory').value;
   popEditCat(cv);
 }
@@ -450,100 +577,21 @@ function delCat(c) {
 const aso = document.getElementById('actionSheetOverlay');
 document.getElementById('actionSheetCancel').addEventListener('click', () => closeModal(aso));
 
-const ao = document.getElementById('addModalOverlay');
-const cs = document.getElementById('newItemCategory');
-const nin = document.getElementById('newItemName');
-const niq = document.getElementById('newItemQty');
-const acf = document.getElementById('addModalConfirm');
-const niUnit = document.getElementById('newItemUnit'), niVol = document.getElementById('newItemVolume'), niVolUnit = document.getElementById('newItemVolumeUnit');
-const niSalesVol = document.getElementById('newItemSalesVolume'), niSalesVolUnit = document.getElementById('newItemSalesVolumeUnit');
-const niServingName = document.getElementById('newItemServingName');
+function popSalesVolumeUnitSel(selectEl) { selectEl.innerHTML = '<option value="">--</option>'; (appConfig.units || []).filter(u => ['ml', 'cl', 'L'].includes(u.value)).forEach(u => { const o = document.createElement('option'); o.value = u.value; o.textContent = u.label; selectEl.appendChild(o); }); }
 
-function popCatSel() {
-  cs.innerHTML = '';
-  state.categories.forEach(c => {
-    const o = document.createElement('option');
-    o.value = c.id;
-    o.textContent = c.name;
-    cs.appendChild(o);
-  });
+// Progressive disclosure: the "Default serving size" group only becomes
+// relevant once a physical Volume has been set.
+function syncServingVisibility() {
+  const eiGroup = document.getElementById('editItemServingGroup');
+  if (eiGroup) eiGroup.classList.toggle('hidden', !(eiVol.value !== '' && parseFloat(eiVol.value) > 0));
 }
-
-function popStockUnitSel(selectEl) {
-  selectEl.innerHTML = '<option value="">--</option>';
-  (appConfig.units || []).forEach(u => {
-    const o = document.createElement('option');
-    o.value = u.value;
-    o.textContent = u.label;
-    selectEl.appendChild(o);
-  });
-}
-
-      function popVolumeUnitSel(selectEl) { selectEl.innerHTML = '<option value="">--</option>'; (appConfig.units || []).filter(u => ['ml', 'cl', 'L'].includes(u.value)).forEach(u => { const o = document.createElement('option'); o.value = u.value; o.textContent = u.label; selectEl.appendChild(o); }); }
-      function popSalesVolumeUnitSel(selectEl) { selectEl.innerHTML = '<option value="">--</option>'; (appConfig.units || []).filter(u => ['ml', 'cl', 'L'].includes(u.value)).forEach(u => { const o = document.createElement('option'); o.value = u.value; o.textContent = u.label; selectEl.appendChild(o); }); }
-
-      // Progressive disclosure: the "Default serving size" group only
-      // becomes relevant once a physical Volume has been set — matches
-      // the same rule for both the Edit Item and Add Custom Item modals.
-      function syncServingVisibility() {
-        const eiGroup = document.getElementById('editItemServingGroup');
-        if (eiGroup) eiGroup.classList.toggle('hidden', !(eiVol.value !== '' && parseFloat(eiVol.value) > 0));
-        const niGroup = document.getElementById('newItemServingGroup');
-        if (niGroup) niGroup.classList.toggle('hidden', !(niVol.value !== '' && parseFloat(niVol.value) > 0));
-      }
-      eiVol.addEventListener('input', syncServingVisibility);
-      niVol.addEventListener('input', syncServingVisibility);
-
-document.getElementById('addModalCancel').addEventListener('click', () => closeModal(ao));
-
-acf.addEventListener('click', async () => {
-  const name = nin.value.trim();
-  if (!name) { nin.focus(); return; }
-  let q = parseInt(niq.value, 10);
-  if (isNaN(q) || q < 0) q = 0;
-  const cid = cs.value;
-  const c = state.categories.find(x => x.id === cid);
-  if (!c) return;
-  const unit = niUnit.value || undefined;
-  const vol = niVol.value ? parseFloat(niVol.value) : undefined;
-  const volUnit = niVolUnit.value || undefined;
-  const salesVolRaw = niSalesVol.value;
-  const salesVol = salesVolRaw ? parseFloat(salesVolRaw) : null;
-  const salesVolUnit = salesVol ? (niSalesVolUnit.value || null) : null;
-  const servingName = niServingName.value.trim() || null;
-  acf.disabled = true;
-  acf.textContent = 'Adding…';
-  try {
-    const r = await api.addCustomItem(cid, name, q, { unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName });
-    const ni = (r && r.item) ? r.item : { id: uid(), name, q, custom: true };
-    ni.custom = true;
-    ni.lastConfirmedQty = ni.qty;
-    ni.unit = unit;
-    ni.volume = vol;
-    ni.volumeUnit = volUnit;
-    ni.salesVolume = salesVol;
-    ni.salesVolumeUnit = salesVolUnit;
-    ni.servingName = servingName;
-    appendItem(cid, ni);
-    closeModal(ao);
-    toast('Added "' + name + '"');
-    if (settingsSubPage === 'inventoryConfig') renderInventoryConfig();
-    openPackageManager(ni.id);
-  } catch (e) {
-    toast(e.message || 'Could not add item', true);
-  } finally {
-    acf.disabled = false;
-    acf.textContent = 'Add Item';
-  }
-});
+eiVol.addEventListener('input', syncServingVisibility);
 
 window.openEditItem = openEditItem;
+window.openItemPage = openItemPage;
 window.delItem = delItem;
 window.openCatDialog = openCatDialog;
 window.delCat = delCat;
-window.popCatSel = popCatSel;
-window.popStockUnitSel = popStockUnitSel;
-window.popVolumeUnitSel = popVolumeUnitSel;
 window.popSalesVolumeUnitSel = popSalesVolumeUnitSel;
 window.syncServingVisibility = syncServingVisibility;
 window.refreshServingNameSuggestions = refreshServingNameSuggestions;
