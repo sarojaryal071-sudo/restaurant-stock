@@ -120,6 +120,51 @@ function sellingPriceFromTargetMargin(totalCost, targetMargin) {
 }
 
 // -------------------------------------------------------------------
+// computeEffectiveVat
+// -------------------------------------------------------------------
+// Pure function. A recipe's VAT is no longer typed by hand - it is
+// derived from the tax rates on the categories of its inventory-item
+// ingredients, highest wins. ingredientRows is one entry per recipe
+// ingredient: { inventoryItemId, categoryName, taxRatePercent,
+// taxRateName }. An ingredient with no inventory item is ignored
+// entirely (never contributes a rate, never counts as "missing" one).
+// An ingredient whose category has no rate is also ignored for the
+// winning rate, but its category name is collected so the UI can tell
+// the user which category still needs one.
+//
+// If no ingredient category has a rate, falls back to storedVatPercent
+// (recipe_costs.vat_percent as last persisted) with vatSource:'stored'.
+// Otherwise vatSource:'category' and the missing-categories list is
+// empty, since a rate was found and nothing is blocking pricing.
+// -------------------------------------------------------------------
+function computeEffectiveVat(ingredientRows, storedVatPercent) {
+  let best = null;
+  const missingCategories = new Set();
+
+  for (const row of ingredientRows || []) {
+    if (!row.inventoryItemId) continue;
+    if (row.taxRatePercent === null || row.taxRatePercent === undefined) {
+      if (row.categoryName) missingCategories.add(row.categoryName);
+      continue;
+    }
+    const percent = parseFloat(row.taxRatePercent);
+    if (best === null || percent > best.percent) {
+      best = { percent, name: row.taxRateName };
+    }
+  }
+
+  if (best) {
+    return { vatPercent: best.percent, vatSource: 'category', vatRateName: best.name, vatMissingCategories: [] };
+  }
+  return {
+    vatPercent: storedVatPercent || 0,
+    vatSource: 'stored',
+    vatRateName: null,
+    vatMissingCategories: Array.from(missingCategories)
+  };
+}
+
+// -------------------------------------------------------------------
 // getRecipeCost
 // -------------------------------------------------------------------
 async function getRecipeCost(req, res) {
@@ -134,9 +179,12 @@ async function getRecipeCost(req, res) {
 
     const ingRows = await query(
       `SELECT ri.id, ri.inventory_item_id, ri.ingredient_name, ri.amount, ri.unit, ri.manual_cost,
-              i.name AS item_name, i.unit AS item_unit, i.volume, i.volume_unit, i.purchase_cost
+              i.name AS item_name, i.unit AS item_unit, i.volume, i.volume_unit, i.purchase_cost,
+              c.name AS category_name, tr.percent AS tax_rate_percent, tr.name AS tax_rate_name
        FROM recipe_ingredients ri
        LEFT JOIN items i ON i.id = ri.inventory_item_id
+       LEFT JOIN categories c ON c.id = i.category_id
+       LEFT JOIN tax_rates tr ON tr.id = c.tax_rate_id
        WHERE ri.recipe_id = $1`,
       [recipeId]
     );
@@ -184,7 +232,16 @@ async function getRecipeCost(req, res) {
     const otherCost = cfg ? parseFloat(cfg.other_cost) : 0;
     const targetMargin = cfg && cfg.target_margin !== null ? parseFloat(cfg.target_margin) : null;
     const sellingPrice = cfg && cfg.selling_price !== null ? parseFloat(cfg.selling_price) : null;
-    const vatPercent = cfg ? parseFloat(cfg.vat_percent) : 0;
+    const storedVatPercent = cfg ? parseFloat(cfg.vat_percent) : 0;
+
+    const vatRows = ingRows.rows.map(row => ({
+      inventoryItemId: row.inventory_item_id,
+      categoryName: row.category_name,
+      taxRatePercent: row.tax_rate_percent !== null && row.tax_rate_percent !== undefined ? parseFloat(row.tax_rate_percent) : null,
+      taxRateName: row.tax_rate_name
+    }));
+    const vatResult = computeEffectiveVat(vatRows, storedVatPercent);
+    const vatPercent = vatResult.vatPercent;
 
     const derived = computePricing({ ingredientCost, wastageCost, garnishCost, otherCost, sellingPrice, vatPercent });
 
@@ -201,6 +258,9 @@ async function getRecipeCost(req, res) {
       targetMargin,
       sellingPrice,
       vatPercent,
+      vatSource: vatResult.vatSource,
+      vatRateName: vatResult.vatRateName,
+      vatMissingCategories: vatResult.vatMissingCategories,
       grossProfit: derived.grossProfit,
       grossMargin: derived.grossMargin,
       customerPrice: derived.customerPrice
@@ -224,14 +284,16 @@ async function getRecipeCost(req, res) {
 // -------------------------------------------------------------------
 async function saveRecipeCosting(req, res) {
   const { restaurantId } = req.auth;
+  // vatPercent is intentionally not read from req.body: VAT is derived
+  // server-side from the ingredients' category tax rates (see
+  // computeEffectiveVat below), never accepted from the client.
   const {
     recipeId,
     wastageCost,
     garnishCost,
     otherCost,
     targetMargin,
-    sellingPrice,
-    vatPercent
+    sellingPrice
   } = req.body;
 
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
@@ -267,13 +329,30 @@ async function saveRecipeCosting(req, res) {
       }
     }
 
-    let newVatPercent = 0;
-    if (vatPercent !== undefined && vatPercent !== null && vatPercent !== '') {
-      newVatPercent = parseFloat(vatPercent);
-      if (isNaN(newVatPercent) || newVatPercent < 0) {
-        return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'VAT must be a non-negative number.' });
-      }
-    }
+    // Effective VAT: same derivation as getRecipeCost, computed fresh
+    // here rather than trusting any value the client sent. The
+    // previously-stored vat_percent (0 if this recipe has never been
+    // saved before) is the fallback for the "no ingredient category has
+    // a rate" case, matching getRecipeCost's "stored" semantics.
+    const existingCostRow = await query(`SELECT vat_percent FROM recipe_costs WHERE recipe_id = $1`, [recipeId]);
+    const storedVatPercent = existingCostRow.rows.length > 0 ? parseFloat(existingCostRow.rows[0].vat_percent) : 0;
+
+    const vatIngRows = await query(
+      `SELECT ri.inventory_item_id, c.name AS category_name, tr.percent AS tax_rate_percent, tr.name AS tax_rate_name
+       FROM recipe_ingredients ri
+       LEFT JOIN items i ON i.id = ri.inventory_item_id
+       LEFT JOIN categories c ON c.id = i.category_id
+       LEFT JOIN tax_rates tr ON tr.id = c.tax_rate_id
+       WHERE ri.recipe_id = $1`,
+      [recipeId]
+    );
+    const vatRows = vatIngRows.rows.map(row => ({
+      inventoryItemId: row.inventory_item_id,
+      categoryName: row.category_name,
+      taxRatePercent: row.tax_rate_percent !== null && row.tax_rate_percent !== undefined ? parseFloat(row.tax_rate_percent) : null,
+      taxRateName: row.tax_rate_name
+    }));
+    const newVatPercent = computeEffectiveVat(vatRows, storedVatPercent).vatPercent;
 
     await query(
       `INSERT INTO recipe_costs (recipe_id, wastage_cost, garnish_cost, other_cost, target_margin, selling_price, vat_percent, updated_at)
@@ -357,6 +436,7 @@ module.exports = {
   computeIngredientCost,
   computePricing,
   sellingPriceFromTargetMargin,
+  computeEffectiveVat,
   getRecipeCost,
   saveRecipeCosting,
   setIngredientCost

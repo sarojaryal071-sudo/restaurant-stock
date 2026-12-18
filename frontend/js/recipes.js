@@ -253,7 +253,7 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
   let pricingHtml = '<div class="recipe-detail recipe-cost-section"><strong>Pricing</strong><div class="recipe-cost-field-grid">';
   pricingHtml += costFieldHtml('Target Margin', 'targetMargin', targetMarginPct, editAllowed, '%', 'suffix', 1);
   pricingHtml += costFieldHtml('Selling Price', 'sellingPrice', data.sellingPrice, editAllowed, '€', 'prefix', 2);
-  pricingHtml += costFieldHtml('VAT', 'vatPercent', data.vatPercent, editAllowed, '%', 'suffix', 1);
+  pricingHtml += vatFieldHtml(data);
   pricingHtml += '</div><div class="recipe-cost-readout-grid">';
   pricingHtml += `<div class="recipe-cost-readout"><span class="field-label">Customer Price</span><span class="recipe-cost-customer-price recipe-cost-readout-value">${fmtMoney(data.customerPrice)}</span></div>`;
   pricingHtml += `<div class="recipe-cost-readout"><span class="field-label">Gross Profit</span><span class="recipe-cost-gross-profit recipe-cost-readout-value">${fmtMoney(data.grossProfit)}</span></div>`;
@@ -266,6 +266,7 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
 
   paneEl.innerHTML = ingHtml + otherHtml + totalHtml + pricingHtml + saveHtml;
   paneEl.dataset.ingredientCost = String(data.ingredientCost || 0);
+  paneEl.dataset.vatPercent = String(data.vatPercent || 0);
   paneEl.dataset.rendered = '1';
 
   wireRecipeCostPaneEvents(paneEl, recipeId);
@@ -288,8 +289,32 @@ function costFieldHtml(label, key, value, editable, affix, affixSide, decimals) 
   return `<div class="recipe-cost-field"><label class="field-label">${escapeHtml(label)}</label><div class="field-input-group has-${affixSide}">${inner}</div></div>`;
 }
 
+// VAT is always read-only: it is derived server-side from the tax
+// rates on the categories of this recipe's inventory-item ingredients
+// (highest wins), never typed in directly. Shows which rate it came
+// from, or which categories still need one chosen when there is no
+// rate to derive from yet (falling back to the last-saved value).
+function vatFieldHtml(data) {
+  const value = data.vatPercent;
+  const shown = (value === null || value === undefined || value === '') ? '—' : Number(value).toFixed(1) + '%';
+  let note = '';
+  if (data.vatSource === 'category' && data.vatRateName) {
+    note = `From ${data.vatRateName}`;
+  } else if (data.vatSource === 'stored' && data.vatMissingCategories && data.vatMissingCategories.length > 0) {
+    note = data.vatMissingCategories.length === 1
+      ? `Choose a tax rate on category ${data.vatMissingCategories[0]}`
+      : `Choose a tax rate on categories ${data.vatMissingCategories.join(', ')}`;
+  }
+  const noteHtml = note ? `<span class="recipe-cost-vat-note">${escapeHtml(note)}</span>` : '';
+  return `<div class="recipe-cost-field"><span class="field-label">VAT</span><span class="recipe-cost-readout-value">${escapeHtml(shown)}</span>${noteHtml}</div>`;
+}
+
 function wireRecipeCostPaneEvents(paneEl, recipeId) {
   const ingredientCost = parseFloat(paneEl.dataset.ingredientCost) || 0;
+  // VAT is read-only (derived server-side), so there is no input to read
+  // it back from - the value from the last render is used as-is for any
+  // live recalculation triggered by the other fields.
+  const vatPercent = parseFloat(paneEl.dataset.vatPercent) || 0;
 
   function fieldVal(key) {
     const el = paneEl.querySelector(`.recipe-cost-input[data-key="${key}"]`);
@@ -330,7 +355,6 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
   // Gross Profit/Margin/Customer Price from the Selling Price field as-is.
   function recalcDerivedFromSellingPrice(totalCost) {
     const sellingPrice = fieldVal('sellingPrice');
-    const vatPercent = fieldVal('vatPercent') || 0;
     const gpEl = paneEl.querySelector('.recipe-cost-gross-profit');
     const gmEl = paneEl.querySelector('.recipe-cost-gross-margin');
     const cpEl = paneEl.querySelector('.recipe-cost-customer-price');
@@ -357,11 +381,6 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
     // Direct Selling Price edit: recompute Gross Profit/Margin/Customer
     // Price only. Target Margin is never changed/cleared/recalculated.
     sellingPriceEl.addEventListener('input', () => recalcDerivedFromSellingPrice(currentTotalCost()));
-  }
-
-  const vatEl = paneEl.querySelector('.recipe-cost-input[data-key="vatPercent"]');
-  if (vatEl) {
-    vatEl.addEventListener('input', () => recalcDerivedFromSellingPrice(currentTotalCost()));
   }
 
   const targetMarginEl = paneEl.querySelector('.recipe-cost-input[data-key="targetMargin"]');
@@ -449,13 +468,14 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
   if (saveBtn) {
     saveBtn.addEventListener('click', async () => {
       const targetMarginPct = fieldVal('targetMargin');
+      // vatPercent is deliberately not sent - the server derives it from
+      // the ingredients' category tax rates and ignores any client value.
       const payload = {
         wastageCost: fieldVal('wastage') || 0,
         garnishCost: fieldVal('garnish') || 0,
         otherCost: fieldVal('other') || 0,
         targetMargin: targetMarginPct === null ? null : targetMarginPct / 100,
-        sellingPrice: fieldVal('sellingPrice'),
-        vatPercent: fieldVal('vatPercent') || 0
+        sellingPrice: fieldVal('sellingPrice')
       };
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving…';

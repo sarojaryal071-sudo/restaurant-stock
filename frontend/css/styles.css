@@ -1414,6 +1414,13 @@ button {
   margin: 0 0 4px;
 }
 
+.recipe-cost-vat-note {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--paper-faint);
+  margin-top: 2px;
+}
+
 .field-input-group {
   position: relative;
   display: flex;
