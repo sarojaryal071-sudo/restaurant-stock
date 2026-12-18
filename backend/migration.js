@@ -926,6 +926,26 @@ async function runMigrations() {
       ON CONFLICT (value) DO NOTHING;
     `);
 
+    // Tax rates are per restaurant, user-created in Settings (no seed
+    // rows - no rate is ever hard-coded). A category optionally points
+    // at one; items inherit it through their category. Name uniqueness
+    // is case-insensitive per restaurant, which Postgres can only
+    // express as an expression index, not a table UNIQUE constraint.
+    await tx(`
+      CREATE TABLE IF NOT EXISTS tax_rates (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID REFERENCES restaurants(id),
+        name TEXT NOT NULL,
+        percent DECIMAL(6,2) NOT NULL CHECK (percent >= 0 AND percent <= 100),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_tax_rates_restaurant ON tax_rates(restaurant_id);`);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS idx_tax_rates_unique_name ON tax_rates (restaurant_id, LOWER(name));`);
+
+    await tx(`ALTER TABLE categories ADD COLUMN IF NOT EXISTS tax_rate_id UUID REFERENCES tax_rates(id);`);
+
     console.log('Migrations completed successfully.');
   });
 }

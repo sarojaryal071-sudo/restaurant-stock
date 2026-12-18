@@ -50,6 +50,8 @@ let cachedStaffData = null;
 let cachedPosSalesData = null;
 let cachedPackagesData = null;
 let cachedStockIntakeData = null;
+let cachedTaxRatesData = null;
+let editingTaxRateId = null;
 let managingPackagesForItemId = null;
 let editingPackageId = null;
 let pendingAdjustmentUpdates = [];
@@ -67,7 +69,8 @@ const CACHE_KEYS = {
   salesImports: 'sc_cache_sales_imports',
   staff: 'sc_cache_staff',
   permissions: 'sc_cache_permissions',
-  packages: 'sc_cache_packages'
+  packages: 'sc_cache_packages',
+  taxRates: 'sc_cache_tax_rates'
 };
 
 function getSessionCache(key) {
@@ -165,6 +168,8 @@ window.cachedStaffData = cachedStaffData;
 window.cachedPosSalesData = cachedPosSalesData;
 window.cachedPackagesData = cachedPackagesData;
 window.cachedStockIntakeData = cachedStockIntakeData;
+window.cachedTaxRatesData = cachedTaxRatesData;
+window.editingTaxRateId = editingTaxRateId;
 window.managingPackagesForItemId = managingPackagesForItemId;
 window.editingPackageId = editingPackageId;
 window.pendingAdjustmentUpdates = pendingAdjustmentUpdates;

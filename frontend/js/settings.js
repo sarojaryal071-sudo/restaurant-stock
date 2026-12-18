@@ -19,6 +19,7 @@ function showSettingsMenu() {
   const sections = [
     { key: 'inventoryConfig', title: 'Inventory Configuration', icon: '🗂️', desc: 'Categories, items, and purchase packages' },
     { key: 'inventory', title: 'Inventory Behaviour', icon: '📦', desc: 'Negative stock rules & warnings' },
+    { key: 'taxRates', title: 'Tax Rates', icon: '🧾', desc: 'Tax rates for categories and recipe VAT' },
     { key: 'staff', title: 'Staff Management', icon: '👥', desc: 'Manage staff accounts' },
     { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
   ];
@@ -48,6 +49,7 @@ function showSettingsDetail(sectionKey) {
   const titles = {
     inventoryConfig: 'Inventory Configuration',
     inventory: 'Inventory Behaviour',
+    taxRates: 'Tax Rates',
     staff: 'Staff Management',
     permissions: 'Staff Permissions'
   };
@@ -55,6 +57,7 @@ function showSettingsDetail(sectionKey) {
   const descriptions = {
     inventoryConfig: 'Manage categories, items, and purchase packages.',
     inventory: 'Control how negative stock is handled and warned about.',
+    taxRates: 'Manage tax rates and assign them to categories.',
     staff: 'Create and manage staff accounts and their active status.',
     permissions: 'Control what staff members are allowed to do.'
   };
@@ -74,6 +77,8 @@ function showSettingsDetail(sectionKey) {
     showInventoryConfigDetail();
   } else if (sectionKey === 'inventory') {
     showInventoryBehaviourDetail();
+  } else if (sectionKey === 'taxRates') {
+    showTaxRatesDetail();
   } else if (sectionKey === 'staff') {
     showStaffManagementDetail();
   } else if (sectionKey === 'permissions') {
@@ -217,6 +222,153 @@ function showInventoryBehaviourDetail() {
     }
   });
   content.appendChild(btn);
+}
+
+async function showTaxRatesDetail() {
+  const content = document.getElementById('settingsDetailContent');
+  if (!content) return;
+
+  const cached = getSessionCache(CACHE_KEYS.taxRates) || cachedTaxRatesData;
+  if (cached) {
+    cachedTaxRatesData = cached;
+    renderTaxRatesList(cached);
+    return;
+  }
+
+  content.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
+  try {
+    const data = await api.listTaxRates();
+    const payload = { rates: data.rates || [], categoriesMissingRate: data.categoriesMissingRate || [] };
+    cachedTaxRatesData = payload;
+    setSessionCache(CACHE_KEYS.taxRates, payload);
+    renderTaxRatesList(payload);
+  } catch (e) {
+    content.innerHTML = `<div class="empty-state show"><div>Could not load tax rates. ${escapeHtml(e.message)}</div></div>`;
+  }
+}
+
+function reloadTaxRatesDetail() {
+  cachedTaxRatesData = null;
+  clearSessionCache(CACHE_KEYS.taxRates);
+  showTaxRatesDetail();
+}
+
+function renderTaxRatesList(data) {
+  const content = document.getElementById('settingsDetailContent');
+  if (!content) return;
+  const rates = data.rates || [];
+  const missing = data.categoriesMissingRate || [];
+
+  let html = `<div class="staff-toolbar"><button class="btn btn-gold btn-small" id="addTaxRateBtn">+ Add Tax Rate</button></div>`;
+
+  if (missing.length > 0) {
+    const names = missing.map(c => escapeHtml(c.name)).join(', ');
+    html += `<div class="empty-state show" style="text-align:left;"><div>${missing.length} categor${missing.length === 1 ? 'y has' : 'ies have'} no tax rate: ${names}</div></div>`;
+  }
+
+  if (rates.length === 0) {
+    html += '<div class="empty-state show"><div>Add your tax rates (for example one for alcohol and one for food and soft drinks), then choose one on each category.</div></div>';
+  } else {
+    html += `<table class="staff-table"><thead><tr><th>Name</th><th>Percent</th><th>Categories</th><th></th></tr></thead><tbody>`;
+    rates.forEach(r => {
+      html += `<tr>
+        <td data-label="Name">${escapeHtml(r.name)}</td>
+        <td data-label="Percent">${r.percent}%</td>
+        <td data-label="Categories">${r.categoryCount}</td>
+        <td data-label="">
+          <button class="btn btn-ghost btn-small edit-tax-rate-btn" data-id="${r.id}" data-name="${escapeHtml(r.name)}" data-percent="${r.percent}">Edit</button>
+          <button class="btn btn-ghost btn-small delete-tax-rate-btn" data-id="${r.id}" data-name="${escapeHtml(r.name)}">Delete</button>
+        </td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+  }
+
+  html += `
+    <div class="modal-overlay" id="taxRateFormOverlay" data-no-dismiss>
+      <div class="modal-card">
+        <div class="modal-title" id="taxRateFormTitle">Add Tax Rate</div>
+        <label class="field-label" for="taxRateFormName">Name</label>
+        <input class="field-input" id="taxRateFormName" type="text" maxlength="60" placeholder="e.g. Alcohol">
+        <label class="field-label" for="taxRateFormPercent">Percent</label>
+        <input class="field-input" id="taxRateFormPercent" type="number" min="0" max="100" step="0.01" placeholder="e.g. 21">
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="taxRateFormCancel">Cancel</button>
+          <button class="btn btn-gold" id="taxRateFormConfirm">Save</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  content.innerHTML = html;
+
+  const openTaxRateForm = (mode, id, name, percent) => {
+    editingTaxRateId = mode === 'edit' ? id : null;
+    document.getElementById('taxRateFormTitle').textContent = mode === 'edit' ? 'Edit Tax Rate' : 'Add Tax Rate';
+    document.getElementById('taxRateFormName').value = mode === 'edit' ? name : '';
+    document.getElementById('taxRateFormPercent').value = mode === 'edit' ? percent : '';
+    openModal(document.getElementById('taxRateFormOverlay'));
+    setTimeout(() => document.getElementById('taxRateFormName').focus(), 250);
+  };
+
+  document.getElementById('addTaxRateBtn').addEventListener('click', () => openTaxRateForm('add'));
+  content.querySelectorAll('.edit-tax-rate-btn').forEach(btn => {
+    btn.addEventListener('click', () => openTaxRateForm('edit', btn.dataset.id, btn.dataset.name, btn.dataset.percent));
+  });
+  content.querySelectorAll('.delete-tax-rate-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const name = btn.dataset.name;
+      openConfirm(
+        'Delete Tax Rate',
+        `Delete "${escapeHtml(name)}"? This cannot be undone.`,
+        async () => {
+          try {
+            await api.deleteTaxRate(id);
+            toast('Tax rate deleted.');
+            reloadTaxRatesDetail();
+          } catch (e) {
+            toast(e.message || 'Failed to delete tax rate.', true);
+          }
+        },
+        'Delete'
+      );
+    });
+  });
+
+  document.getElementById('taxRateFormCancel').addEventListener('click', () => {
+    closeModal(document.getElementById('taxRateFormOverlay'));
+    editingTaxRateId = null;
+  });
+  document.getElementById('taxRateFormConfirm').addEventListener('click', async () => {
+    const name = document.getElementById('taxRateFormName').value.trim();
+    const percent = document.getElementById('taxRateFormPercent').value;
+    if (!name) { toast('Name is required.', true); return; }
+    if (percent === '' || isNaN(parseFloat(percent)) || parseFloat(percent) < 0 || parseFloat(percent) > 100) {
+      toast('Percent must be between 0 and 100.', true);
+      return;
+    }
+    const btn = document.getElementById('taxRateFormConfirm');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      if (editingTaxRateId) {
+        await api.updateTaxRate(editingTaxRateId, { name, percent: parseFloat(percent) });
+        toast('Tax rate updated.');
+      } else {
+        await api.createTaxRate(name, parseFloat(percent));
+        toast('Tax rate created.');
+      }
+      closeModal(document.getElementById('taxRateFormOverlay'));
+      editingTaxRateId = null;
+      reloadTaxRatesDetail();
+    } catch (e) {
+      toast(e.message || 'Failed to save tax rate.', true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save';
+    }
+  });
 }
 
 async function showPermissionsDetail() {
@@ -440,6 +592,19 @@ window.showSettingsDetail = showSettingsDetail;
 window.showInventoryConfigDetail = showInventoryConfigDetail;
 window.renderInventoryConfig = renderInventoryConfig;
 window.showInventoryBehaviourDetail = showInventoryBehaviourDetail;
+window.showTaxRatesDetail = showTaxRatesDetail;
+window.renderTaxRatesList = renderTaxRatesList;
+window.loadTaxRates = async function (force) {
+  if (!force) {
+    const cached = getSessionCache(CACHE_KEYS.taxRates) || cachedTaxRatesData;
+    if (cached) { cachedTaxRatesData = cached; return cached; }
+  }
+  const data = await api.listTaxRates();
+  const payload = { rates: data.rates || [], categoriesMissingRate: data.categoriesMissingRate || [] };
+  cachedTaxRatesData = payload;
+  setSessionCache(CACHE_KEYS.taxRates, payload);
+  return payload;
+};
 window.showPermissionsDetail = showPermissionsDetail;
 window.showStaffManagementDetail = showStaffManagementDetail;
 window.renderStaffList = renderStaffList;

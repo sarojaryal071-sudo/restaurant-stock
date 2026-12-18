@@ -19,6 +19,7 @@ const posSalesActions = require('./src/posSales/posSales.actions');
 const stockIntakeActions = require('./src/stockIntake/stockIntake.actions');
 const productBarcodeActions = require('./src/productBarcode/productBarcode.actions');
 const packageActions = require('./src/inventoryPackages/package.actions');
+const taxRateActions = require('./src/taxRates/taxRates.actions');
 
 const app = express();
 
@@ -441,6 +442,31 @@ app.patch('/api/packages/:id', (req, res, next) => {
 app.delete('/api/packages/:id', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('settings', 'manage')(req, res, () => packageActions.remove(req, res));
+  });
+});
+
+// ---------- Tax rates (manager only) ----------
+app.get('/api/tax-rates', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => taxRateActions.list(req, res));
+  });
+});
+
+app.post('/api/tax-rates', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => taxRateActions.create(req, res));
+  });
+});
+
+app.patch('/api/tax-rates/:id', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => taxRateActions.update(req, res));
+  });
+});
+
+app.delete('/api/tax-rates/:id', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => taxRateActions.remove(req, res));
   });
 });
 
