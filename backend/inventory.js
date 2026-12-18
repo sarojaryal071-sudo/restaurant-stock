@@ -42,9 +42,11 @@ async function loadStock(req, res) {
   try {
     // Categories (active, ordered)
     const catRes = await query(
-      `SELECT id, name FROM categories
-       WHERE restaurant_id = $1 AND is_deleted = FALSE
-       ORDER BY sort_order ASC`,
+      `SELECT c.id, c.name, tr.id AS tax_rate_id, tr.name AS tax_rate_name, tr.percent AS tax_rate_percent
+       FROM categories c
+       LEFT JOIN tax_rates tr ON tr.id = c.tax_rate_id
+       WHERE c.restaurant_id = $1 AND c.is_deleted = FALSE
+       ORDER BY c.sort_order ASC`,
       [restaurantId]
     );
 
@@ -112,6 +114,9 @@ async function loadStock(req, res) {
         id: cat.id,
         name: cat.name,
         icon: 'default',
+        taxRateId: cat.tax_rate_id || null,
+        taxRateName: cat.tax_rate_name || null,
+        taxRatePercent: cat.tax_rate_percent !== null && cat.tax_rate_percent !== undefined ? parseFloat(cat.tax_rate_percent) : null,
         items
       });
     }
@@ -811,15 +816,35 @@ async function restoreItem(req, res) {
 // -------------------------------------------------------------------
 // addCategory
 // -------------------------------------------------------------------
+// Validates that a tax rate id belongs to this restaurant and returns its
+// row (or null for an empty/absent id). Returns `undefined` on failure
+// after already sending the error response, so callers should check for
+// that and return immediately.
+async function resolveTaxRateForCategory(restaurantId, taxRateId, res) {
+  if (taxRateId === undefined || taxRateId === null || taxRateId === '') return null;
+  const rateRes = await query(
+    `SELECT id, name, percent FROM tax_rates WHERE id = $1 AND restaurant_id = $2`,
+    [taxRateId, restaurantId]
+  );
+  if (rateRes.rows.length === 0) {
+    res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Tax rate not found.' });
+    return undefined;
+  }
+  return rateRes.rows[0];
+}
+
 async function addCategory(req, res) {
   const { restaurantId, userId } = req.auth;
-  const { name } = req.body;
+  const { name, taxRateId } = req.body;
   if (!name || !String(name).trim()) {
     return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Category name is required' });
   }
   const trimmedName = String(name).trim();
 
   try {
+    const taxRate = await resolveTaxRateForCategory(restaurantId, taxRateId, res);
+    if (taxRate === undefined) return;
+
     // Duplicate check
     const dup = await query(
       `SELECT id FROM categories WHERE LOWER(name) = LOWER($1) AND restaurant_id = $2 AND is_deleted = FALSE`,
@@ -838,13 +863,21 @@ async function addCategory(req, res) {
 
     const categoryId = uuidv4();
     await query(
-      `INSERT INTO categories (id, name, restaurant_id, sort_order, is_deleted, created_at)
-       VALUES ($1, $2, $3, $4, FALSE, NOW())`,
-      [categoryId, trimmedName, restaurantId, sortOrder]
+      `INSERT INTO categories (id, name, restaurant_id, sort_order, is_deleted, created_at, tax_rate_id)
+       VALUES ($1, $2, $3, $4, FALSE, NOW(), $5)`,
+      [categoryId, trimmedName, restaurantId, sortOrder, taxRate ? taxRate.id : null]
     );
 
     await writeLog('ADD_CATEGORY', `Category "${trimmedName}" added`, restaurantId, userId);
-    res.json({ ok: true, category: { id: categoryId, name: trimmedName, restaurantId, sortOrder, isDeleted: false } });
+    res.json({
+      ok: true,
+      category: {
+        id: categoryId, name: trimmedName, restaurantId, sortOrder, isDeleted: false,
+        taxRateId: taxRate ? taxRate.id : null,
+        taxRateName: taxRate ? taxRate.name : null,
+        taxRatePercent: taxRate ? parseFloat(taxRate.percent) : null
+      }
+    });
   } catch (err) {
     console.error('addCategory error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
@@ -856,7 +889,7 @@ async function addCategory(req, res) {
 // -------------------------------------------------------------------
 async function updateCategory(req, res) {
   const { restaurantId, userId } = req.auth;
-  const { categoryId, name, sortOrder } = req.body;
+  const { categoryId, name, sortOrder, taxRateId } = req.body;
   if (!categoryId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing categoryId' });
 
   try {
@@ -874,6 +907,19 @@ async function updateCategory(req, res) {
 
     if (!newName) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Category name cannot be empty' });
 
+    // taxRateId omitted -> leave unchanged; null/'' -> explicitly clear;
+    // otherwise -> set (validated below).
+    let newTaxRateId = existing.rows[0].tax_rate_id;
+    let taxRate = null;
+    if (taxRateId !== undefined) {
+      taxRate = await resolveTaxRateForCategory(restaurantId, taxRateId, res);
+      if (taxRate === undefined) return;
+      newTaxRateId = taxRate ? taxRate.id : null;
+    } else if (newTaxRateId) {
+      const rateRes = await query(`SELECT id, name, percent FROM tax_rates WHERE id = $1`, [newTaxRateId]);
+      taxRate = rateRes.rows[0] || null;
+    }
+
     // Duplicate name check (exclude self)
     const dup = await query(
       `SELECT id FROM categories WHERE LOWER(name) = LOWER($1) AND restaurant_id = $2 AND id != $3 AND is_deleted = FALSE`,
@@ -884,12 +930,20 @@ async function updateCategory(req, res) {
     }
 
     await query(
-      `UPDATE categories SET name = $1, sort_order = $2 WHERE id = $3 AND restaurant_id = $4`,
-      [newName, newSortOrder, categoryId, restaurantId]
+      `UPDATE categories SET name = $1, sort_order = $2, tax_rate_id = $3 WHERE id = $4 AND restaurant_id = $5`,
+      [newName, newSortOrder, newTaxRateId, categoryId, restaurantId]
     );
 
     await writeLog('UPDATE_CATEGORY', `Category "${newName}" updated`, restaurantId, userId);
-    res.json({ ok: true, category: { id: categoryId, name: newName, restaurantId, sortOrder: newSortOrder, isDeleted: false } });
+    res.json({
+      ok: true,
+      category: {
+        id: categoryId, name: newName, restaurantId, sortOrder: newSortOrder, isDeleted: false,
+        taxRateId: newTaxRateId || null,
+        taxRateName: taxRate ? taxRate.name : null,
+        taxRatePercent: taxRate ? parseFloat(taxRate.percent) : null
+      }
+    });
   } catch (err) {
     console.error('updateCategory error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });

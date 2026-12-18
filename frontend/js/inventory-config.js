@@ -493,18 +493,37 @@ function delItem(it) {
 const cdo = document.getElementById('categoryDialogOverlay');
 const cdt = document.getElementById('categoryDialogTitle');
 const cdn = document.getElementById('categoryDialogName');
+const cdr = document.getElementById('categoryDialogTaxRate');
 const cdc = document.getElementById('categoryDialogConfirm');
 let cdInitialValue = '';
+let cdTaxRateInitialValue = '';
 
-function openCatDialog(mode, cat = null) {
+async function openCatDialog(mode, cat = null) {
   editingCategoryId = mode === 'rename' && cat ? cat.id : null;
   cdt.textContent = mode === 'rename' ? 'Rename Category' : 'Add Category';
   cdn.value = mode === 'rename' && cat ? cat.name : '';
   cdInitialValue = cdn.value;
   cdc.textContent = mode === 'rename' ? 'Save' : 'Add Category';
+
+  const currentTaxRateId = (mode === 'rename' && cat && cat.taxRateId) ? cat.taxRateId : '';
+  cdr.innerHTML = '<option value="">None</option>';
+  try {
+    const data = await loadTaxRates();
+    (data.rates || []).forEach(r => {
+      const opt = document.createElement('option');
+      opt.value = r.id;
+      opt.textContent = `${r.name} (${r.percent}%)`;
+      cdr.appendChild(opt);
+    });
+  } catch (e) {
+    // Non-fatal: the dropdown just stays at "None" if rates fail to load.
+  }
+  cdr.value = currentTaxRateId;
+  cdTaxRateInitialValue = cdr.value;
+
   openModal(cdo);
   pushBackGuard({
-    isDirty: () => cdn.value.trim() !== cdInitialValue.trim(),
+    isDirty: () => cdn.value.trim() !== cdInitialValue.trim() || cdr.value !== cdTaxRateInitialValue,
     onLeave: () => { closeModal(cdo); editingCategoryId = null; },
     discardBody: 'You have unsaved changes to this category.'
   });
@@ -523,14 +542,19 @@ cdo.addEventListener('click', e => {
 cdc.addEventListener('click', async () => {
   const name = cdn.value.trim();
   if (!name) { cdn.focus(); return; }
+  const taxRateId = cdr.value || null;
   cdc.disabled = true;
   cdc.textContent = 'Saving…';
   try {
     if (editingCategoryId) {
-      await api.updateCategory(editingCategoryId, name);
+      const r = await api.updateCategory(editingCategoryId, name, taxRateId);
+      const cat = (r && r.category) || {};
       const c = findCat(editingCategoryId);
       if (c) {
         c.name = name;
+        c.taxRateId = cat.taxRateId || null;
+        c.taxRateName = cat.taxRateName || null;
+        c.taxRatePercent = cat.taxRatePercent !== undefined ? cat.taxRatePercent : null;
         const card = document.querySelector(`.cat-card[data-cat-id="${cssEscape(editingCategoryId)}"]`);
         if (card) {
           const ne = card.querySelector('.cat-name');
@@ -540,8 +564,14 @@ cdc.addEventListener('click', async () => {
       }
       toast('Category renamed.');
     } else {
-      const r = await api.addCategory(name);
-      const nc = { id: (r && r.category && r.category.id) ? r.category.id : uid(), name, icon: 'default', items: [] };
+      const r = await api.addCategory(name, taxRateId);
+      const cat = (r && r.category) || {};
+      const nc = {
+        id: cat.id || uid(), name, icon: 'default', items: [],
+        taxRateId: cat.taxRateId || null,
+        taxRateName: cat.taxRateName || null,
+        taxRatePercent: cat.taxRatePercent !== undefined ? cat.taxRatePercent : null
+      };
       state.categories.push(nc);
       appendCat(nc);
       toast('Category added.');
