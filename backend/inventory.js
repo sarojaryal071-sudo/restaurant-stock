@@ -5,11 +5,7 @@ const { query, transaction } = require('./database');
 // Helper: write log entry
 // -------------------------------------------------------------------
 async function writeLog(action, details, restaurantId, userId) {
-  await query(
-    `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-     VALUES ($1, $2, $3, $4, $5, NOW())`,
-    [uuidv4(), action, details, userId || null, restaurantId || null]
-  );
+  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details);
 }
 
 // -------------------------------------------------------------------
@@ -650,6 +646,28 @@ async function updateItem(req, res) {
       }
     }
 
+    const audit = require('./src/audit/audit.service');
+    const oldItem = existing.rows[0];
+    let oldSalesNames = [];
+    if (validatedSalesNames !== null) {
+      oldSalesNames = await require('./src/posSalesImport/posSalesImport.repository').listSalesNamesForItem(restaurantId, itemId);
+    }
+    let categoryChange = [];
+    if (newCategoryId !== oldItem.category_id) {
+      const cn = await query(`SELECT id, name FROM categories WHERE id = ANY($1::uuid[])`, [[oldItem.category_id, newCategoryId].filter(Boolean)]);
+      const nameOf = (id) => (cn.rows.find(r => r.id === id) || {}).name;
+      categoryChange = [['category', nameOf(oldItem.category_id), nameOf(newCategoryId)]];
+    }
+    const vol = (v, u) => (v !== null && v !== undefined ? `${parseFloat(v)} ${u || ''}`.trim() : null);
+    const serving = (n, v, u) => [n, v !== null && v !== undefined ? `${parseFloat(v)} ${u || ''}`.trim() : null].filter(Boolean).join(' ') || null;
+    const changeText = audit.describeChanges([
+      ['name', oldItem.name, newName],
+      ...categoryChange,
+      ['unit', oldItem.unit, newUnit],
+      ['volume', vol(oldItem.volume, oldItem.volume_unit), vol(newVolume, newVolumeUnit)],
+      ['serving', serving(oldItem.serving_name, oldItem.sales_volume, oldItem.sales_volume_unit), serving(newServingName, newSalesVolume, newSalesVolumeUnit)]
+    ]);
+
     await query(
       `UPDATE items SET name = $1, category_id = $2, unit = $3, default_quantity = $4, container_volume = $5, volume = $6, volume_unit = $7, sales_volume = $8, sales_volume_unit = $9, serving_name = $10, purchase_cost = $11
        WHERE id = $12 AND restaurant_id = $13`,
@@ -659,9 +677,11 @@ async function updateItem(req, res) {
     if (validatedSalesNames !== null) {
       const { saveSalesNamesForItem } = require('./src/posSalesImport/posSalesImport.repository');
       await saveSalesNamesForItem(restaurantId, itemId, validatedSalesNames);
+      const snChange = audit.describeSalesNameChanges(oldSalesNames, validatedSalesNames);
+      if (snChange) await writeLog('SALES_NAMES_CHANGED', `Item "${newName}": ${snChange}`, restaurantId, userId);
     }
 
-    await writeLog('UPDATE_ITEM', `Item "${newName}" updated`, restaurantId, userId);
+    await writeLog('UPDATE_ITEM', `Item "${newName}" updated${changeText ? ': ' + changeText : ''}`, restaurantId, userId);
     res.json({ ok: true, item: { id: itemId, name: newName, unit: newUnit, defaultQuantity: newDefaultQty, categoryId: newCategoryId, containerVolume: newContainerVolume, volume: newVolume, volumeUnit: newVolumeUnit, salesVolume: newSalesVolume, salesVolumeUnit: newSalesVolumeUnit, servingName: newServingName, purchaseCost: newPurchaseCost, salesNames: validatedSalesNames !== null ? validatedSalesNames : undefined } });
   } catch (err) {
     console.error('updateItem error:', err);
@@ -874,7 +894,7 @@ async function addCategory(req, res) {
       [categoryId, trimmedName, restaurantId, sortOrder, taxRate ? taxRate.id : null]
     );
 
-    await writeLog('ADD_CATEGORY', `Category "${trimmedName}" added`, restaurantId, userId);
+    await writeLog('ADD_CATEGORY', `Category "${trimmedName}" added${taxRate ? ` (tax rate ${taxRate.name} ${parseFloat(taxRate.percent)}%)` : ''}`, restaurantId, userId);
     res.json({
       ok: true,
       category: {
@@ -940,7 +960,15 @@ async function updateCategory(req, res) {
       [newName, newSortOrder, newTaxRateId, categoryId, restaurantId]
     );
 
-    await writeLog('UPDATE_CATEGORY', `Category "${newName}" updated`, restaurantId, userId);
+    const oldTax = existing.rows[0].tax_rate_id
+      ? (await query(`SELECT name, percent FROM tax_rates WHERE id = $1`, [existing.rows[0].tax_rate_id])).rows[0]
+      : null;
+    const taxLabel = (r) => (r ? `${r.name} ${parseFloat(r.percent)}%` : null);
+    const catChanges = require('./src/audit/audit.service').describeChanges([
+      ['name', existing.rows[0].name, newName],
+      ['tax rate', taxLabel(oldTax), taxLabel(taxRate)]
+    ]);
+    await writeLog('UPDATE_CATEGORY', `Category "${newName}" updated${catChanges ? ': ' + catChanges : ''}`, restaurantId, userId);
     res.json({
       ok: true,
       category: {

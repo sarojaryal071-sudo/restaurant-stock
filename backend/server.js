@@ -410,6 +410,18 @@ app.post('/api/pos/sales/import/:id/cancel', (req, res, next) => {
 // ---------------------------------------------------------------
 // Settings routes (manager only)
 // ---------------------------------------------------------------
+const auditActions = require('./src/audit/audit.actions');
+app.get('/api/audit/logs', (req, res) => {
+  requireAuth(req, res, () => {
+    requirePermission('audit', 'view')(req, res, () => auditActions.list(req, res));
+  });
+});
+app.get('/api/audit/actions', (req, res) => {
+  requireAuth(req, res, () => {
+    requirePermission('audit', 'view')(req, res, () => auditActions.actions(req, res));
+  });
+});
+
 app.get('/api/settings', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('settings', 'manage')(req, res, () => settingsController.getAll(req, res));

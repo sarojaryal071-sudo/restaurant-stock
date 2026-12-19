@@ -188,7 +188,7 @@ async function updateRecipe(req, res) {
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
 
   try {
-    const existing = await query(`SELECT id FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    const existing = await query(`SELECT id, name, category_id FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Recipe not found' });
     if (!(await recipeCategories.categoryBelongsToRestaurant(categoryId, restaurantId))) {
       return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe category not found' });
@@ -251,7 +251,10 @@ async function updateRecipe(req, res) {
       }
     });
 
-    await writeLog('UPDATE_RECIPE', `Recipe "${recipeId}" updated`, restaurantId, userId);
+    await writeLog('UPDATE_RECIPE', `Recipe "${name || existing.rows[0].name}" updated`, restaurantId, userId);
+    if (categoryId !== undefined && (categoryId || null) !== (existing.rows[0].category_id || null)) {
+      await writeLog('RECIPE_CATEGORY_CHANGED', `Recipe "${name || existing.rows[0].name}": category ${(await categoryNameOf(existing.rows[0].category_id)) || '(none)'} -> ${(await categoryNameOf(categoryId)) || '(none)'}`, restaurantId, userId);
+    }
     res.json({ ok: true });
   } catch (err) {
     console.error('updateRecipe error:', err);
@@ -272,12 +275,12 @@ async function deleteRecipe(req, res) {
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
 
   try {
-    const existing = await query(`SELECT id FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    const existing = await query(`SELECT id, name FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Recipe not found' });
 
     await query(`DELETE FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
 
-    await writeLog('DELETE_RECIPE', `Recipe "${recipeId}" deleted`, restaurantId, userId);
+    await writeLog('DELETE_RECIPE', `Recipe "${existing.rows[0].name}" deleted`, restaurantId, userId);
     res.json({ ok: true });
   } catch (err) {
     console.error('deleteRecipe error:', err);

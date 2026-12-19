@@ -1,3 +1,4 @@
+const { logActivity } = require('../audit/audit.service');
 const service = require('./permissions.service');
 
 /**
@@ -50,7 +51,18 @@ async function patchPermissions(req, res) {
     if (role !== 'staff' && role !== 'manager') {
       return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'role must be "staff" or "manager"' });
     }
+    const before = (await service.getAllRolePermissions(restaurantId))[role] || {};
     const updated = await service.updateRolePermissions(restaurantId, role, permissions);
+    const changes = [];
+    for (const mod of Object.keys(updated || {})) {
+      for (const perm of Object.keys(updated[mod] || {})) {
+        const was = !!(before[mod] && before[mod][perm]);
+        if (was !== !!updated[mod][perm]) changes.push(`${mod}.${perm} ${updated[mod][perm] ? 'granted' : 'revoked'}`);
+      }
+    }
+    if (changes.length) {
+      await logActivity(restaurantId, req.auth.userId, 'UPDATE_PERMISSIONS', `Role ${role}: ${changes.slice(0, 12).join(', ')}${changes.length > 12 ? ` (+${changes.length - 12} more)` : ''}`);
+    }
     res.json({ ok: true, permissions: updated });
   } catch (err) {
     console.error('patchPermissions error:', err);

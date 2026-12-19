@@ -406,7 +406,8 @@ async function runMigrations() {
       ['settings','manage','Manage Settings','Ability to modify restaurant settings',17],
       ['staff','view','View Staff','Ability to view staff members',18],
       ['staff','create','Create Staff','Ability to create new staff accounts',19],
-      ['staff','edit','Edit Staff','Ability to edit staff details',20]
+      ['staff','edit','Edit Staff','Ability to edit staff details',20],
+      ['audit','view','View Activity Log','Ability to view the activity log',21]
     ];
     for (const def of seedDefinitions) {
       await tx(
@@ -436,6 +437,17 @@ async function runMigrations() {
     const restaurants = await tx(`SELECT id FROM restaurants`);
     for (const rest of restaurants.rows) {
       const restId = rest.id;
+      // audit.view starts out with whoever may already manage settings.
+      for (const roleName of ['manager', 'staff']) {
+        await tx(
+          `INSERT INTO role_permissions (restaurant_id, role, module, permission, allowed)
+           VALUES ($1, $2, 'audit', 'view',
+             COALESCE((SELECT allowed FROM role_permissions
+                       WHERE restaurant_id = $1 AND role = $2 AND module = 'settings' AND permission = 'manage'), $2 = 'manager'))
+           ON CONFLICT (restaurant_id, role, module, permission) DO NOTHING`,
+          [restId, roleName]
+        );
+      }
       // Manager → all true
       const defs = await tx(`SELECT module, permission FROM permission_definitions`);
       for (const d of defs.rows) {

@@ -25,6 +25,10 @@ function showSettingsMenu() {
     { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
   ];
 
+  if (can('audit', 'view')) {
+    sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
+  }
+
   sections.forEach(sec => {
     const card = document.createElement('div');
     card.className = 'settings-menu-card';
@@ -51,6 +55,7 @@ function showSettingsDetail(sectionKey) {
     inventoryConfig: 'Inventory Configuration',
     inventory: 'Inventory Behaviour',
     salesReport: 'Sales Report Dates',
+    activityLog: 'Activity Log',
     taxRates: 'Tax Rates',
     staff: 'Staff Management',
     permissions: 'Staff Permissions'
@@ -60,6 +65,7 @@ function showSettingsDetail(sectionKey) {
     inventoryConfig: 'Manage categories, items, and purchase packages.',
     inventory: 'Control how negative stock is handled and warned about.',
     salesReport: 'Choose how dates written in a sales report are interpreted.',
+    activityLog: 'A read-only record of changes made in the app.',
     taxRates: 'Manage tax rates and assign them to categories.',
     staff: 'Create and manage staff accounts and their active status.',
     permissions: 'Control what staff members are allowed to do.'
@@ -80,6 +86,8 @@ function showSettingsDetail(sectionKey) {
     showInventoryConfigDetail();
   } else if (sectionKey === 'inventory') {
     showInventoryBehaviourDetail();
+  } else if (sectionKey === 'activityLog') {
+    showActivityLogDetail();
   } else if (sectionKey === 'salesReport') {
     showSalesReportDetail();
   } else if (sectionKey === 'taxRates') {

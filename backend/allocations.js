@@ -5,11 +5,7 @@ const { query, transaction } = require('./database');
 // Helper: write log entry (reuse from inventory if available, else inline)
 // -------------------------------------------------------------------
 async function writeLog(action, details, restaurantId, userId) {
-  await query(
-    `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-     VALUES ($1, $2, $3, $4, $5, NOW())`,
-    [uuidv4(), action, details, userId || null, restaurantId || null]
-  );
+  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details);
 }
 
 // -------------------------------------------------------------------

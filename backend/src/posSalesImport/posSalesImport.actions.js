@@ -1,3 +1,4 @@
+const { logActivity } = require('../audit/audit.service');
 const service = require('./posSalesImport.service');
 const multer = require('multer');
 
@@ -51,6 +52,8 @@ async function saveMapping(req, res) {
       recipeId || null,
       unit || null
     );
+    await logActivity(req.auth.restaurantId, req.auth.userId, 'SAVE_PRODUCT_MAPPING',
+      `Sales product "${String(sourceProductName).trim()}" mapped to ${itemId ? 'an inventory item' : 'a recipe'}`);
 
     res.json({ ok: true });
   } catch (err) {

@@ -137,7 +137,10 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
     });
   }
 
-  return repository.createIntake(restaurantId, userId, intakeItems, purchaseDate);
+  const created = await repository.createIntake(restaurantId, userId, intakeItems, purchaseDate);
+  await require('../audit/audit.service').logActivity(restaurantId, userId, 'CREATE_PURCHASE',
+    `Purchase recorded: ${intakeItems.length} item${intakeItems.length === 1 ? '' : 's'}${purchaseDate ? ', dated ' + purchaseDate : ''}`);
+  return created;
 }
 
 async function previewIntake(restaurantId, itemId, packageId, quantityPurchased) {
