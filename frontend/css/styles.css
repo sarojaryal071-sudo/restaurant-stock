@@ -1936,6 +1936,15 @@ textarea.field-input {
   font-size: 0.78rem;
 }
 
+@media (max-width: 480px) {
+  /* 36px is below the 44px phone tap target; only widen on phones, since
+     desktop pointer precision doesn't need it and this class is used
+     app-wide (toolbars, Add name/package rows). */
+  .btn-small {
+    min-height: var(--tap);
+  }
+}
+
 .confirm-body {
   color: var(--paper-dim);
   font-size: 0.9rem;
@@ -4057,6 +4066,17 @@ details[open] > .config-group-label::after {
 
 .item-page-bottombar .modal-actions {
   margin-top: 0;
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.item-page-bottombar #itemPageCancelBtn {
+  flex: 0.4;
+}
+
+.item-page-bottombar #itemPageSaveBtn {
+  flex: 0.6;
 }
 
 /* Every input/select on the item page at least 44px tall and 16px type
