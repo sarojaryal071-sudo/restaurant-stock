@@ -4199,3 +4199,112 @@ details[open] > .config-group-label::after {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Sales page collapsible blocks and records table */
+.sales-block {
+  background: var(--charcoal-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 12px);
+  margin-top: var(--space-3);
+}
+
+.sales-block-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: var(--space-3);
+  cursor: pointer;
+}
+
+.sales-block-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sales-block-title {
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.sales-block-desc {
+  font-size: 0.78rem;
+  color: var(--paper-faint);
+}
+
+.sales-block-badge {
+  min-width: 28px;
+  padding: 2px 8px;
+  text-align: center;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  color: var(--gold-bright);
+  font-size: 0.78rem;
+}
+
+.sales-block-body {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.sr-filters {
+  display: block;
+}
+
+.sr-filters-toggle {
+  display: none;
+  margin-bottom: var(--space-2);
+}
+
+.sr-table-wrap {
+  height: 22rem;
+  overflow: auto;
+  margin-top: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sr-sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.sr-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.sr-totals {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+
+.sr-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sr-pager .field-select {
+  width: auto;
+}
+
+@media (max-width: 480px) {
+  .sr-filters-toggle {
+    display: inline-flex;
+  }
+  .sr-filters {
+    display: none;
+  }
+  .sr-filters.open {
+    display: block;
+  }
+}

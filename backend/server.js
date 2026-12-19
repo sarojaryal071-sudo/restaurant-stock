@@ -356,6 +356,15 @@ app.get('/api/pos/sales', (req, res, next) => {
 // ---------- Sales Import (manager only) ----------
 const posSalesImportActions = require('./src/posSalesImport/posSalesImport.actions');
 
+const salesRecords = require('./src/posSales/salesRecords');
+[['records', 'list'], ['records/export', 'exportCsv'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
+  app.get(`/api/pos/sales/${route}`, (req, res) => {
+    requireAuth(req, res, () => {
+      requirePermission('settings', 'manage')(req, res, () => salesRecords[fn](req, res));
+    });
+  });
+});
+
 app.get('/api/pos/sales/import/history', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.history(req, res));

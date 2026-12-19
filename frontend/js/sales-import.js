@@ -148,21 +148,20 @@ function showSalesDetail() {
       <div id="salesOverviewContent"></div>
     </div>
 
-    <div id="salesRecordsSection" class="sales-summary-card">
-      <div class="sales-summary-header">
-        <div class="sales-summary-title">Sales Records</div>
-        <div class="sales-summary-desc">Products sold during the selected period.</div>
-      </div>
-      <div id="salesRecordsContent"></div>
-    </div>
+    <details class="sales-block" id="salesImportBatchesSection">
+      <summary class="sales-block-summary">
+        <span class="sales-block-text">
+          <span class="sales-block-title">Import history</span>
+          <span class="sales-block-desc">Sales reports imported so far, with their dates. Edit a date or cancel an import here.</span>
+        </span>
+        <span class="sales-block-badge" id="importHistoryBadge">0</span>
+      </summary>
+      <div class="sales-block-body" id="salesImportBatchesContent"></div>
+    </details>
 
-    <div id="salesImportBatchesSection" class="sales-summary-card">
-      <div class="sales-summary-header">
-        <div class="sales-summary-title">Import Batches</div>
-        <div class="sales-summary-desc">Sales reports imported during the selected period.</div>
-      </div>
-      <div id="salesImportBatchesContent"></div>
-    </div>
+    <details class="sales-block" id="salesRecordsBlock" open></details>
+
+    <details class="sales-block" id="salesUnmappedBlock"></details>
   `;
 
   document.getElementById('salesCsvFile').addEventListener('change', handleSalesFileSelect);
@@ -177,6 +176,8 @@ function showSalesDetail() {
 
   loadSalesSummary('today');
   loadSalesImportHistory();
+  renderSalesRecordsBlock();
+  renderUnmappedBlock();
 }
 
 async function handleSalesFileSelect(e) {
@@ -499,6 +500,9 @@ function renderSalesPreview() {
         renderSalesPreview();
         loadInventory();
         loadSalesSummary('today');
+        loadSalesImportHistory();
+        reloadSalesRecords();
+        renderUnmappedBlock();
       } catch (err) {
         if (err.code === 'SALES_IMPORT_ALREADY_EXISTS') {
           toast('This sales report has already been imported.', true);
@@ -514,19 +518,16 @@ function renderSalesPreview() {
 }
 async function loadSalesSummary(period) {
   const overviewDiv = document.getElementById('salesOverviewContent');
-  const recordsDiv = document.getElementById('salesRecordsContent');
-  if (!overviewDiv || !recordsDiv) return;
+  if (!overviewDiv) return;
 
   const cacheKey = CACHE_KEYS.salesSummary + ':' + period;
   const cached = getSessionCache(cacheKey);
   if (cached) {
     renderSalesOverview(cached);
-    renderSalesRecords(cached);
     return;
   }
 
   overviewDiv.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
-  recordsDiv.innerHTML = '';
 
   try {
     const data = await api.getSalesSummary(period);
@@ -534,10 +535,8 @@ async function loadSalesSummary(period) {
 
     setSessionCache(cacheKey, summary);
     renderSalesOverview(summary);
-    renderSalesRecords(summary);
   } catch (err) {
     overviewDiv.innerHTML = '<div class="sales-state-box">Failed to load sales data.</div>';
-    recordsDiv.innerHTML = '';
   }
 }
 
@@ -560,38 +559,6 @@ function renderSalesOverview(summary) {
       </div>
     </div>
   `;
-}
-
-function renderSalesRecords(summary) {
-  const recordsDiv = document.getElementById('salesRecordsContent');
-  if (!recordsDiv) return;
-
-  if (!summary.length) {
-    recordsDiv.innerHTML = '<div class="sales-state-box">No sales recorded for this period.</div>';
-    return;
-  }
-
-  let html = `<table class="sales-records-table">
-    <thead><tr><th>Date</th><th>Product</th><th>Quantity</th><th>Unit</th></tr></thead><tbody>`;
-
-  summary.forEach(s => {
-    const productName = s.product || s.itemName || 'Unknown';
-    const quantity = s.quantity ?? s.totalSold ?? 0;
-    const unit = s.unit || '—';
-    const saleDate = s.date
-      ? new Date(s.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-      : '—';
-
-    html += `<tr>
-      <td>${escapeHtml(saleDate)}</td>
-      <td>${escapeHtml(productName)}</td>
-      <td>${quantity}</td>
-      <td>${escapeHtml(unit)}</td>
-    </tr>`;
-  });
-
-  html += '</tbody></table>';
-  recordsDiv.innerHTML = html;
 }
 
 async function loadSalesImportHistory() {
@@ -619,6 +586,8 @@ function renderSalesImportHistory(imports) {
   const container = document.getElementById('salesImportBatchesContent');
   if (!container) return;
 
+  const badge = document.getElementById('importHistoryBadge');
+  if (badge) badge.textContent = imports.length;
   if (!imports.length) {
     container.innerHTML = '<div class="sales-state-box">No sales imports recorded yet.</div>';
     return;
@@ -727,6 +696,8 @@ function confirmCancelSalesImport(importId) {
         toast('Sales import cancelled and stock restored.');
         await loadSalesImportHistory();
         await loadSalesSummary('today');
+        reloadSalesRecords();
+        renderUnmappedBlock();
         await loadInventory();
       } catch (err) {
         toast(err.message || 'Failed to cancel sales import.', true);
