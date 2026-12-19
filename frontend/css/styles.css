@@ -4623,3 +4623,15 @@ details[open] > .config-group-label::after {
   text-align: right;
   white-space: nowrap;
 }
+
+.filter-bar input[type="date"] {
+  font-family: inherit;
+}
+
+.filter-bar .filter-field.date-empty input[type="date"] {
+  color: transparent;
+}
+
+.filter-bar .filter-field.date-empty input[type="date"]::-webkit-datetime-edit {
+  color: transparent;
+}

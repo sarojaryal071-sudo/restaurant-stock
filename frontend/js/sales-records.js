@@ -230,7 +230,7 @@ async function reloadSalesRecords() {
       html = '<div class="sales-state-box">No sales records match these filters.</div>';
     } else {
       html = `<table class="sales-records-table"><thead><tr>
-        ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Quantity')}<th>Unit</th>
+        ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Unit</th>
       </tr></thead><tbody>${rows.map(r => `<tr>
         <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
         <td>${escapeHtml(r.productName)}</td>
