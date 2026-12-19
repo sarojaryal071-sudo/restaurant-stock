@@ -139,7 +139,8 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
 
   const created = await repository.createIntake(restaurantId, userId, intakeItems, purchaseDate);
   await require('../audit/audit.service').logActivity(restaurantId, userId, 'CREATE_PURCHASE',
-    `Purchase recorded: ${intakeItems.length} item${intakeItems.length === 1 ? '' : 's'}${purchaseDate ? ', dated ' + purchaseDate : ''}`);
+    `Purchase recorded: ${intakeItems.length} item${intakeItems.length === 1 ? '' : 's'}${purchaseDate ? ', dated ' + purchaseDate : ''}`,
+    { entity: 'purchase', extra: { purchaseDate: purchaseDate || null }, items: intakeItems.map(i => ({ itemId: i.itemId, delta: i.quantityAdded, purchased: i.quantityPurchased })) });
   return created;
 }
 

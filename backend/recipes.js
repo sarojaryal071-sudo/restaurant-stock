@@ -251,9 +251,11 @@ async function updateRecipe(req, res) {
       }
     });
 
-    await writeLog('UPDATE_RECIPE', `Recipe "${name || existing.rows[0].name}" updated`, restaurantId, userId);
+    await writeLog('UPDATE_RECIPE', `Recipe "${name || existing.rows[0].name}" updated`, restaurantId, userId,
+      { entity: 'recipe', entityId: recipeId, changes: (name && name !== existing.rows[0].name) ? [{ field: 'name', from: existing.rows[0].name, to: name }] : [] });
     if (categoryId !== undefined && (categoryId || null) !== (existing.rows[0].category_id || null)) {
-      await writeLog('RECIPE_CATEGORY_CHANGED', `Recipe "${name || existing.rows[0].name}": category ${(await categoryNameOf(existing.rows[0].category_id)) || '(none)'} -> ${(await categoryNameOf(categoryId)) || '(none)'}`, restaurantId, userId);
+      await writeLog('RECIPE_CATEGORY_CHANGED', `Recipe "${name || existing.rows[0].name}": category ${(await categoryNameOf(existing.rows[0].category_id)) || '(none)'} -> ${(await categoryNameOf(categoryId)) || '(none)'}`, restaurantId, userId,
+        { entity: 'recipe', entityId: recipeId, changes: [{ field: 'category', from: (await categoryNameOf(existing.rows[0].category_id)) || null, to: (await categoryNameOf(categoryId)) || null }] });
     }
     res.json({ ok: true });
   } catch (err) {

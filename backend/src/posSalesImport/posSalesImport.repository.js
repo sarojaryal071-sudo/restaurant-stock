@@ -446,9 +446,10 @@ async function cancelImport(tx, importId, restaurantId, userId) {
   }
 
   const effects = await tx(
-    `SELECT item_id, stock_reduction
-     FROM sales_import_effects
-     WHERE import_id = $1`,
+    `SELECT e.item_id, e.stock_reduction, i.name AS item_name, i.unit AS item_unit
+     FROM sales_import_effects e
+     LEFT JOIN items i ON i.id = e.item_id
+     WHERE e.import_id = $1`,
     [importId]
   );
 
@@ -477,9 +478,13 @@ async function cancelImport(tx, importId, restaurantId, userId) {
   // by filtering on sales_imports.status = 'active'.
 
   await tx(
-    `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-     VALUES (gen_random_uuid(), 'CANCEL_SALES_IMPORT', $1, $2, $3, NOW())`,
-    [`Sales import ${importId} cancelled and stock reversed`, userId, restaurantId]
+    `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp, meta)
+     VALUES (gen_random_uuid(), 'CANCEL_SALES_IMPORT', $1, $2, $3, NOW(), $4::jsonb)`,
+    [`Sales import ${importId.slice(0, 8)} cancelled and stock reversed`, userId, restaurantId,
+     JSON.stringify(require('../audit/audit.service').cleanMeta({
+       entity: 'salesImport', entityId: importId,
+       items: effects.rows.map(e => ({ name: e.item_name, unit: e.item_unit, delta: parseFloat(e.stock_reduction) }))
+     }))]
   );
 }
 

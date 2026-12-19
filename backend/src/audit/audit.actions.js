@@ -29,7 +29,7 @@ async function list(req, res) {
 
     const total = await query(`SELECT COUNT(*)::int AS n FROM logs l WHERE ${w}`, params);
     const rows = await query(
-      `SELECT l.timestamp, u.name AS "userName", l.action, l.details
+      `SELECT l.id, l.timestamp, u.name AS "userName", u.role AS "userRole", l.action, l.details, l.meta
        FROM logs l LEFT JOIN users u ON u.id = l.user_id
        WHERE ${w}
        ORDER BY l.timestamp DESC, l.id

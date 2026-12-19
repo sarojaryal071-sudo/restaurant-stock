@@ -651,7 +651,9 @@ async function applySalesImport(
   });
 
   await logActivity(restaurantId, userId, 'SALES_IMPORT_APPLIED',
-    `Sales import applied: ${resolvedItems.length} lines, period ${periodStart} - ${periodEnd}`);
+    `Sales import applied: ${resolvedItems.length} ${resolvedItems.length === 1 ? 'line' : 'lines'}, period ${periodStart} - ${periodEnd}`,
+    { entity: 'salesImport', extra: { periodFrom: periodStart, periodTo: periodEnd, lines: resolvedItems.length },
+      items: resolvedItems.map(r => ({ name: r.sourceProductName, delta: r.quantitySold, unit: r.salesUnit || null })) });
 }
 
 /**
@@ -722,7 +724,8 @@ async function updateImportPeriod(restaurantId, userId, importId, from, to) {
   const info = await repository.updateImportPeriod(restaurantId, importId, from, to);
   if (!info) throw { code: 'NOT_FOUND', error: 'Sales import not found.' };
   await logActivity(restaurantId, userId, 'SALES_IMPORT_DATE_EDITED',
-    `Sales import ${importId.slice(0, 8)} dates changed: ${info.oldFrom || '?'} - ${info.oldTo || '?'} -> ${from} - ${to}`);
+    `Sales import ${importId.slice(0, 8)} dates changed: ${info.oldFrom || '?'} - ${info.oldTo || '?'} -> ${from} - ${to}`,
+    { entity: 'salesImport', entityId: importId, changes: [{ field: 'Sales period', from: `${info.oldFrom || '?'} - ${info.oldTo || '?'}`, to: `${from} - ${to}` }] });
   return info;
 }
 

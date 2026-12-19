@@ -4,8 +4,8 @@ const { query, transaction } = require('./database');
 // -------------------------------------------------------------------
 // Helper: write log entry (reuse from inventory if available, else inline)
 // -------------------------------------------------------------------
-async function writeLog(action, details, restaurantId, userId) {
-  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details);
+async function writeLog(action, details, restaurantId, userId, meta) {
+  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details, meta);
 }
 
 // -------------------------------------------------------------------

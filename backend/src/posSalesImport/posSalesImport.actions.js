@@ -53,7 +53,8 @@ async function saveMapping(req, res) {
       unit || null
     );
     await logActivity(req.auth.restaurantId, req.auth.userId, 'SAVE_PRODUCT_MAPPING',
-      `Sales product "${String(sourceProductName).trim()}" mapped to ${itemId ? 'an inventory item' : 'a recipe'}`);
+      `Sales product "${String(sourceProductName).trim()}" mapped to ${itemId ? 'an inventory item' : 'a recipe'}`,
+      { entity: 'mapping', changes: [{ field: 'Sales product', from: null, to: `${String(sourceProductName).trim()} -> ${itemId ? 'inventory item' : 'recipe'}` }] });
 
     res.json({ ok: true });
   } catch (err) {

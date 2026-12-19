@@ -4,8 +4,8 @@ const { query, transaction } = require('./database');
 // -------------------------------------------------------------------
 // Helper: write log entry
 // -------------------------------------------------------------------
-async function writeLog(action, details, restaurantId, userId) {
-  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details);
+async function writeLog(action, details, restaurantId, userId, meta) {
+  await require('./src/audit/audit.service').logActivity(restaurantId, userId, action, details, meta);
 }
 
 // -------------------------------------------------------------------
@@ -161,11 +161,12 @@ async function saveStock(req, res) {
       }
 
       const itemRows = await tx(
-        `SELECT id, name FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE AND id = ANY($2)`,
+        `SELECT id, name, unit FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE AND id = ANY($2)`,
         [restaurantId, requestedItemIds]
       );
       const itemMap = new Map();
-      for (const r of itemRows.rows) { itemMap.set(r.id, r.name); }
+      const unitMap = new Map();
+      for (const r of itemRows.rows) { itemMap.set(r.id, r.name); unitMap.set(r.id, r.unit); }
 
       const reasonRows = await tx(
         `SELECT value, direction, requires_note, display_name FROM inventory_adjustment_reasons WHERE enabled = TRUE`
@@ -279,10 +280,18 @@ async function saveStock(req, res) {
       // 7. Log entry is part of the same transaction now, instead of a
       // separate call after commit - the log row and the stock change
       // either both happen or neither does.
+      const adjMeta = require('./src/audit/audit.service').cleanMeta({
+        entity: 'stock', entityId: adjId,
+        items: changed.map(c => ({
+          name: itemMap.get(c.itemId), unit: unitMap.get(c.itemId) || null,
+          before: c.oldQty, after: c.newQty, delta: Math.round((c.newQty - c.oldQty) * 1e6) / 1e6,
+          reason: c.reason, note: c.note || null
+        }))
+      });
       await tx(
-        `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-         VALUES ($1, 'BATCH_SAVE', $2, $3, $4, NOW())`,
-        [uuidv4(), `Adjustment recorded for ${changed.length} items`, userId || null, restaurantId || null]
+        `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp, meta)
+         VALUES ($1, 'BATCH_SAVE', $2, $3, $4, NOW(), $5::jsonb)`,
+        [uuidv4(), `${changed.length} ${changed.length === 1 ? 'item' : 'items'} adjusted`, userId || null, restaurantId || null, JSON.stringify(adjMeta)]
       );
     });
 
@@ -660,13 +669,14 @@ async function updateItem(req, res) {
     }
     const vol = (v, u) => (v !== null && v !== undefined ? `${parseFloat(v)} ${u || ''}`.trim() : null);
     const serving = (n, v, u) => [n, v !== null && v !== undefined ? `${parseFloat(v)} ${u || ''}`.trim() : null].filter(Boolean).join(' ') || null;
-    const changeText = audit.describeChanges([
+    const changePairs = [
       ['name', oldItem.name, newName],
       ...categoryChange,
       ['unit', oldItem.unit, newUnit],
       ['volume', vol(oldItem.volume, oldItem.volume_unit), vol(newVolume, newVolumeUnit)],
       ['serving', serving(oldItem.serving_name, oldItem.sales_volume, oldItem.sales_volume_unit), serving(newServingName, newSalesVolume, newSalesVolumeUnit)]
-    ]);
+    ];
+    const changeText = audit.describeChanges(changePairs);
 
     await query(
       `UPDATE items SET name = $1, category_id = $2, unit = $3, default_quantity = $4, container_volume = $5, volume = $6, volume_unit = $7, sales_volume = $8, sales_volume_unit = $9, serving_name = $10, purchase_cost = $11
@@ -678,10 +688,10 @@ async function updateItem(req, res) {
       const { saveSalesNamesForItem } = require('./src/posSalesImport/posSalesImport.repository');
       await saveSalesNamesForItem(restaurantId, itemId, validatedSalesNames);
       const snChange = audit.describeSalesNameChanges(oldSalesNames, validatedSalesNames);
-      if (snChange) await writeLog('SALES_NAMES_CHANGED', `Item "${newName}": ${snChange}`, restaurantId, userId);
+      if (snChange) await writeLog('SALES_NAMES_CHANGED', `Item "${newName}": ${snChange}`, restaurantId, userId, { entity: 'item', entityId: itemId, itemName: newName, changes: audit.salesNameChangesOf(oldSalesNames, validatedSalesNames) });
     }
 
-    await writeLog('UPDATE_ITEM', `Item "${newName}" updated${changeText ? ': ' + changeText : ''}`, restaurantId, userId);
+    await writeLog('UPDATE_ITEM', `Item "${newName}" updated${changeText ? ': ' + changeText : ''}`, restaurantId, userId, { entity: 'item', entityId: itemId, itemName: newName, changes: audit.changesOf(changePairs) });
     res.json({ ok: true, item: { id: itemId, name: newName, unit: newUnit, defaultQuantity: newDefaultQty, categoryId: newCategoryId, containerVolume: newContainerVolume, volume: newVolume, volumeUnit: newVolumeUnit, salesVolume: newSalesVolume, salesVolumeUnit: newSalesVolumeUnit, servingName: newServingName, purchaseCost: newPurchaseCost, salesNames: validatedSalesNames !== null ? validatedSalesNames : undefined } });
   } catch (err) {
     console.error('updateItem error:', err);
@@ -964,11 +974,12 @@ async function updateCategory(req, res) {
       ? (await query(`SELECT name, percent FROM tax_rates WHERE id = $1`, [existing.rows[0].tax_rate_id])).rows[0]
       : null;
     const taxLabel = (r) => (r ? `${r.name} ${parseFloat(r.percent)}%` : null);
-    const catChanges = require('./src/audit/audit.service').describeChanges([
+    const catPairs = [
       ['name', existing.rows[0].name, newName],
       ['tax rate', taxLabel(oldTax), taxLabel(taxRate)]
-    ]);
-    await writeLog('UPDATE_CATEGORY', `Category "${newName}" updated${catChanges ? ': ' + catChanges : ''}`, restaurantId, userId);
+    ];
+    const catChanges = require('./src/audit/audit.service').describeChanges(catPairs);
+    await writeLog('UPDATE_CATEGORY', `Category "${newName}" updated${catChanges ? ': ' + catChanges : ''}`, restaurantId, userId, { entity: 'category', entityId: categoryId, changes: require('./src/audit/audit.service').changesOf(catPairs) });
     res.json({
       ok: true,
       category: {

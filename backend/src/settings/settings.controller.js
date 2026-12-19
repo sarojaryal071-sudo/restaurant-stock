@@ -34,7 +34,8 @@ async function patchSection(req, res) {
   try {
     const updated = await service.updateSection(restaurantId, section, data);
     await logActivity(restaurantId, req.auth.userId, 'UPDATE_SETTINGS',
-      `Settings section "${section}" changed (${Object.keys(data).join(', ')})`);
+      `Settings section "${section}" changed (${Object.keys(data).join(', ')})`,
+      { entity: 'settings', extra: { section, fields: Object.keys(data) } });
     res.json({ ok: true, section, settings: updated });
   } catch (err) {
     console.error(`settings.patchSection (${section}) error:`, err);

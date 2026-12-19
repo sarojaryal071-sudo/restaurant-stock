@@ -61,7 +61,8 @@ async function patchPermissions(req, res) {
       }
     }
     if (changes.length) {
-      await logActivity(restaurantId, req.auth.userId, 'UPDATE_PERMISSIONS', `Role ${role}: ${changes.slice(0, 12).join(', ')}${changes.length > 12 ? ` (+${changes.length - 12} more)` : ''}`);
+      await logActivity(restaurantId, req.auth.userId, 'UPDATE_PERMISSIONS', `Role ${role}: ${changes.slice(0, 12).join(', ')}${changes.length > 12 ? ` (+${changes.length - 12} more)` : ''}`,
+        { entity: 'permissions', extra: { role }, changes: changes.map(c => { const i = c.lastIndexOf(' '); return { field: c.slice(0, i), from: c.endsWith('granted') ? 'off' : 'on', to: c.endsWith('granted') ? 'on' : 'off' }; }) });
     }
     res.json({ ok: true, permissions: updated });
   } catch (err) {

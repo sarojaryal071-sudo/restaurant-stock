@@ -38,7 +38,7 @@ async function create(req, res) {
        RETURNING id, name`,
       [restaurantId, name]
     );
-    await logActivity(restaurantId, userId, 'CREATE_RECIPE_CATEGORY', `Recipe category "${name}" created`);
+    await logActivity(restaurantId, userId, 'CREATE_RECIPE_CATEGORY', `Recipe category "${name}" created`, { entity: 'recipeCategory', changes: [{ field: 'name', from: null, to: name }] });
     res.json({ ok: true, category: { ...r.rows[0], recipeCount: 0 } });
   } catch (e) {
     console.error('createRecipeCategory error:', e);
@@ -61,7 +61,7 @@ async function rename(req, res) {
     );
     if (dup.rows.length) return err(res, 'DUPLICATE', 'A recipe category with this name already exists');
     await query(`UPDATE recipe_categories SET name = $1 WHERE id = $2 AND restaurant_id = $3`, [name, categoryId, restaurantId]);
-    await logActivity(restaurantId, userId, 'RENAME_RECIPE_CATEGORY', `Recipe category renamed: "${cur.rows[0].name}" -> "${name}"`);
+    await logActivity(restaurantId, userId, 'RENAME_RECIPE_CATEGORY', `Recipe category renamed: "${cur.rows[0].name}" -> "${name}"`, { entity: 'recipeCategory', changes: [{ field: 'name', from: cur.rows[0].name, to: name }] });
     res.json({ ok: true });
   } catch (e) {
     console.error('renameRecipeCategory error:', e);
@@ -85,7 +85,7 @@ async function remove(req, res) {
       return err(res, 'CATEGORY_IN_USE', `"${name}" is used by ${n} recipe${n === 1 ? '' : 's'}. Move or change those recipes first.`);
     }
     await query(`DELETE FROM recipe_categories WHERE id = $1 AND restaurant_id = $2`, [categoryId, restaurantId]);
-    await logActivity(restaurantId, userId, 'DELETE_RECIPE_CATEGORY', `Recipe category "${name}" deleted`);
+    await logActivity(restaurantId, userId, 'DELETE_RECIPE_CATEGORY', `Recipe category "${name}" deleted`, { entity: 'recipeCategory', changes: [{ field: 'name', from: name, to: null }] });
     res.json({ ok: true });
   } catch (e) {
     console.error('deleteRecipeCategory error:', e);

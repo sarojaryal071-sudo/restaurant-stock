@@ -9,7 +9,7 @@ let alSeq = 0;
 // Readable names for known actions; anything else is title-cased from its key.
 const AL_ACTION_NAMES = {
   LOGIN: 'Signed in', LOGOUT: 'Signed out',
-  SAVE_STOCK: 'Stock counted', ADD_CUSTOM_ITEM: 'Item created', UPDATE_ITEM: 'Item updated',
+  SAVE_STOCK: 'Stock count saved', BATCH_SAVE: 'Stock count saved', RECIPE_SALE: 'Recipe sold', CSV_RECIPE_SALE: 'Recipe sold (import)', ADD_CUSTOM_ITEM: 'Item created', UPDATE_ITEM: 'Item updated',
   DELETE_ITEM: 'Item deleted', SALES_NAMES_CHANGED: 'Sales names changed',
   ADD_CATEGORY: 'Category created', UPDATE_CATEGORY: 'Category updated', DELETE_CATEGORY: 'Category deleted',
   CREATE_TAX_RATE: 'Tax rate created', UPDATE_TAX_RATE: 'Tax rate updated', DELETE_TAX_RATE: 'Tax rate deleted',
@@ -103,6 +103,15 @@ async function loadActivityLogOptions() {
   } catch (e) { /* filters still work by date and search */ }
 }
 
+// "1 items" -> "1 item" for entries written before the grammar was fixed at the source.
+function alFixPlural(t) {
+  return String(t || '').replace(/\b1 items\b/g, '1 item').replace(/\b1 lines\b/g, '1 line');
+}
+
+const alShortFmt = () => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const alFullFmt = () => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'medium' });
+let alRows = [];
+
 async function loadActivityLog() {
   const wrap = document.getElementById('alTableWrap');
   if (!wrap) return;
@@ -115,13 +124,26 @@ async function loadActivityLog() {
     alState.total = data.total || 0;
     const pages = Math.max(1, Math.ceil(alState.total / alState.pageSize));
     if (alState.page > pages) { alState.page = pages; return loadActivityLog(); }
-    const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const rows = data.rows || [];
-    wrap.innerHTML = rows.length
-      ? `<table class="sales-records-table"><thead><tr><th>Time</th><th>Person</th><th>Action</th><th>Details</th></tr></thead><tbody>
-         ${rows.map(r => `<tr><td>${escapeHtml(fmt.format(new Date(r.timestamp)))}</td><td>${escapeHtml(r.userName || '—')}</td><td>${escapeHtml(alActionName(r.action))}</td><td>${escapeHtml(r.details || '')}</td></tr>`).join('')}
-         </tbody></table>`
-      : '<div class="sales-state-box">No activity matches these filters.</div>';
+    const fmt = alShortFmt();
+    alRows = data.rows || [];
+    if (!alRows.length) {
+      wrap.innerHTML = '<div class="sales-state-box">No activity matches these filters.</div>';
+    } else {
+      const chev = '<span class="al-chevron" aria-hidden="true">&rsaquo;</span>';
+      wrap.innerHTML = `<table class="sales-records-table al-table al-table-only"><thead><tr><th>Time</th><th>Person</th><th>Action</th><th>Details</th></tr></thead><tbody>
+        ${alRows.map((r, i) => `<tr data-i="${i}" tabindex="0" role="button"><td class="sr-nowrap">${escapeHtml(fmt.format(new Date(r.timestamp)))}</td><td>${escapeHtml(r.userName || '—')}</td><td>${escapeHtml(alActionName(r.action))}</td><td>${escapeHtml(alFixPlural(r.details))}</td></tr>`).join('')}
+        </tbody></table>
+        <div class="al-list">${alRows.map((r, i) => `<div class="al-item" data-i="${i}" tabindex="0" role="button">
+          <div class="al-item-main">
+            <div class="al-item-top"><span class="al-item-action">${escapeHtml(alActionName(r.action))}</span><span class="al-item-time">${escapeHtml(fmt.format(new Date(r.timestamp)))}</span></div>
+            <div class="al-item-sub">${escapeHtml(r.userName || '—')} · ${escapeHtml(alFixPlural(r.details))}</div>
+          </div>${chev}</div>`).join('')}</div>`;
+      wrap.querySelectorAll('[data-i]').forEach(el => {
+        const open = () => openActivityDetail(alRows[parseInt(el.dataset.i, 10)]);
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+      });
+    }
     document.getElementById('alPageInfo').textContent = `Page ${alState.page} of ${pages}`;
     document.getElementById('alPrev').disabled = alState.page <= 1;
     document.getElementById('alNext').disabled = alState.page >= pages;
@@ -130,6 +152,76 @@ async function loadActivityLog() {
     if (seq !== alSeq) return;
     wrap.innerHTML = `<div class="sales-state-box">Could not load the activity log. ${escapeHtml(e.message)}</div>`;
   }
+}
+
+// ---- Detail modal --------------------------------------------------
+const alVal = (v) => (v === null || v === undefined || v === '' ? '—' : escapeHtml(String(v)));
+const alNum = (v) => (v === null || v === undefined || isNaN(Number(v)) ? '—' : String(Math.round(Number(v) * 1000) / 1000));
+
+function alStructured(meta) {
+  let html = '';
+  if (Array.isArray(meta.items) && meta.items.length) {
+    const hasBA = meta.items.some(i => i.before !== undefined || i.after !== undefined);
+    const hasReason = meta.items.some(i => i.reason || i.note);
+    html += '<div class="field-label">Items</div><div style="overflow-x:auto"><table><thead><tr><th>Item</th>' +
+      (hasBA ? '<th>Before</th><th>After</th>' : '') + '<th>Change</th>' + (hasReason ? '<th>Reason</th>' : '') + '</tr></thead><tbody>' +
+      meta.items.map(i => {
+        const delta = i.delta !== undefined ? i.delta : (i.after - i.before);
+        const sign = Number(delta) > 0 ? '+' : '';
+        const unit = i.unit ? ' ' + escapeHtml(i.unit) : '';
+        return `<tr><td>${alVal(i.name)}</td>` +
+          (hasBA ? `<td class="num">${alNum(i.before)}${unit}</td><td class="num">${alNum(i.after)}${unit}</td>` : '') +
+          `<td class="num">${sign}${alNum(delta)}${unit}</td>` +
+          (hasReason ? `<td>${alVal(alActionName(i.reason || ''))}${i.note ? '<br>' + escapeHtml(i.note) : ''}</td>` : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    if (meta.itemsMore) html += `<div class="field-help">and ${meta.itemsMore} more</div>`;
+  }
+  if (Array.isArray(meta.changes) && meta.changes.length) {
+    html += '<div class="field-label">Changes</div><dl>' + meta.changes.map(c =>
+      `<dt>${escapeHtml(c.field)}</dt><dd>${c.from === null || c.from === undefined ? '' : escapeHtml(String(c.from)) + ' &rarr; '}${alVal(c.to)}</dd>`).join('') + '</dl>';
+    if (meta.changesMore) html += `<div class="field-help">and ${meta.changesMore} more</div>`;
+  }
+  if (meta.reason) html += `<dl><dt>Reason</dt><dd>${escapeHtml(meta.reason)}</dd></dl>`;
+  if (meta.note) html += `<dl><dt>Note</dt><dd>${escapeHtml(meta.note)}</dd></dl>`;
+  if (meta.extra && typeof meta.extra === 'object') {
+    html += '<dl>' + Object.entries(meta.extra).map(([k, v]) =>
+      `<dt>${escapeHtml(k.replace(/([A-Z])/g, ' $1').toLowerCase())}</dt><dd>${alVal(Array.isArray(v) ? v.join(', ') : v)}</dd>`).join('') + '</dl>';
+  }
+  return html;
+}
+
+function ensureActivityDetailModal() {
+  let ov = document.getElementById('alDetailOverlay');
+  if (ov) return ov;
+  ov = document.createElement('div');
+  ov.className = 'modal-overlay';
+  ov.id = 'alDetailOverlay';
+  ov.setAttribute('data-no-dismiss', '');
+  ov.innerHTML = `<div class="modal-card al-detail" style="max-width:520px;max-height:85vh;overflow:auto">
+    <div class="modal-title" id="alDetailTitle"></div>
+    <div id="alDetailBody"></div>
+    <div class="modal-actions"><button class="btn btn-gold" id="alDetailClose" type="button">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', (e) => { if (e.target === ov) requestBackGuardLeave(); });
+  document.getElementById('alDetailClose').addEventListener('click', () => requestBackGuardLeave());
+  return ov;
+}
+
+function openActivityDetail(r) {
+  if (!r) return;
+  const ov = ensureActivityDetailModal();
+  document.getElementById('alDetailTitle').textContent = alActionName(r.action);
+  const meta = r.meta && typeof r.meta === 'object' ? r.meta : null;
+  const person = r.userName ? r.userName + (r.userRole ? ` (${r.userRole})` : '') : '—';
+  let body = `<dl><dt>Action</dt><dd>${escapeHtml(alActionName(r.action))}</dd>
+    <dt>Date and time</dt><dd>${escapeHtml(alFullFmt().format(new Date(r.timestamp)))}</dd>
+    <dt>Person</dt><dd>${escapeHtml(person)}</dd>
+    <dt>Summary</dt><dd>${escapeHtml(alFixPlural(r.details)) || '—'}</dd></dl>`;
+  const structured = meta ? alStructured(meta) : '';
+  body += structured || '<div class="field-help">No further details were recorded for this older entry.</div>';
+  document.getElementById('alDetailBody').innerHTML = body;
+  pushBackGuard({ isDirty: () => false, onLeave: () => closeModal(ov) });
+  openModal(ov);
 }
 
 window.showActivityLogDetail = showActivityLogDetail;

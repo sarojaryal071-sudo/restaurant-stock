@@ -537,6 +537,7 @@ async function runMigrations() {
     await tx(`UPDATE sales_imports SET sales_date_from = (created_at AT TIME ZONE 'UTC')::date, sales_date_to = (created_at AT TIME ZONE 'UTC')::date WHERE sales_date_from IS NULL;`);
     await tx(`UPDATE pos_sales SET sales_date = (sold_at AT TIME ZONE 'UTC')::date WHERE sales_date IS NULL AND sold_at IS NOT NULL;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
+    await tx(`ALTER TABLE logs ADD COLUMN IF NOT EXISTS meta JSONB;`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_by UUID REFERENCES users(id);`);
 
