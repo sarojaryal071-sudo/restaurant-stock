@@ -134,9 +134,13 @@ function renderEditItemSalesNames() {
   const list = document.getElementById('editItemSalesNamesList');
   if (!list) return;
 
+  // Never show a bare "no names yet" message with no row to fill in -
+  // whenever there's nothing to render, pad with one ready empty row
+  // instead (plain or sized, matching the current toggle state). This
+  // runs before any snapshot is taken in openItemPage, so an untouched
+  // auto-added row never itself counts as an unsaved change.
   if (!eiSalesNames.length) {
-    list.innerHTML = `<div class="field-help" style="margin-top:var(--space-2);">No sales names yet - add one below.</div>`;
-    return;
+    eiSalesNames.push({ sourceProductName: '', salesVolume: null, salesVolumeUnit: null });
   }
 
   list.innerHTML = eiSalesNames.map((row, idx) => {
@@ -195,6 +199,11 @@ document.getElementById('editItemSalesNameSized').addEventListener('change', (e)
     eiSalesNames.forEach(row => { row.salesVolume = null; row.salesVolumeUnit = null; });
   }
   renderEditItemSalesNames();
+  // Only a user-driven toggle flip should steal focus - not the initial
+  // render when the item page opens, and not removing the last row.
+  const list = document.getElementById('editItemSalesNamesList');
+  const firstField = list.querySelector(eiSalesSizedMode ? '.sn-volume[data-idx="0"]' : '.sn-name[data-idx="0"]');
+  if (firstField) firstField.focus();
 });
 
 document.getElementById('editItemSalesNamesAddBtn').addEventListener('click', () => {
@@ -334,8 +343,13 @@ function openItemPage(mode, it) {
     eiSalesNames.push({ sourceProductName: window.eiSalesNamePrefill, salesVolume: null, salesVolumeUnit: null });
     window.eiSalesNamePrefill = null;
   }
+  // Decide openness from the real data, before render() pads an empty
+  // list with a placeholder row - a data-less section stays closed by
+  // default even though its content is already there, ready to show
+  // the moment the user opens it themselves.
+  const hadSalesNames = eiSalesNames.length > 0;
   renderEditItemSalesNames();
-  eiSalesNamesGroup.open = eiSalesNames.length > 0;
+  eiSalesNamesGroup.open = hadSalesNames;
 
   document.getElementById('itemPageBasicsGroup').open = true;
   document.getElementById('editItemVolumeGroup').open = mode === 'edit' && !!(it && it.volume);
