@@ -27,7 +27,14 @@ function renderEditItemPackageSummary(itemId) {
   const stockUnit = f ? (f.item.unit || 'units') : 'units';
   const pkgs = packagesForItem(itemId);
   if (!pkgs.length) {
-    list.innerHTML = '<div class="package-readonly-empty">No packages configured</div>';
+    // Never just a dim "No packages configured" line over blank space -
+    // show the counted unit itself as an always-true default row, so the
+    // section reads as "here's what's already available" rather than
+    // empty. "Manage Packages" below is for adding real multi-unit ones.
+    list.innerHTML = `<div class="package-readonly-row">
+      <div class="package-readonly-unit">1 ${escapeHtml(stockUnit)}</div>
+      <div class="package-readonly-qty">= 1 ${escapeHtml(stockUnit)} <span class="package-readonly-status">default</span></div>
+    </div>`;
     return;
   }
   list.innerHTML = pkgs.map(p => {

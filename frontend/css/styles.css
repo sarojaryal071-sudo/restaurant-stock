@@ -3903,6 +3903,26 @@ input[type="date"].field-input::-webkit-calendar-picker-indicator {
   gap: 8px;
 }
 
+/* display:flex on <summary> suppresses the browser's own disclosure
+   triangle (it only renders for the default display:list-item), so
+   without this a collapsible section gives no visible sign it's even
+   clickable. A chevron that flips on the native [open] state instead. */
+.config-group-label::after {
+  content: '';
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 2px solid var(--gold-bright);
+  border-bottom: 2px solid var(--gold-bright);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+}
+
+details[open] > .config-group-label::after {
+  transform: rotate(-135deg);
+}
+
 .config-group-optional {
   font-family: var(--font-body);
   text-transform: none;
