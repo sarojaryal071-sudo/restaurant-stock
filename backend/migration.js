@@ -506,6 +506,13 @@ async function runMigrations() {
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS sales_import_id UUID REFERENCES sales_imports(id) ON DELETE SET NULL;`);
 
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';`);
+    // Sales dates (date only, no time): the period a report covers.
+    await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS sales_date_from DATE;`);
+    await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS sales_date_to DATE;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS sales_date DATE;`);
+    await tx(`UPDATE sales_imports SET sales_date_from = (created_at AT TIME ZONE 'UTC')::date, sales_date_to = (created_at AT TIME ZONE 'UTC')::date WHERE sales_date_from IS NULL;`);
+    await tx(`UPDATE pos_sales SET sales_date = (sold_at AT TIME ZONE 'UTC')::date WHERE sales_date IS NULL AND sold_at IS NOT NULL;`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_by UUID REFERENCES users(id);`);
 

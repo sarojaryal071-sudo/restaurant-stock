@@ -117,7 +117,32 @@ async function history(req, res) {
   }
 }
 
+async function overlaps(req, res) {
+  try {
+    const { from, to, excludeId } = req.query;
+    const list = await service.findOverlaps(req.auth.restaurantId, from, to, excludeId || null);
+    res.json({ ok: true, overlaps: list });
+  } catch (err) {
+    if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
+async function updatePeriod(req, res) {
+  try {
+    const { from, to } = req.body;
+    await service.updateImportPeriod(req.auth.restaurantId, req.auth.userId, req.params.id, from, to);
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
+    console.error('update import period error:', err);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
 module.exports = {
+  overlaps,
+  updatePeriod,
   preview,
   saveMapping,
   apply,

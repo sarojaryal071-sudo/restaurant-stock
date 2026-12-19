@@ -4,6 +4,9 @@ const { v4: uuidv4 } = require('uuid');
 const { query, transaction } = require('../../database');
 const XLSX = require('xlsx');
 const path = require('path');
+const { detectPeriod, isValidDateString } = require('./salesPeriod');
+const { logActivity } = require('../audit/audit.service');
+const settingsService = require('../settings/settings.service');
 
 /**
  * Normalize a header value for safe column-name matching.
@@ -142,6 +145,7 @@ function parseSalesFile(file) {
   }
 
   const sales = [];
+  const metaTexts = [];
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -166,6 +170,11 @@ function parseSalesFile(file) {
       dateLike;
 
     if (isMetadata) {
+      // Period/date lines carry the report's dates ("Generated" is when the
+      // file was exported, not what it covers, so it is not used).
+      if (!normalizedProduct.startsWith('generated') && !normalizedProduct.startsWith('page')) {
+        metaTexts.push(row.map(c => String(c == null ? '' : c)).join(' '));
+      }
       continue;
     }
 
@@ -210,7 +219,9 @@ function parseSalesFile(file) {
     aggregated.get(key).quantity += sale.quantity;
   }
 
-  return Array.from(aggregated.values());
+  const result = Array.from(aggregated.values());
+  result.metaTexts = metaTexts;
+  return result;
 }
 
 async function getItemDetails(restaurantId, itemId) {
@@ -473,10 +484,18 @@ async function previewSales(restaurantId, file) {
     maps
   ));
 
+  const section = await settingsService.getSection(restaurantId, 'salesReport');
+  const detectedPeriod = detectPeriod(parsed.metaTexts || [], (section && section.dateFormat) || 'auto');
+  const overlaps = detectedPeriod.from && detectedPeriod.to
+    ? await repository.findOverlappingImports(restaurantId, detectedPeriod.from, detectedPeriod.to)
+    : [];
+
   return {
     fileHash,
-    periodStart: null,
-    periodEnd: null,
+    periodStart: detectedPeriod.from,
+    periodEnd: detectedPeriod.to,
+    detectedPeriod,
+    overlaps,
     items
   };
 }
@@ -504,6 +523,7 @@ async function applySalesImport(
   if (!Array.isArray(items) || items.length === 0) {
     throw { code: 'VALIDATION_ERROR', error: 'items array is required.' };
   }
+  validatePeriod(periodStart, periodEnd);
 
   const resolvedItems = [];
 
@@ -629,6 +649,9 @@ async function applySalesImport(
       periodEnd
     );
   });
+
+  await logActivity(restaurantId, userId, 'SALES_IMPORT_APPLIED',
+    `Sales import applied: ${resolvedItems.length} lines, period ${periodStart} - ${periodEnd}`);
 }
 
 /**
@@ -676,6 +699,33 @@ async function saveProductMapping(restaurantId, sourceProductName, itemId = null
 /**
  * Cancel a sales import by reversing its exact historical stock effects.
  */
+function validatePeriod(from, to) {
+  if (!isValidDateString(from) || !isValidDateString(to)) {
+    throw { code: 'INVALID_PERIOD', error: 'Enter valid sales dates (from and to).' };
+  }
+  if (from > to) {
+    throw { code: 'INVALID_PERIOD', error: 'The "from" date must not be after the "to" date.' };
+  }
+  const limit = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  if (to > limit) {
+    throw { code: 'INVALID_PERIOD', error: 'Sales dates cannot be in the future.' };
+  }
+}
+
+async function findOverlaps(restaurantId, from, to, excludeId) {
+  validatePeriod(from, to);
+  return repository.findOverlappingImports(restaurantId, from, to, excludeId);
+}
+
+async function updateImportPeriod(restaurantId, userId, importId, from, to) {
+  validatePeriod(from, to);
+  const info = await repository.updateImportPeriod(restaurantId, importId, from, to);
+  if (!info) throw { code: 'NOT_FOUND', error: 'Sales import not found.' };
+  await logActivity(restaurantId, userId, 'SALES_IMPORT_DATE_EDITED',
+    `Sales import ${importId.slice(0, 8)} dates changed: ${info.oldFrom || '?'} - ${info.oldTo || '?'} -> ${from} - ${to}`);
+  return info;
+}
+
 async function cancelSalesImport(restaurantId, userId, importId) {
   await transaction(async tx => {
     await repository.cancelImport(tx, importId, restaurantId, userId);
@@ -694,6 +744,8 @@ module.exports = {
   applySalesImport,
   cancelSalesImport,
   listSalesImports,
+  findOverlaps,
+  updateImportPeriod,
   saveProductMapping,
   // Exported for testing the bulk-resolution logic without a live DB
   // (resolveSaleFromMaps is a pure function once the Maps are built).

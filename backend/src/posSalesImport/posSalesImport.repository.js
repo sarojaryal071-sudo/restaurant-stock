@@ -235,10 +235,13 @@ async function importExists(restaurantId, fileHash) {
  */
 async function applyImport(tx, importId, restaurantId, userId, items, fileHash, periodStart, periodEnd) {
   await tx(
-    `INSERT INTO sales_imports (id, restaurant_id, imported_by, source, period_start, period_end, file_hash)
-     VALUES ($1, $2, $3, 'flatpay', $4, $5, $6)`,
-    [importId, restaurantId, userId, periodStart || null, periodEnd || null, fileHash]
+    `INSERT INTO sales_imports (id, restaurant_id, imported_by, source, period_start, period_end, file_hash, sales_date_from, sales_date_to)
+     VALUES ($1, $2, $3, 'flatpay', $4::date, $5::date, $6, $4::date, $5::date)`,
+    [importId, restaurantId, userId, periodStart, periodEnd, fileHash]
   );
+  // A report covers a date range; each line is stamped with the range end
+  // (noon UTC, so the calendar date is stable in every timezone).
+  const soldAt = `${periodEnd}T12:00:00Z`;
 
   for (const item of items) {
     const productName = item.sourceProductName || 'Unknown';
@@ -263,9 +266,9 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
       }
 
       await tx(
-        `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id)
-         VALUES ($1, 'flatpay', $2, $3, NOW(), $4, $5)`,
-        [restaurantId, productName, item.quantitySold, null, importId]
+        `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date)
+         VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7)`,
+        [restaurantId, productName, item.quantitySold, null, importId, soldAt, periodEnd]
       );
 
       continue;
@@ -418,9 +421,9 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
     }
 
     await tx(
-      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id)
-       VALUES ($1, 'flatpay', $2, $3, NOW(), $4, $5)`,
-      [restaurantId, productName, quantitySold, displayUnit || null, importId]
+      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date)
+       VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7)`,
+      [restaurantId, productName, quantitySold, displayUnit || null, importId, soldAt, periodEnd]
     );
   }
 }
@@ -480,6 +483,57 @@ async function cancelImport(tx, importId, restaurantId, userId) {
   );
 }
 
+// pg returns DATE columns as local-midnight JS Dates; format without tz shift.
+function ymd(d) {
+  if (typeof d === 'string') return d.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function findOverlappingImports(restaurantId, from, to, excludeId) {
+  const res = await query(
+    `SELECT si.id, si.sales_date_from, si.sales_date_to, u.name AS imported_by_name
+     FROM sales_imports si
+     LEFT JOIN users u ON u.id = si.imported_by
+     WHERE si.restaurant_id = $1 AND si.status = 'active'
+       AND si.sales_date_from IS NOT NULL
+       AND si.sales_date_from <= $3::date AND si.sales_date_to >= $2::date
+       AND ($4::uuid IS NULL OR si.id <> $4::uuid)
+     ORDER BY si.sales_date_from`,
+    [restaurantId, from, to, excludeId || null]
+  );
+  return res.rows.map(r => ({
+    importId: r.id,
+    dateFrom: ymd(r.sales_date_from),
+    dateTo: ymd(r.sales_date_to),
+    importedByName: r.imported_by_name || null
+  }));
+}
+
+async function updateImportPeriod(restaurantId, importId, from, to) {
+  return require('../../database').transaction(async tx => {
+    const cur = await tx(
+      `SELECT sales_date_from, sales_date_to FROM sales_imports WHERE id = $1 AND restaurant_id = $2 FOR UPDATE`,
+      [importId, restaurantId]
+    );
+    if (!cur.rows.length) return null;
+    await tx(
+      `UPDATE sales_imports SET sales_date_from = $1::date, sales_date_to = $2::date, period_start = $1::date, period_end = $2::date
+       WHERE id = $3 AND restaurant_id = $4`,
+      [from, to, importId, restaurantId]
+    );
+    await tx(
+      `UPDATE pos_sales SET sales_date = $1::date, sold_at = ($1::date + TIME '12:00') AT TIME ZONE 'UTC'
+       WHERE sales_import_id = $2 AND restaurant_id = $3`,
+      [to, importId, restaurantId]
+    );
+    const r = cur.rows[0];
+    return {
+      oldFrom: r.sales_date_from ? ymd(r.sales_date_from) : null,
+      oldTo: r.sales_date_to ? ymd(r.sales_date_to) : null
+    };
+  });
+}
+
 async function listImports(restaurantId, start, end) {
   let sql = `
     SELECT si.id,
@@ -489,8 +543,12 @@ async function listImports(restaurantId, start, end) {
            ps.product_name,
            ps.quantity,
            ps.unit,
-           ps.sold_at
+           ps.sold_at,
+           si.sales_date_from,
+           si.sales_date_to,
+           u.name AS imported_by_name
     FROM sales_imports si
+    LEFT JOIN users u ON u.id = si.imported_by
     LEFT JOIN pos_sales ps ON ps.sales_import_id = si.id
     WHERE si.restaurant_id = $1
   `;
@@ -517,6 +575,9 @@ async function listImports(restaurantId, start, end) {
         createdAt: row.created_at,
         status: row.status,
         cancelledAt: row.cancelled_at || null,
+        salesDateFrom: row.sales_date_from ? ymd(row.sales_date_from) : null,
+        salesDateTo: row.sales_date_to ? ymd(row.sales_date_to) : null,
+        importedByName: row.imported_by_name || null,
         items: []
       });
     }
@@ -546,5 +607,8 @@ module.exports = {
   importExists,
   applyImport,
   cancelImport,
+  findOverlappingImports,
+  updateImportPeriod,
+  ymd,
   listImports
 };

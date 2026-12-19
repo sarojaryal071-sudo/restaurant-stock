@@ -1,5 +1,109 @@
 'use strict';
 
+let salesDetected = null;
+let salesOverlaps = [];
+
+// Sales dates are plain calendar dates (YYYY-MM-DD), shown in the browser's locale.
+function formatSalesDate(ymd, withYear) {
+  if (!ymd) return '';
+  const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+  const opts = withYear === false ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' };
+  return new Intl.DateTimeFormat(undefined, opts).format(new Date(y, m - 1, d));
+}
+
+function formatSalesRange(from, to) {
+  if (!from) return '';
+  if (!to || from === to) return formatSalesDate(from);
+  return `${formatSalesDate(from, false)} - ${formatSalesDate(to)}`;
+}
+
+function salesTodayPlusOne() {
+  const d = new Date(Date.now() + 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function salesPeriodValid() {
+  return !!salesPeriodStart && !!salesPeriodEnd
+    && /^\d{4}-\d{2}-\d{2}$/.test(salesPeriodStart) && /^\d{4}-\d{2}-\d{2}$/.test(salesPeriodEnd)
+    && salesPeriodStart <= salesPeriodEnd && salesPeriodEnd <= salesTodayPlusOne();
+}
+
+function updateApplyButtonState() {
+  const btn = document.getElementById('applySalesBtn');
+  if (btn) btn.disabled = salesItems.some(it => !it.matched) || !salesPeriodValid();
+}
+
+function renderSalesOverlapNotice() {
+  const box = document.getElementById('salesOverlapNotice');
+  if (!box) return;
+  if (!salesOverlaps.length) { box.innerHTML = ''; return; }
+  box.innerHTML = salesOverlaps.map(o =>
+    `<div class="sales-state-box" style="margin-top:var(--space-2);">Another active import covers ${escapeHtml(formatSalesRange(o.dateFrom, o.dateTo))}${o.importedByName ? ' (imported by ' + escapeHtml(o.importedByName) + ')' : ''}. You can still import this report.</div>`
+  ).join('');
+}
+
+let salesOverlapTimer = null;
+function refreshSalesOverlaps() {
+  clearTimeout(salesOverlapTimer);
+  salesOverlapTimer = setTimeout(async () => {
+    if (!salesPeriodValid()) { salesOverlaps = []; renderSalesOverlapNotice(); return; }
+    try {
+      const r = await api.getSalesImportOverlaps(salesPeriodStart, salesPeriodEnd);
+      salesOverlaps = (r && r.overlaps) || [];
+    } catch (e) { salesOverlaps = []; }
+    renderSalesOverlapNotice();
+  }, 250);
+}
+
+function buildSalesPeriodHtml() {
+  const det = salesDetected || {};
+  let note;
+  if (det.ambiguous) note = 'The report\'s dates could be read two ways. Choose the correct one or enter the dates.';
+  else if (salesPeriodStart && det.source === 'report') note = 'Detected from the report';
+  else note = 'Not found, enter the dates';
+  let pick = '';
+  if (det.ambiguous && det.candidates) {
+    const opts = ['dmy', 'mdy'].filter(k => det.candidates[k]).map(k => {
+      const c = det.candidates[k];
+      return `<option value="${k}">${escapeHtml(formatSalesRange(c.from, c.to))}</option>`;
+    }).join('');
+    pick = `<select class="field-select" id="salesPeriodPick"><option value="">Choose...</option>${opts}</select>`;
+  }
+  return `<div class="sales-period-box">
+    <div class="sales-period-row">
+      <div><label class="field-label" for="salesDateFrom">Sales from</label><input type="date" class="field-input" id="salesDateFrom" value="${salesPeriodStart || ''}" max="${salesTodayPlusOne()}"></div>
+      <div><label class="field-label" for="salesDateTo">Sales to</label><input type="date" class="field-input" id="salesDateTo" value="${salesPeriodEnd || ''}" max="${salesTodayPlusOne()}"></div>
+    </div>
+    ${pick}
+    <div class="field-help" id="salesPeriodNote">${escapeHtml(note)}</div>
+    <div id="salesOverlapNotice"></div>
+  </div>`;
+}
+
+function wireSalesPeriodInputs() {
+  const from = document.getElementById('salesDateFrom');
+  const to = document.getElementById('salesDateTo');
+  if (!from || !to) return;
+  const onChange = () => {
+    salesPeriodStart = from.value || null;
+    salesPeriodEnd = to.value || null;
+    updateApplyButtonState();
+    refreshSalesOverlaps();
+  };
+  from.addEventListener('input', onChange);
+  to.addEventListener('input', onChange);
+  const pick = document.getElementById('salesPeriodPick');
+  if (pick) pick.addEventListener('change', () => {
+    const c = salesDetected && salesDetected.candidates && salesDetected.candidates[pick.value];
+    if (!c) return;
+    from.value = salesPeriodStart = c.from;
+    to.value = salesPeriodEnd = c.to;
+    updateApplyButtonState();
+    refreshSalesOverlaps();
+  });
+  renderSalesOverlapNotice();
+}
+
 function showSalesDetail() {
   const content = document.getElementById('salesContainer');
   if (!content) return;
@@ -14,7 +118,7 @@ function showSalesDetail() {
     <div id="salesUploadSection" class="sales-summary-card" style="margin-top:0;">
       <div class="sales-summary-header">
         <div class="sales-summary-title">Upload Sales CSV</div>
-        <div class="sales-summary-desc">Import a new Flatpay CSV or XLSX sales report.</div>
+        <div class="sales-summary-desc">Import a CSV or XLSX sales report from your POS.</div>
       </div>
       <label class="file-upload-wrap" for="salesCsvFile">
         <span class="file-upload-btn">Choose CSV or XLSX File</span>
@@ -87,6 +191,8 @@ async function handleSalesFileSelect(e) {
     salesFileHash = data.fileHash;
     salesPeriodStart = data.periodStart;
     salesPeriodEnd = data.periodEnd;
+    salesDetected = data.detectedPeriod || null;
+    salesOverlaps = data.overlaps || [];
     salesItems = data.items;
     renderSalesPreview();
   } catch (err) {
@@ -225,7 +331,8 @@ function renderSalesPreview() {
     return;
   }
 
-  let html = `<table class="staff-table" style="margin-top:var(--space-2);">
+  let html = buildSalesPeriodHtml();
+  html += `<table class="staff-table" style="margin-top:var(--space-2);">
     <thead><tr><th>POS Product</th><th>Resolved To</th><th>Qty Sold</th><th>Unit</th><th>Status</th></tr></thead><tbody>`;
 
   salesItems.forEach((item, idx) => {
@@ -280,8 +387,9 @@ function renderSalesPreview() {
   });
 
   html += '</tbody></table>';
-  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${salesItems.some(it => !it.matched) ? 'disabled' : ''}>Apply Sales</button>`;
+  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${salesItems.some(it => !it.matched) || !salesPeriodValid() ? 'disabled' : ''}>Apply Sales</button>`;
   previewDiv.innerHTML = html;
+  wireSalesPeriodInputs();
 
   salesItems.forEach((item, idx) => {
     const mapSelect = document.getElementById(`mapSelect_${idx}`);
@@ -360,7 +468,7 @@ function renderSalesPreview() {
   if (applyBtn) {
     applyBtn.addEventListener('click', async () => {
       const allMatched = salesItems.every(it => it.matched);
-      if (!allMatched) return;
+      if (!allMatched || !salesPeriodValid()) return;
 
       applyBtn.disabled = true;
       applyBtn.textContent = 'Applying…';
@@ -384,6 +492,8 @@ function renderSalesPreview() {
         salesFileHash = null;
         salesPeriodStart = null;
         salesPeriodEnd = null;
+        salesDetected = null;
+        salesOverlaps = [];
         salesItems = [];
         document.getElementById('salesCsvFile').value = '';
         renderSalesPreview();
@@ -529,11 +639,11 @@ function renderSalesImportHistory(imports) {
     html += `
       <div class="sales-import-batch" data-import-id="${imp.id}">
         <div class="sales-import-batch-header">
-          <span class="sales-import-batch-time">${escapeHtml(dateLabel)}${timeLabel ? ' · ' + escapeHtml(timeLabel) : ''}</span>
+          <span class="sales-import-batch-time">${imp.salesDateFrom ? escapeHtml(formatSalesRange(imp.salesDateFrom, imp.salesDateTo)) : escapeHtml(dateLabel)}</span>
           ${statusBadge}
           <button class="sales-import-context-btn" data-import-id="${imp.id}" aria-label="Import actions">•••</button>
         </div>
-        <div class="sales-import-batch-meta">${productCount} product${productCount === 1 ? '' : 's'} · ${totalSales} sales</div>
+        <div class="sales-import-batch-meta">${productCount} product${productCount === 1 ? '' : 's'} · ${totalSales} sales · imported ${escapeHtml(dateLabel)}${timeLabel ? ' ' + escapeHtml(timeLabel) : ''}${imp.importedByName ? ' by ' + escapeHtml(imp.importedByName) : ''}</div>
         ${imp.status === 'cancelled' ? '<div style="color:var(--paper-faint);font-size:0.74rem;margin-top:6px;">Stock deductions reversed</div>' : ''}
       </div>
     `;
@@ -556,6 +666,12 @@ function renderSalesImportHistory(imports) {
         }
       ];
 
+      menuItems.push({
+        label: 'Edit date',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+        action: () => openEditImportDate(importData)
+      });
+
       if (importData.status !== 'cancelled') {
         menuItems.push({
           label: 'Cancel import',
@@ -568,6 +684,33 @@ function renderSalesImportHistory(imports) {
       openCtx(btn, menuItems);
     });
   });
+}
+
+function openEditImportDate(imp) {
+  const max = salesTodayPlusOne();
+  openConfirm(
+    'Edit sales dates',
+    `<div class="sales-period-row">
+      <div><label class="field-label" for="editImpFrom">Sales from</label><input type="date" class="field-input" id="editImpFrom" value="${imp.salesDateFrom || ''}" max="${max}"></div>
+      <div><label class="field-label" for="editImpTo">Sales to</label><input type="date" class="field-input" id="editImpTo" value="${imp.salesDateTo || ''}" max="${max}"></div>
+    </div>`,
+    async () => {
+      const from = document.getElementById('editImpFrom').value;
+      const to = document.getElementById('editImpTo').value;
+      try {
+        await api.updateSalesImportPeriod(imp.id, from, to);
+        clearSessionCache(CACHE_KEYS.salesImports);
+        clearSessionCache(CACHE_KEYS.salesSummary);
+        toast('Sales dates updated.');
+        await loadSalesImportHistory();
+        if (typeof reloadSalesRecords === 'function') reloadSalesRecords();
+      } catch (err) {
+        toast(err.message || 'Failed to update dates', true);
+      }
+    },
+    'Save',
+    'Cancel'
+  );
 }
 
 function confirmCancelSalesImport(importId) {

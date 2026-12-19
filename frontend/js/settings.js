@@ -19,6 +19,7 @@ function showSettingsMenu() {
   const sections = [
     { key: 'inventoryConfig', title: 'Inventory Configuration', icon: '🗂️', desc: 'Categories, items, and purchase packages' },
     { key: 'inventory', title: 'Inventory Behaviour', icon: '📦', desc: 'Negative stock rules & warnings' },
+    { key: 'salesReport', title: 'Sales Report Dates', icon: '📅', desc: 'How dates in imported sales reports are read' },
     { key: 'taxRates', title: 'Tax Rates', icon: '🧾', desc: 'Tax rates for categories and recipe VAT' },
     { key: 'staff', title: 'Staff Management', icon: '👥', desc: 'Manage staff accounts' },
     { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
@@ -49,6 +50,7 @@ function showSettingsDetail(sectionKey) {
   const titles = {
     inventoryConfig: 'Inventory Configuration',
     inventory: 'Inventory Behaviour',
+    salesReport: 'Sales Report Dates',
     taxRates: 'Tax Rates',
     staff: 'Staff Management',
     permissions: 'Staff Permissions'
@@ -57,6 +59,7 @@ function showSettingsDetail(sectionKey) {
   const descriptions = {
     inventoryConfig: 'Manage categories, items, and purchase packages.',
     inventory: 'Control how negative stock is handled and warned about.',
+    salesReport: 'Choose how dates written in a sales report are interpreted.',
     taxRates: 'Manage tax rates and assign them to categories.',
     staff: 'Create and manage staff accounts and their active status.',
     permissions: 'Control what staff members are allowed to do.'
@@ -77,6 +80,8 @@ function showSettingsDetail(sectionKey) {
     showInventoryConfigDetail();
   } else if (sectionKey === 'inventory') {
     showInventoryBehaviourDetail();
+  } else if (sectionKey === 'salesReport') {
+    showSalesReportDetail();
   } else if (sectionKey === 'taxRates') {
     showTaxRatesDetail();
   } else if (sectionKey === 'staff') {
@@ -214,6 +219,42 @@ function showInventoryBehaviourDetail() {
       };
       await api.updateSettings('inventoryBehaviour', payload);
       toast('Inventory behaviour saved.');
+    } catch (err) {
+      toast(err.message || 'Save failed', true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Changes';
+    }
+  });
+  content.appendChild(btn);
+}
+
+function showSalesReportDetail() {
+  const content = document.getElementById('settingsDetailContent');
+  if (!content) return;
+  const cur = (settingsData && settingsData.salesReport && settingsData.salesReport.dateFormat) || 'auto';
+  const opts = [
+    ['auto', 'Auto (detect when unambiguous)'],
+    ['dmy', 'Day / Month / Year'],
+    ['mdy', 'Month / Day / Year'],
+    ['ymd', 'Year - Month - Day']
+  ];
+  content.innerHTML = `
+    <label class="field-label" for="srDateFormat">Sales report date format</label>
+    <select class="field-select" id="srDateFormat">${opts.map(o => `<option value="${o[0]}"${o[0] === cur ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+    <div class="field-help">In Auto, a date that cannot be misread (such as 25/12/2025) is read directly; an ambiguous one (such as 05/06/2026) asks you to choose when you import.</div>
+  `;
+  const btn = document.createElement('button');
+  btn.className = 'btn-save-premium';
+  btn.textContent = 'Save Changes';
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      const payload = { dateFormat: document.getElementById('srDateFormat').value };
+      await api.updateSettings('salesReport', payload);
+      if (settingsData) settingsData.salesReport = payload;
+      toast('Sales report date format saved.');
     } catch (err) {
       toast(err.message || 'Save failed', true);
     } finally {

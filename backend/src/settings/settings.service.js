@@ -15,6 +15,10 @@ async function getAllSettings(restaurantId) {
     ? stored.inventoryBehaviour
     : DEFAULTS.inventoryBehaviour;
 
+  merged.salesReport = stored.salesReport !== undefined
+    ? { ...DEFAULTS.salesReport, ...stored.salesReport }
+    : DEFAULTS.salesReport;
+
   // POS Integration – always comes from the posIntegration service
   const posIntegration = await posIntegrationService.getIntegration(restaurantId);
   merged.posIntegration = posIntegration || DEFAULTS.posIntegration;  // fallback defaults if no row

@@ -5,6 +5,9 @@ const DEFAULTS = {
     negativeStockAllowed: false,
     showNegativeWarning: true
   },
+  salesReport: {
+    dateFormat: 'auto'
+  },
   posIntegration: {
     provider: 'None',
     status: 'Disconnected',

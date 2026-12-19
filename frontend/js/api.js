@@ -173,6 +173,8 @@ const api = {
         },
         applySalesImport: (fileHash, periodStart, periodEnd, items) => apiCall('POST', '/pos/sales/import/apply', { fileHash, periodStart, periodEnd, items }),
         getSalesImportHistory: () => apiCall('GET', '/pos/sales/import/history'),
+        getSalesImportOverlaps: (from, to) => apiCall('GET', `/pos/sales/import/overlaps?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+        updateSalesImportPeriod: (id, from, to) => apiCall('POST', `/pos/sales/import/${id}/period`, { from, to }),
         cancelSalesImport: (id) => apiCall('POST', `/pos/sales/import/${id}/cancel`, {})};
 
 window.apiCall = apiCall;

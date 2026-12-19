@@ -18,6 +18,12 @@ function validateSettings(section, data) {
     }
   }
 
+  if (section === 'salesReport') {
+    if (!['auto', 'dmy', 'mdy', 'ymd'].includes(data.dateFormat)) {
+      errors.push('salesReport.dateFormat must be one of auto, dmy, mdy, ymd.');
+    }
+  }
+
   if (section === 'posIntegration') {
     // Accept any valid JSON object for POS integration settings.
     // The frontend will manage the exact structure.

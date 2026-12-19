@@ -361,6 +361,18 @@ app.post('/api/pos/sales/import/apply', (req, res, next) => {
   });
 });
 
+app.get('/api/pos/sales/import/overlaps', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.overlaps(req, res));
+  });
+});
+
+app.post('/api/pos/sales/import/:id/period', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.updatePeriod(req, res));
+  });
+});
+
 app.post('/api/pos/sales/import/:id/cancel', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.cancel(req, res));

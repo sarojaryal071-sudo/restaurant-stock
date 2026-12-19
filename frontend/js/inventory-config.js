@@ -16,7 +16,7 @@ const eiSalesVol = document.getElementById('editItemSalesVolume'), eiSalesVolUni
 const eiServingName = document.getElementById('editItemServingName');
 const eiSalesNameSized = document.getElementById('editItemSalesNameSized');
 
-// "Sales report names (Flatpay)" - the item page's own list of exact
+// "Sales report names" - the item page's own list of exact
 // sales-report names that deduct from this item. [{sourceProductName,
 // salesVolume, salesVolumeUnit}] - salesVolume/salesVolumeUnit null means
 // a plain name (deducts via Default Serving Size above, or 1 counted
@@ -81,6 +81,31 @@ function eiBuildVolumeUnitOptionsHtml(selected) {
   }
   return html;
 }
+
+// Example texts use the item's own name as typed, never a built-in product.
+function eiExampleName() {
+  return ein.value.trim() || 'Product name';
+}
+
+function eiPosProviderLabel() {
+  const p = typeof settingsData !== 'undefined' && settingsData && settingsData.posIntegration && settingsData.posIntegration.provider;
+  return p && p !== 'None' ? p : '';
+}
+
+function eiRefreshExampleTexts() {
+  const n = eiExampleName();
+  document.querySelectorAll('.ei-ex-sized').forEach(el => { el.textContent = `${n} 16 cl`; });
+  document.querySelectorAll('.ei-ex-plain').forEach(el => { el.textContent = n; });
+  document.querySelectorAll('.sn-name').forEach(el => {
+    el.placeholder = el.closest('.sales-name-row--sized') ? `e.g. ${n} 16 cl` : `e.g. ${n} Bottle`;
+  });
+  const title = document.getElementById('eiSalesNamesTitle');
+  if (title) {
+    const prov = eiPosProviderLabel();
+    title.textContent = prov ? `Sales report names (${prov})` : 'Sales report names';
+  }
+}
+ein.addEventListener('input', eiRefreshExampleTexts);
 
 function eiRowExampleHtml(row) {
   const itemVol = eiVol.value ? parseFloat(eiVol.value) : null;
@@ -148,16 +173,18 @@ function renderEditItemSalesNames() {
       ? `<div class="sales-name-row sales-name-row--sized">
           <div class="sn-volume-field"><label class="field-label">Volume</label><input class="field-input sn-volume" data-idx="${idx}" type="number" min="0" step="0.01" placeholder="e.g. 16" value="${row.salesVolume !== null && row.salesVolume !== undefined ? row.salesVolume : ''}"></div>
           <div class="sn-unit-field"><label class="field-label">Unit</label><select class="field-select sn-unit" data-idx="${idx}">${eiBuildVolumeUnitOptionsHtml(row.salesVolumeUnit)}</select></div>
-          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis 16 cl" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. ${escapeHtml(eiExampleName())} 16 cl" value="${escapeHtml(row.sourceProductName || '')}"></div>
           <button class="btn btn-ghost sn-remove" data-idx="${idx}" type="button" aria-label="Remove">✕</button>
         </div>`
       : `<div class="sales-name-row sales-name-row--plain">
-          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis Bottle" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. ${escapeHtml(eiExampleName())} Bottle" value="${escapeHtml(row.sourceProductName || '')}"></div>
           <button class="btn btn-ghost sn-remove" data-idx="${idx}" type="button" aria-label="Remove">✕</button>
         </div>`;
 
     return `${rowHtml}<div class="field-help sn-example" data-idx="${idx}" style="margin-top:4px;">${eiRowExampleHtml(row)}</div>`;
   }).join('');
+
+  eiRefreshExampleTexts();
 
   list.querySelectorAll('.sn-name').forEach(inp => {
     inp.addEventListener('input', (e) => {
