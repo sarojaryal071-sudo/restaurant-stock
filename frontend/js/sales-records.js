@@ -44,6 +44,19 @@ function srBlockHeader(title, desc, badgeId) {
   </summary>`;
 }
 
+// Compact dates for narrow tables: "19 Dec", with the year only when it is not the current one.
+function srShortDate(ymd) {
+  if (!ymd) return '—';
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  const opts = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  if (y !== new Date().getFullYear()) opts.year = '2-digit';
+  return new Intl.DateTimeFormat(undefined, opts).format(dt);
+}
+function srShortRange(from, to) {
+  return !to || from === to ? srShortDate(from) : `${srShortDate(from)} – ${srShortDate(to)}`;
+}
+
 function renderSalesRecordsBlock() {
   const host = document.getElementById('salesRecordsBlock');
   if (!host) return;
@@ -75,13 +88,17 @@ function renderSalesRecordsBlock() {
       <div class="sr-footer">
         <div class="sr-totals" id="srTotals"></div>
         <div class="sr-pager">
-          <button class="btn btn-ghost btn-small" id="srPrev" type="button">Previous</button>
-          <span id="srPageInfo"></span>
-          <button class="btn btn-ghost btn-small" id="srNext" type="button">Next</button>
-          <select class="field-select" id="srPageSize" aria-label="Rows per page">
-            <option value="10">10 / page</option><option value="25" selected>25 / page</option><option value="50">50 / page</option>
-          </select>
-          <button class="btn btn-ghost btn-small" id="srExport" type="button">Export CSV</button>
+          <div class="sr-pager-nav">
+            <button class="btn btn-ghost btn-small" id="srPrev" type="button">Previous</button>
+            <span class="sr-page-info" id="srPageInfo"></span>
+            <button class="btn btn-ghost btn-small" id="srNext" type="button">Next</button>
+          </div>
+          <div class="sr-pager-extra">
+            <select class="field-select" id="srPageSize" aria-label="Rows per page">
+              <option value="10">10 / page</option><option value="25" selected>25 / page</option><option value="50">50 / page</option>
+            </select>
+            <button class="btn btn-ghost btn-small" id="srExport" type="button">Export CSV</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -209,7 +226,7 @@ async function reloadSalesRecords() {
       html = `<table class="sales-records-table"><thead><tr>
         ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Quantity')}<th>Unit</th>
       </tr></thead><tbody>${rows.map(r => `<tr>
-        <td>${escapeHtml(formatSalesRange(r.salesDateFrom, r.salesDateTo))}</td>
+        <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
         <td>${escapeHtml(r.productName)}</td>
         <td>${r.quantity}</td>
         <td>${escapeHtml(r.unit || '—')}</td>
@@ -252,8 +269,8 @@ async function renderUnmappedBlock() {
     document.getElementById('umBadge').textContent = products.length;
     document.getElementById('umBody').innerHTML = products.length
       ? `<div class="field-help" style="margin-top:0;">Add these names under "Sales report names" on the matching item, or map them when importing.</div>
-         <table class="sales-records-table"><thead><tr><th>Product</th><th>Lines</th><th>Quantity</th><th>Last sold</th></tr></thead><tbody>
-         ${products.map(p => `<tr><td>${escapeHtml(p.productName)}</td><td>${p.lines}</td><td>${p.quantity}</td><td>${escapeHtml(formatSalesDate(p.lastSalesDate))}</td></tr>`).join('')}
+         <table class="sales-records-table sr-compact"><thead><tr><th>Product</th><th>Lines</th><th>Qty</th><th>Last sold</th></tr></thead><tbody>
+         ${products.map(p => `<tr><td>${escapeHtml(p.productName)}</td><td class="sr-nowrap">${p.lines}</td><td class="sr-nowrap">${p.quantity}</td><td class="sr-nowrap">${escapeHtml(srShortDate(p.lastSalesDate))}</td></tr>`).join('')}
          </tbody></table>`
       : '<div class="sales-state-box">Every sold product is mapped.</div>';
   } catch (e) {

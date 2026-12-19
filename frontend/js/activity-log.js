@@ -54,12 +54,16 @@ function showActivityLogDetail() {
     <div class="sr-footer">
       <div class="sr-totals" id="alTotals"></div>
       <div class="sr-pager">
-        <button class="btn btn-ghost btn-small" id="alPrev" type="button">Previous</button>
-        <span id="alPageInfo"></span>
-        <button class="btn btn-ghost btn-small" id="alNext" type="button">Next</button>
-        <select class="field-select" id="alPageSize" aria-label="Rows per page">
-          <option value="25">25 / page</option><option value="50">50 / page</option>
-        </select>
+        <div class="sr-pager-nav">
+          <button class="btn btn-ghost btn-small" id="alPrev" type="button">Previous</button>
+          <span class="sr-page-info" id="alPageInfo"></span>
+          <button class="btn btn-ghost btn-small" id="alNext" type="button">Next</button>
+        </div>
+        <div class="sr-pager-extra">
+          <select class="field-select" id="alPageSize" aria-label="Rows per page">
+            <option value="25">25 / page</option><option value="50">50 / page</option>
+          </select>
+        </div>
       </div>
     </div>`;
   const $ = (id) => document.getElementById(id);
