@@ -17,13 +17,32 @@ const FROM_SQL = `
     SELECT m.item_id, m.recipe_id
     FROM sales_product_mappings m
     WHERE m.restaurant_id = ps.restaurant_id
+      AND (m.item_id IS NOT NULL OR m.recipe_id IS NOT NULL)
       AND ${NORM('m.source_product_name')} = ${NORM('ps.product_name')}
     ORDER BY m.is_sales_name DESC, m.updated_at DESC
     LIMIT 1
   ) m ON TRUE
-  LEFT JOIN items it ON it.id = m.item_id
+  LEFT JOIN LATERAL (
+    SELECT
+      (SELECT COUNT(*) FROM items x WHERE x.restaurant_id = ps.restaurant_id AND x.is_deleted = FALSE
+         AND ${NORM('x.name')} = ${NORM('ps.product_name')}) AS ic,
+      (SELECT x.id FROM items x WHERE x.restaurant_id = ps.restaurant_id AND x.is_deleted = FALSE
+         AND ${NORM('x.name')} = ${NORM('ps.product_name')} LIMIT 1) AS iid,
+      (SELECT COUNT(*) FROM recipes x WHERE x.restaurant_id = ps.restaurant_id
+         AND ${NORM('x.name')} = ${NORM('ps.product_name')}) AS rc,
+      (SELECT x.id FROM recipes x WHERE x.restaurant_id = ps.restaurant_id
+         AND ${NORM('x.name')} = ${NORM('ps.product_name')} LIMIT 1) AS rid
+    WHERE m.item_id IS NULL AND m.recipe_id IS NULL
+  ) n ON TRUE
+  LEFT JOIN LATERAL (
+    -- Same rules as the importer: a mapping first, then a single item with
+    -- that name, then a single recipe; 2+ matches (or item AND recipe) = unresolved.
+    SELECT COALESCE(m.item_id, CASE WHEN n.ic = 1 AND n.rc = 0 THEN n.iid END) AS item_id,
+           COALESCE(m.recipe_id, CASE WHEN n.rc = 1 AND n.ic = 0 THEN n.rid END) AS recipe_id
+  ) e ON TRUE
+  LEFT JOIN items it ON it.id = e.item_id
   LEFT JOIN categories ic ON ic.id = it.category_id
-  LEFT JOIN recipes rc ON rc.id = m.recipe_id
+  LEFT JOIN recipes rc ON rc.id = e.recipe_id
   LEFT JOIN recipe_categories rcc ON rcc.id = rc.category_id
 `;
 
@@ -52,9 +71,9 @@ async function buildWhere(restaurantId, q) {
 
   const cat = q.category;
   if (cat === 'unmapped') {
-    where.push(`m.item_id IS NULL AND m.recipe_id IS NULL`);
+    where.push(`e.item_id IS NULL AND e.recipe_id IS NULL`);
   } else if (cat === 'recipes-uncategorised') {
-    where.push(`m.recipe_id IS NOT NULL AND rc.category_id IS NULL`);
+    where.push(`e.recipe_id IS NOT NULL AND rc.category_id IS NULL`);
   } else if (isUuid(cat)) {
     const inv = await query(`SELECT 1 FROM categories WHERE id = $1 AND restaurant_id = $2`, [cat, restaurantId]);
     if (inv.rows.length) where.push(`it.category_id = ${add(cat)}`);
@@ -72,10 +91,10 @@ const SELECT_SQL = `
          ps.unit,
          ps.sales_import_id AS "importId",
          u.name AS "importedByName",
-         CASE WHEN m.item_id IS NOT NULL THEN 'inventory' WHEN m.recipe_id IS NOT NULL THEN 'recipe' ELSE 'unmapped' END AS "matchedType",
+         CASE WHEN e.item_id IS NOT NULL THEN 'inventory' WHEN e.recipe_id IS NOT NULL THEN 'recipe' ELSE 'unmapped' END AS "matchedType",
          COALESCE(it.name, rc.name) AS "matchedName",
-         CASE WHEN m.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
-              WHEN m.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe')
+         CASE WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
+              WHEN e.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe')
               ELSE 'Unmapped' END AS "categoryName"
 `;
 
