@@ -3993,6 +3993,53 @@ details[open] > .config-group-label::after {
      iPhone home-indicator safe area) so the last field can always
      scroll fully into view. */
   padding-bottom: calc(env(safe-area-inset-bottom) + 72px + var(--space-4));
+  /* .container widens to 1200px on desktop for list/grid pages - this
+     is a single-column form, so cap it narrower regardless, overriding
+     that rule (same specificity, later in source order). */
+  max-width: 720px;
+}
+
+.sales-name-row {
+  display: grid;
+  gap: var(--space-2);
+  align-items: end;
+  margin-top: var(--space-2);
+}
+
+.sales-name-row--plain {
+  grid-template-columns: 1fr auto;
+}
+
+.sales-name-row--sized {
+  grid-template-columns: 120px 140px 1fr auto;
+}
+
+.sales-name-row .sn-remove {
+  min-height: var(--tap);
+  min-width: var(--tap);
+  flex: none;
+  padding: 0;
+}
+
+@media (max-width: 480px) {
+  .sales-name-row--sized {
+    grid-template-columns: 1fr 1fr var(--tap);
+    grid-template-areas:
+      "vol unit remove"
+      "name name name";
+  }
+  .sales-name-row--sized .sn-volume-field {
+    grid-area: vol;
+  }
+  .sales-name-row--sized .sn-unit-field {
+    grid-area: unit;
+  }
+  .sales-name-row--sized .sn-remove {
+    grid-area: remove;
+  }
+  .sales-name-row--sized .sn-name-field {
+    grid-area: name;
+  }
 }
 
 .item-page-bottombar {
@@ -4010,6 +4057,15 @@ details[open] > .config-group-label::after {
 
 .item-page-bottombar .modal-actions {
   margin-top: 0;
+}
+
+/* Every input/select on the item page at least 44px tall and 16px type
+   (iOS zooms the page on focus below that) - scoped here rather than
+   on the shared .field-input/.field-select rule other pages also use. */
+#pageItem .field-input,
+#pageItem .field-select {
+  min-height: var(--tap);
+  font-size: 16px;
 }
 
 /* ==================================================================

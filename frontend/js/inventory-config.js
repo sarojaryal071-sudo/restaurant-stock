@@ -77,7 +77,7 @@ function eiBuildVolumeUnitOptionsHtml(selected) {
     html += `<option value="${u}"${selected === u ? ' selected' : ''}>${u}</option>`;
   });
   if (itemUnit && !['ml', 'cl', 'dl', 'l'].includes(itemUnit.toLowerCase())) {
-    html += `<option value="${escapeHtml(itemUnit)}"${selected === itemUnit ? ' selected' : ''}>${escapeHtml(itemUnit)} (counted)</option>`;
+    html += `<option value="${escapeHtml(itemUnit)}"${selected === itemUnit ? ' selected' : ''}>${escapeHtml(itemUnit)}</option>`;
   }
   return html;
 }
@@ -145,15 +145,15 @@ function renderEditItemSalesNames() {
 
   list.innerHTML = eiSalesNames.map((row, idx) => {
     const rowHtml = eiSalesSizedMode
-      ? `<div class="config-row" style="grid-template-columns:84px 96px 1fr auto;align-items:end;gap:var(--space-2);margin-top:var(--space-2);">
-          <div><label class="field-label">Volume</label><input class="field-input sn-volume" data-idx="${idx}" type="number" min="0" step="0.01" placeholder="e.g. 16" value="${row.salesVolume !== null && row.salesVolume !== undefined ? row.salesVolume : ''}"></div>
-          <div><label class="field-label">Unit</label><select class="field-select sn-unit" data-idx="${idx}">${eiBuildVolumeUnitOptionsHtml(row.salesVolumeUnit)}</select></div>
-          <div><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis 16 cl" value="${escapeHtml(row.sourceProductName || '')}"></div>
-          <button class="btn btn-ghost btn-small sn-remove" data-idx="${idx}" type="button" aria-label="Remove" style="min-height:44px;min-width:44px;">✕</button>
+      ? `<div class="sales-name-row sales-name-row--sized">
+          <div class="sn-volume-field"><label class="field-label">Volume</label><input class="field-input sn-volume" data-idx="${idx}" type="number" min="0" step="0.01" placeholder="e.g. 16" value="${row.salesVolume !== null && row.salesVolume !== undefined ? row.salesVolume : ''}"></div>
+          <div class="sn-unit-field"><label class="field-label">Unit</label><select class="field-select sn-unit" data-idx="${idx}">${eiBuildVolumeUnitOptionsHtml(row.salesVolumeUnit)}</select></div>
+          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis 16 cl" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <button class="btn btn-ghost sn-remove" data-idx="${idx}" type="button" aria-label="Remove">✕</button>
         </div>`
-      : `<div class="config-row" style="grid-template-columns:1fr auto;align-items:end;gap:var(--space-2);margin-top:var(--space-2);">
-          <div><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis Bottle" value="${escapeHtml(row.sourceProductName || '')}"></div>
-          <button class="btn btn-ghost btn-small sn-remove" data-idx="${idx}" type="button" aria-label="Remove" style="min-height:44px;min-width:44px;">✕</button>
+      : `<div class="sales-name-row sales-name-row--plain">
+          <div class="sn-name-field"><label class="field-label">Sales name</label><input class="field-input sn-name" data-idx="${idx}" type="text" maxlength="80" placeholder="e.g. R Quadis Bottle" value="${escapeHtml(row.sourceProductName || '')}"></div>
+          <button class="btn btn-ghost sn-remove" data-idx="${idx}" type="button" aria-label="Remove">✕</button>
         </div>`;
 
     return `${rowHtml}<div class="field-help sn-example" data-idx="${idx}" style="margin-top:4px;">${eiRowExampleHtml(row)}</div>`;
