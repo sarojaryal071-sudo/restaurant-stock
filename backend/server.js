@@ -20,6 +20,7 @@ const stockIntakeActions = require('./src/stockIntake/stockIntake.actions');
 const productBarcodeActions = require('./src/productBarcode/productBarcode.actions');
 const packageActions = require('./src/inventoryPackages/package.actions');
 const taxRateActions = require('./src/taxRates/taxRates.actions');
+const recipeCategoryActions = require('./src/recipeCategories/recipeCategories.actions');
 
 const app = express();
 
@@ -237,6 +238,24 @@ app.all('/api', async (req, res, next) => {
       case 'deleteRecipe':
         requireAuth(req, res, () => {
           requirePermission('recipes', 'delete')(req, res, () => recipes.deleteRecipe(req, res));
+        });
+        break;
+      case 'listRecipeCategories':
+        requireAuth(req, res, () => recipeCategoryActions.list(req, res));
+        break;
+      case 'createRecipeCategory':
+        requireAuth(req, res, () => {
+          requirePermission('recipes', 'create')(req, res, () => recipeCategoryActions.create(req, res));
+        });
+        break;
+      case 'renameRecipeCategory':
+        requireAuth(req, res, () => {
+          requirePermission('recipes', 'edit')(req, res, () => recipeCategoryActions.rename(req, res));
+        });
+        break;
+      case 'deleteRecipeCategory':
+        requireAuth(req, res, () => {
+          requirePermission('recipes', 'edit')(req, res, () => recipeCategoryActions.remove(req, res));
         });
         break;
       case 'recordSale':

@@ -2,7 +2,11 @@
 
 async function loadRecipes() {
   try {
-    const d = await api.listRecipes();
+    const [d, cats] = await Promise.all([
+      api.listRecipes(),
+      api.listRecipeCategories().catch(() => ({ categories: [] }))
+    ]);
+    recipeState.categories = (cats && Array.isArray(cats.categories)) ? cats.categories : [];
     recipeState.recipes = (d && Array.isArray(d.recipes)) ? d.recipes : (d && Array.isArray(d) ? d : []);
     renderRecipes();
     // Preload costing for every recipe as part of this same load, same
@@ -36,7 +40,12 @@ function renderRecipes() {
   const root = document.getElementById('recipesRoot');
   root.innerHTML = '';
   const sorted = [...recipeState.recipes].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  sorted.forEach(r => root.appendChild(renderRecipeCard(r)));
+  sorted.forEach(r => {
+    const card = renderRecipeCard(r);
+    card.dataset.categoryId = r.categoryId || '';
+    root.appendChild(card);
+  });
+  renderRecipeCategoryBar();
   document.getElementById('recipesEmptyHero').classList.toggle('show', recipeState.recipes.length === 0);
   applyRecipeSearch();
 }
@@ -514,13 +523,16 @@ function applyRecipeSearch() {
   const q = rsInput.value.trim().toLowerCase();
   const root = document.getElementById('recipesRoot');
   let any = false;
+  const f = recipeState.filter;
   root.querySelectorAll('.cat-card').forEach(card => {
     const nm = card.dataset.recipeName || '';
-    const m = !q || nm.includes(q);
+    const cid = card.dataset.categoryId || '';
+    const inCat = f === 'all' || (f === 'none' ? !cid : cid === f);
+    const m = inCat && (!q || nm.includes(q));
     card.classList.toggle('is-empty-search', !m);
     if (m) any = true;
   });
-  document.getElementById('recipeEmptyState').classList.toggle('show', q && !any);
+  document.getElementById('recipeEmptyState').classList.toggle('show', !!(q || recipeState.filter !== 'all') && !any && recipeState.recipes.length > 0);
 }
 
 function delRecipe(r) {
@@ -711,6 +723,7 @@ document.getElementById('addIngredientBtn').addEventListener('click', () => ril.
 
 function openRecipeModal(recipe = null) {
   editingRecipeId = recipe ? recipe.id : null;
+  fillRecipeCategorySelect(recipe ? recipe.categoryId || '' : '');
   rmt.textContent = recipe ? 'Edit Recipe' : 'Add Recipe';
   rn.value = recipe ? recipe.name || '' : '';
   rg.value = recipe ? recipe.glass || '' : '';
@@ -749,7 +762,7 @@ rmf.addEventListener('click', async () => {
     }
   });
   if (ings.length === 0) { toast('Add at least one ingredient.', true); return; }
-  const payload = { name, glass: rg.value.trim(), method: rm.value.trim(), garnish: rgr.value.trim(), ingredients: ings };
+  const payload = { name, glass: rg.value.trim(), method: rm.value.trim(), garnish: rgr.value.trim(), ingredients: ings, categoryId: document.getElementById('recipeCategorySelect').value || null };
   rmf.disabled = true;
   rmf.textContent = 'Saving…';
   try {
@@ -770,6 +783,167 @@ rmf.addEventListener('click', async () => {
     rmf.textContent = 'Save Recipe';
   }
 });
+
+// ---------------------------------------------------------------
+// Recipe categories (user-managed): filter chips, select, modals
+// ---------------------------------------------------------------
+function renderRecipeCategoryBar() {
+  const bar = document.getElementById('recipeCategoryBar');
+  if (!bar) return;
+  const cats = recipeState.categories;
+  const uncategorised = recipeState.recipes.filter(r => !r.categoryId).length;
+  if (!cats.length && !can('recipes', 'create')) { bar.innerHTML = ''; return; }
+  if (recipeState.filter !== 'all' && recipeState.filter !== 'none' && !cats.some(c => c.id === recipeState.filter)) {
+    recipeState.filter = 'all';
+  }
+  const chip = (key, label, n) =>
+    `<button class="chip${recipeState.filter === key ? ' active' : ''}" data-filter="${escapeHtml(key)}" type="button">${escapeHtml(label)} <span class="chip-count">${n}</span></button>`;
+  let html = chip('all', 'All', recipeState.recipes.length);
+  cats.forEach(c => { html += chip(c.id, c.name, recipeState.recipes.filter(r => r.categoryId === c.id).length); });
+  if (cats.length && uncategorised) html += chip('none', 'Uncategorised', uncategorised);
+  if (can('recipes', 'edit') || can('recipes', 'create')) {
+    html += '<button class="btn btn-ghost btn-small" id="recipeManageCategoriesBtn" type="button">Manage categories</button>';
+  }
+  bar.innerHTML = html;
+  bar.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    recipeState.filter = b.dataset.filter;
+    renderRecipeCategoryBar();
+    applyRecipeSearch();
+  }));
+  const mb = document.getElementById('recipeManageCategoriesBtn');
+  if (mb) mb.addEventListener('click', openManageRecipeCategories);
+}
+
+function fillRecipeCategorySelect(selectedId) {
+  const sel = document.getElementById('recipeCategorySelect');
+  sel.innerHTML = '<option value="">Uncategorised</option>' +
+    recipeState.categories.map(c => `<option value="${escapeHtml(c.id)}"${c.id === selectedId ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+}
+
+// One small centred modal for both "new category" and "rename".
+function ensureCategoryNameModal() {
+  let ov = document.getElementById('recipeCatNameOverlay');
+  if (ov) return ov;
+  ov = document.createElement('div');
+  ov.className = 'modal-overlay';
+  ov.id = 'recipeCatNameOverlay';
+  ov.setAttribute('data-no-dismiss', '');
+  ov.innerHTML = `<div class="modal-card" style="max-width:380px">
+    <div class="modal-title" id="recipeCatNameTitle">New category</div>
+    <label class="field-label" for="recipeCatNameInput">Name</label>
+    <input class="field-input" id="recipeCatNameInput" type="text" maxlength="60" autocomplete="off">
+    <div class="modal-actions" style="margin-top:var(--space-4)">
+      <button class="btn btn-ghost" id="recipeCatNameCancel" type="button">Cancel</button>
+      <button class="btn btn-gold" id="recipeCatNameSave" type="button">Save</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  return ov;
+}
+
+// onSaved(result) runs after a successful save; existing = category being renamed.
+function openCategoryNameModal(existing, onSaved) {
+  const ov = ensureCategoryNameModal();
+  const input = document.getElementById('recipeCatNameInput');
+  const save = document.getElementById('recipeCatNameSave');
+  const cancel = document.getElementById('recipeCatNameCancel');
+  const initial = existing ? existing.name : '';
+  document.getElementById('recipeCatNameTitle').textContent = existing ? 'Rename category' : 'New category';
+  input.value = initial;
+  const close = () => closeModal(ov);
+  cancel.onclick = () => {
+    if (input.value.trim() !== initial.trim()) {
+      openConfirm('Discard changes?', 'The category name has not been saved.', close, 'Discard', 'Keep editing');
+    } else close();
+  };
+  save.onclick = async () => {
+    const name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    save.disabled = true;
+    try {
+      const r = existing
+        ? await api.renameRecipeCategory(existing.id, name)
+        : await api.createRecipeCategory(name);
+      close();
+      await onSaved(r);
+    } catch (e) {
+      toast(e.message || 'Could not save category.', true);
+    } finally {
+      save.disabled = false;
+    }
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter') save.click(); };
+  openModal(ov);
+  setTimeout(() => input.focus(), 250);
+}
+
+async function reloadRecipeCategories() {
+  const cats = await api.listRecipeCategories();
+  recipeState.categories = (cats && cats.categories) || [];
+}
+
+document.getElementById('recipeNewCategoryBtn').addEventListener('click', () => {
+  openCategoryNameModal(null, async (r) => {
+    await reloadRecipeCategories();
+    const id = r && r.category ? r.category.id : '';
+    fillRecipeCategorySelect(id);
+    renderRecipeCategoryBar();
+    toast('Category added.');
+  });
+});
+
+function openManageRecipeCategories() {
+  let ov = document.getElementById('recipeCatManageOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'recipeCatManageOverlay';
+    ov.innerHTML = `<div class="modal-card" style="max-width:420px">
+      <div class="modal-title">Recipe categories</div>
+      <div id="recipeCatManageList"></div>
+      <div class="modal-actions" style="margin-top:var(--space-4)">
+        <button class="btn btn-ghost" id="recipeCatManageAdd" type="button">+ New category</button>
+        <button class="btn btn-gold" id="recipeCatManageClose" type="button">Done</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    document.getElementById('recipeCatManageClose').addEventListener('click', () => closeModal(ov));
+    document.getElementById('recipeCatManageAdd').addEventListener('click', () => {
+      openCategoryNameModal(null, async () => { await reloadRecipeCategories(); renderManageList(); renderRecipeCategoryBar(); });
+    });
+  }
+  const renderManageList = () => {
+    const list = document.getElementById('recipeCatManageList');
+    if (!recipeState.categories.length) {
+      list.innerHTML = '<div class="field-help">No categories yet.</div>';
+      return;
+    }
+    list.innerHTML = recipeState.categories.map(c => `
+      <div class="recipe-cat-manage-row" data-id="${escapeHtml(c.id)}">
+        <div class="recipe-cat-manage-name">${escapeHtml(c.name)} <span class="chip-count">${c.recipeCount}</span></div>
+        <button class="btn btn-ghost btn-small rc-rename" type="button">Rename</button>
+        <button class="btn btn-ghost btn-small rc-delete" type="button">Delete</button>
+      </div>`).join('');
+    list.querySelectorAll('.recipe-cat-manage-row').forEach(row => {
+      const cat = recipeState.categories.find(c => c.id === row.dataset.id);
+      row.querySelector('.rc-rename').addEventListener('click', () => {
+        openCategoryNameModal(cat, async () => { await reloadRecipeCategories(); await loadRecipes(); renderManageList(); });
+      });
+      row.querySelector('.rc-delete').addEventListener('click', () => {
+        openConfirm('Delete category?', `Delete "${escapeHtml(cat.name)}"? Recipes are not deleted.`, async () => {
+          try {
+            await api.deleteRecipeCategory(cat.id);
+            await reloadRecipeCategories();
+            renderManageList();
+            renderRecipeCategoryBar();
+          } catch (e) {
+            toast(e.message || 'Could not delete category.', true);
+          }
+        }, 'Delete');
+      });
+    });
+  };
+  renderManageList();
+  openModal(ov);
+}
 
 window.loadRecipes = loadRecipes;
 window.loadRecipeCostsFor = loadRecipeCostsFor;

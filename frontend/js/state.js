@@ -33,7 +33,7 @@ let restaurantData = null;
 // costs: recipe id -> last-loaded getRecipeCost() response, populated as
 // part of the normal recipe load lifecycle (see loadRecipeCostsFor in
 // recipes.js) rather than fetched on demand per Cost-tab click.
-let recipeState = { recipes: [], costs: {} };
+let recipeState = { recipes: [], costs: {}, categories: [], filter: 'all' };
 let editingRecipeId = null;
 let currentPage = 'inventory';
 let pendingAllocations = [];

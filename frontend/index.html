@@ -197,6 +197,7 @@
           <input type="text" class="search-input" id="recipeSearchInput" placeholder="Search recipes…"
             autocomplete="off">
         </div>
+        <div class="chip-row" id="recipeCategoryBar"></div>
         <div class="empty-hero" id="recipesEmptyHero">
           <div class="empty-hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
               <path d="M8 3h8l1 6a4 4 0 0 1-8 0L8 3z" />
@@ -444,6 +445,11 @@
       <div class="modal-title" id="recipeModalTitle">Add Recipe</div>
       <label class="field-label" for="recipeName">Recipe Name</label><input class="field-input" id="recipeName"
         type="text" maxlength="80" placeholder="e.g. Margarita">
+      <label class="field-label" for="recipeCategorySelect">Category</label>
+      <div class="recipe-category-field">
+        <select class="field-select" id="recipeCategorySelect"></select>
+        <button class="btn btn-ghost btn-small" id="recipeNewCategoryBtn" type="button">+ New category</button>
+      </div>
       <label class="field-label" for="recipeGlass">Glass</label><input class="field-input" id="recipeGlass" type="text"
         maxlength="60" placeholder="e.g. Cocktail Glass">
       <label class="field-label" for="recipeMethod">Method</label><textarea class="field-input" id="recipeMethod"

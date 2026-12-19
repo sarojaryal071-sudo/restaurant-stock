@@ -106,6 +106,18 @@ async function runMigrations() {
     `);
     // Add restaurant_id if missing (migration for existing databases)
     await tx(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES restaurants(id);`);
+    // User-managed recipe categories (no seed rows).
+    await tx(`
+      CREATE TABLE IF NOT EXISTS recipe_categories (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id),
+        name TEXT NOT NULL,
+        sort_order INTEGER DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS idx_recipe_categories_name ON recipe_categories (restaurant_id, lower(name));`);
+    await tx(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS category_id UUID REFERENCES recipe_categories(id);`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_recipes_restaurant ON recipes(restaurant_id);`);
 
     // --- Recipe Ingredients ---

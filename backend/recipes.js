@@ -1,6 +1,7 @@
 const { v4: uuidv4 } = require('uuid');
 const { query, transaction } = require('./database');
 const { writeLog } = require('./inventory');
+const recipeCategories = require('./src/recipeCategories/recipeCategories.actions');
 
 // -------------------------------------------------------------------
 // Volume conversion helpers
@@ -106,15 +107,24 @@ async function enrichIngredients(ingredients) {
   return enriched;
 }
 
+async function categoryNameOf(categoryId) {
+  if (!categoryId) return null;
+  const r = await query(`SELECT name FROM recipe_categories WHERE id = $1`, [categoryId]);
+  return r.rows.length ? r.rows[0].name : null;
+}
+
 // -------------------------------------------------------------------
 // createRecipe
 // -------------------------------------------------------------------
 async function createRecipe(req, res) {
   const { restaurantId, userId } = req.auth;
-  const { name, description, glass, method, garnish, ingredients } = req.body;
+  const { name, description, glass, method, garnish, ingredients, categoryId } = req.body;
 
   if (!name || !String(name).trim()) {
     return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe name is required' });
+  }
+  if (!(await recipeCategories.categoryBelongsToRestaurant(categoryId, restaurantId))) {
+    return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe category not found' });
   }
 
   const recipeId = uuidv4();
@@ -122,9 +132,9 @@ async function createRecipe(req, res) {
   try {
     await transaction(async (tx) => {
       await tx(
-        `INSERT INTO recipes (id, restaurant_id, name, description, glass, method, garnish, is_active, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, NOW(), NOW())`,
-        [recipeId, restaurantId, String(name).trim(), description || '', glass || '', method || '', garnish || '']
+        `INSERT INTO recipes (id, restaurant_id, name, description, glass, method, garnish, is_active, created_at, updated_at, category_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, NOW(), NOW(), $8)`,
+        [recipeId, restaurantId, String(name).trim(), description || '', glass || '', method || '', garnish || '', categoryId || null]
       );
 
       if (Array.isArray(ingredients)) {
@@ -173,17 +183,21 @@ async function createRecipe(req, res) {
 // -------------------------------------------------------------------
 async function updateRecipe(req, res) {
   const { restaurantId, userId } = req.auth;
-  const { recipeId, name, description, glass, method, garnish, isActive, ingredients } = req.body;
+  const { recipeId, name, description, glass, method, garnish, isActive, ingredients, categoryId } = req.body;
 
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
 
   try {
     const existing = await query(`SELECT id FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Recipe not found' });
+    if (!(await recipeCategories.categoryBelongsToRestaurant(categoryId, restaurantId))) {
+      return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe category not found' });
+    }
 
     await transaction(async (tx) => {
       await tx(
         `UPDATE recipes SET
+           category_id = CASE WHEN $9::boolean THEN $10::uuid ELSE category_id END,
            name = COALESCE($1, name),
            description = COALESCE($2, description),
            glass = COALESCE($3, glass),
@@ -200,7 +214,9 @@ async function updateRecipe(req, res) {
           garnish !== undefined ? garnish : null,
           isActive !== undefined ? !!isActive : null,
           recipeId,
-          restaurantId
+          restaurantId,
+          categoryId !== undefined,
+          categoryId || null
         ]
       );
 
@@ -300,6 +316,8 @@ async function getRecipe(req, res) {
         method: recipe.rows[0].method,
         garnish: recipe.rows[0].garnish,
         isActive: recipe.rows[0].is_active,
+        categoryId: recipe.rows[0].category_id || null,
+        categoryName: await categoryNameOf(recipe.rows[0].category_id),
         createdAt: recipe.rows[0].created_at,
         updatedAt: recipe.rows[0].updated_at,
         ingredients
@@ -319,8 +337,11 @@ async function listRecipes(req, res) {
 
   try {
     const recipeRows = await query(
-      `SELECT id, name, description, glass, method, garnish, is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM recipes WHERE restaurant_id = $1 ORDER BY name ASC`,
+      `SELECT r.id, r.name, r.description, r.glass, r.method, r.garnish, r.is_active AS "isActive",
+              r.created_at AS "createdAt", r.updated_at AS "updatedAt",
+              r.category_id AS "categoryId", rc.name AS "categoryName"
+       FROM recipes r LEFT JOIN recipe_categories rc ON rc.id = r.category_id
+       WHERE r.restaurant_id = $1 ORDER BY r.name ASC`,
       [restaurantId]
     );
 

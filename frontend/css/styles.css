@@ -4144,3 +4144,58 @@ details[open] > .config-group-label::after {
 .sales-period-box .field-select {
   margin-top: var(--space-2);
 }
+
+/* Recipe categories */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.chip {
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.chip.active {
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+}
+
+.chip-count {
+  font-size: 0.72rem;
+  color: var(--paper-faint);
+}
+
+.recipe-category-field {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.recipe-category-field .field-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.recipe-cat-manage-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.recipe-cat-manage-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
