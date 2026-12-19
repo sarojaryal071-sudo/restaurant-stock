@@ -63,25 +63,25 @@ function renderSalesRecordsBlock() {
   host.innerHTML = `
     ${srBlockHeader('Sales records', 'Every imported sales line, filtered by date, product, category or person.', 'srBadge')}
     <div class="sales-block-body">
-      <button class="btn btn-ghost btn-small sr-filters-toggle" id="srFiltersToggle" type="button">Filters</button>
-      <div class="sr-filters" id="srFilters">
-        <div class="chip-row" id="srPresets">
-          <button class="chip" data-preset="today" type="button">Today</button>
-          <button class="chip" data-preset="yesterday" type="button">Yesterday</button>
-          <button class="chip" data-preset="7days" type="button">Last 7 days</button>
-          <button class="chip" data-preset="month" type="button">This month</button>
+      <div class="filter-bar" id="srFilters">
+        <div class="filter-pair">
+          <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateFrom">From</label><input type="date" class="field-input" id="srDateFrom"></div>
+          <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateTo">To</label><input type="date" class="field-input" id="srDateTo"></div>
         </div>
-        <div class="sales-period-row">
-          <div><label class="field-label" for="srDateFrom">From</label><input type="date" class="field-input" id="srDateFrom"></div>
-          <div><label class="field-label" for="srDateTo">To</label><input type="date" class="field-input" id="srDateTo"></div>
+        <input type="text" class="field-input" id="srSearch" placeholder="Search product name" aria-label="Search product" autocomplete="off">
+        <div class="filter-pair stack-narrow">
+          <div class="filter-field"><label class="field-label" for="srCategory">Category</label><select class="field-select" id="srCategory"><option value="">All categories</option></select></div>
+          <div class="filter-field"><label class="field-label" for="srStaff">Person</label><select class="field-select" id="srStaff"><option value="">Everyone</option></select></div>
         </div>
-        <label class="field-label" for="srSearch">Product</label>
-        <input type="text" class="field-input" id="srSearch" placeholder="Search product name" autocomplete="off">
-        <div class="sales-period-row">
-          <div><label class="field-label" for="srCategory">Category</label><select class="field-select" id="srCategory"><option value="">All categories</option></select></div>
-          <div><label class="field-label" for="srStaff">Person</label><select class="field-select" id="srStaff"><option value="">Everyone</option></select></div>
+        <div class="filter-actions">
+          <div class="chip-row" id="srPresets">
+            <button class="chip" data-preset="today" type="button">Today</button>
+            <button class="chip" data-preset="yesterday" type="button">Yesterday</button>
+            <button class="chip" data-preset="7days" type="button">Last 7 days</button>
+            <button class="chip" data-preset="month" type="button">This month</button>
+          </div>
+          <button class="filter-clear" id="srClear" type="button">Clear filters</button>
         </div>
-        <button class="btn btn-ghost btn-small" id="srClear" type="button">Clear filters</button>
       </div>
       <div class="chip-row" id="srChips"></div>
       <div class="sr-table-wrap" id="srTableWrap"></div>
@@ -131,14 +131,19 @@ async function loadSalesRecordOptions() {
   } catch (e) { /* filters still work without the option lists */ }
 }
 
+function srSyncDates() {
+  document.querySelectorAll('#srFilters input[type="date"]').forEach(i => i.syncEmpty && i.syncEmpty());
+}
+
 function wireSalesRecords() {
   const $ = (id) => document.getElementById(id);
   const refresh = () => { srState.page = 1; reloadSalesRecords(); };
-  $('srFiltersToggle').addEventListener('click', () => $('srFilters').classList.toggle('open'));
+  initFilterDates($('srFilters'));
   $('srPresets').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
     [srState.dateFrom, srState.dateTo] = srPresetRange(b.dataset.preset);
     $('srDateFrom').value = srState.dateFrom;
     $('srDateTo').value = srState.dateTo;
+    srSyncDates();
     refresh();
   }));
   $('srDateFrom').addEventListener('change', (e) => { srState.dateFrom = e.target.value; refresh(); });
@@ -153,6 +158,7 @@ function wireSalesRecords() {
     Object.assign(srState, { dateFrom: '', dateTo: '', search: '', category: '', staffId: '' });
     $('srDateFrom').value = ''; $('srDateTo').value = ''; $('srSearch').value = '';
     $('srCategory').value = ''; $('srStaff').value = '';
+    srSyncDates();
     refresh();
   });
   $('srPrev').addEventListener('click', () => { if (srState.page > 1) { srState.page--; reloadSalesRecords(); } });
@@ -195,7 +201,7 @@ function renderSalesRecordChips() {
     `<button class="chip active" data-clear="${k}" type="button">${escapeHtml(label)} &times;</button>`).join('');
   chips.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.clear;
-    if (k === 'dates') { srState.dateFrom = ''; srState.dateTo = ''; document.getElementById('srDateFrom').value = ''; document.getElementById('srDateTo').value = ''; }
+    if (k === 'dates') { srState.dateFrom = ''; srState.dateTo = ''; document.getElementById('srDateFrom').value = ''; document.getElementById('srDateTo').value = ''; srSyncDates(); }
     else { srState[k] = ''; const map = { search: 'srSearch', category: 'srCategory', staffId: 'srStaff' }; document.getElementById(map[k]).value = ''; }
     srState.page = 1;
     reloadSalesRecords();

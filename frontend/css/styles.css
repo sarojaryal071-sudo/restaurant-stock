@@ -38,6 +38,13 @@
   --space-4: clamp(18px, 3vw, 28px);
   --space-5: clamp(26px, 4.5vw, 42px);
   --tap: 44px;
+  /* Fluid type + control sizing: each clamp's max is the desktop value. */
+  --fs-xs: clamp(0.68rem, 2.1vw, 0.72rem);
+  --fs-sm: clamp(0.74rem, 2.3vw, 0.8rem);
+  --fs-base: clamp(0.84rem, 2.5vw, 0.9rem);
+  --fs-lg: clamp(0.95rem, 2.8vw, 1rem);
+  --fs-xl: clamp(1.15rem, 3.6vw, 1.3rem);
+  --control-h: clamp(44px, 11.5vw, 48px);
   --nav-height: 60px;
 
   /* ---- restrained neomorphic shadows (theme-aware) ---- */
@@ -1848,7 +1855,7 @@ button {
   border-radius: var(--radius-sm);
   padding: clamp(10px, 2.6vw, 12px) clamp(10px, 3vw, 14px);
   color: var(--paper);
-  font-size: clamp(0.85rem, 2.4vw, 0.95rem);
+  font-size: var(--fs-lg);
   box-shadow: var(--shadow-inset);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
@@ -1887,12 +1894,19 @@ textarea.field-input {
 .btn {
   flex: 1;
   min-width: 0;
-  min-height: var(--tap);
+  min-height: var(--control-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
+  padding-block: 0;
+  padding-inline: var(--space-3);
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   border: none;
   cursor: pointer;
   font-weight: 700;
-  font-size: clamp(0.78rem, 2.6vw, 0.9rem);
+  font-size: var(--fs-base);
   transition: transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1932,8 +1946,8 @@ textarea.field-input {
 .btn-small {
   flex: none;
   min-height: 36px;
-  padding: 0 16px;
-  font-size: 0.78rem;
+  padding-inline: var(--space-3);
+  font-size: var(--fs-sm);
 }
 
 @media (max-width: 480px) {
@@ -1941,7 +1955,7 @@ textarea.field-input {
      desktop pointer precision doesn't need it and this class is used
      app-wide (toolbars, Add name/package rows). */
   .btn-small {
-    min-height: var(--tap);
+    min-height: var(--control-h);
   }
 }
 
@@ -3049,7 +3063,7 @@ textarea.field-input {
 .sales-records-table {
   width: 100%;
   border-collapse: collapse;
-  margin-top: var(--space-2);
+  margin: 0;
 }
 
 .sales-records-table th,
@@ -3060,14 +3074,20 @@ textarea.field-input {
 }
 
 .sales-records-table th {
-  font-size: 0.68rem;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--paper-dim);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--charcoal-2);
+  white-space: nowrap;
 }
 
 .sales-records-table td {
-  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-base);
   color: var(--paper);
 }
 
@@ -4156,12 +4176,16 @@ details[open] > .config-group-label::after {
 
 .chip {
   min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
   padding: 0 var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: transparent;
   color: var(--paper-dim);
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   cursor: pointer;
 }
 
@@ -4249,15 +4273,6 @@ details[open] > .config-group-label::after {
   padding: 0 var(--space-3) var(--space-3);
 }
 
-.sr-filters {
-  display: block;
-}
-
-.sr-filters-toggle {
-  display: none;
-  margin-bottom: var(--space-2);
-}
-
 .sr-table-wrap {
   height: 22rem;
   overflow: auto;
@@ -4297,144 +4312,314 @@ details[open] > .config-group-label::after {
   width: auto;
 }
 
-@media (max-width: 480px) {
-  .sr-filters-toggle {
-    display: inline-flex;
-  }
-  .sr-filters {
-    display: none;
-  }
-  .sr-filters.open {
-    display: block;
-  }
-}
 
-/* Sales page clean-up: consistent 44px controls, grid dates, compact tables */
-.sales-block-body .btn-small,
-.sales-block-body .chip,
-.sales-block-body .field-select,
-.sales-block-body .field-input,
-.sr-filters .field-input,
-.sr-filters .field-select {
-  min-height: var(--tap);
-  box-sizing: border-box;
-}
 
-.sales-block-body .btn-small {
-  padding: 0 var(--space-3);
-  font-size: 0.9rem;
-}
-
-.sales-block-body .field-input,
-.sales-block-body .field-select,
-.sr-filters .field-input,
-.sr-filters .field-select {
-  width: 100%;
+/* ---- Shared filter bar (Sales records, Activity Log): always visible ---- */
+.filter-bar {
+  display: grid;
+  gap: var(--space-2);
   min-width: 0;
-  font-size: 16px;
 }
 
-.sr-filters .sales-period-row,
-.sales-period-row {
+.filter-bar > * {
+  min-width: 0;
+}
+
+.filter-bar .filter-pair {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-bottom: var(--space-2);
-}
-
-.sr-filters .sales-period-row > div {
-  min-width: 0;
-}
-
-.sr-filters .field-label {
-  display: block;
-  margin: var(--space-2) 0 4px;
-}
-
-.sr-filters .sales-period-row .field-label {
-  margin-top: 0;
-}
-
-.sr-filters .chip-row {
-  margin: 0 0 var(--space-2);
   gap: var(--space-2);
 }
 
-.sr-filters .chip {
+.filter-bar .filter-field {
+  min-width: 0;
+  position: relative;
+}
+
+.filter-bar .field-label {
+  display: block;
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+}
+
+.filter-bar .field-input,
+.filter-bar .field-select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h);
+  box-sizing: border-box;
+  font-size: max(16px, var(--fs-lg));
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.filter-bar input[type="date"] {
+  display: block;
+  line-height: 1.2;
+}
+
+.filter-bar input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.2em;
+}
+
+/* iOS draws an empty date input as a blank box: show a visible hint */
+.filter-bar .filter-field.date-empty::after {
+  content: attr(data-empty);
+  position: absolute;
+  left: clamp(10px, 3vw, 14px);
+  bottom: 0;
+  height: var(--control-h);
+  display: flex;
+  align-items: center;
+  color: var(--paper-faint);
+  font-size: max(16px, var(--fs-lg));
+  pointer-events: none;
+}
+
+.filter-bar .filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filter-bar .filter-actions .chip-row {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.filter-bar .chip {
+  min-height: 38px;
+  padding-inline: var(--space-3);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
-.sr-filters #srClear,
-.sr-filters #alClear {
-  margin-top: var(--space-3);
+.filter-clear {
+  min-height: 38px;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  background: none;
+  border: none;
+  color: var(--gold-bright);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
+@media (max-width: 340px) {
+  .filter-bar .filter-pair.stack-narrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Footer / pager ---- */
 .sr-footer {
-  display: block;
   margin-top: var(--space-3);
 }
 
 .sr-totals {
   margin-bottom: var(--space-2);
+  font-size: var(--fs-sm);
 }
 
 .sr-pager {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  display: grid;
   gap: var(--space-2);
 }
 
 .sr-pager-nav {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
-.sr-pager-nav .btn-small {
-  width: 100%;
+.sr-pager-nav .btn {
+  flex: 0 0 auto;
+  min-width: 96px;
 }
 
 .sr-page-info {
-  font-size: 0.8rem;
-  color: var(--paper-dim);
+  flex: 1;
+  min-width: 0;
   text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--paper-dim);
   white-space: nowrap;
 }
 
 .sr-pager-extra {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.sr-pager .field-select {
-  width: 100%;
+.sr-pager-extra .field-select {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 9.5rem;
+  min-height: var(--control-h);
+  font-size: max(16px, var(--fs-lg));
 }
 
 .sr-nowrap {
   white-space: nowrap;
 }
 
+.sr-table-wrap {
+  position: relative;
+}
+
 .sr-compact th,
 .sr-compact td,
 .sr-table-wrap .sales-records-table th,
 .sr-table-wrap .sales-records-table td {
-  padding: 8px 8px;
+  padding: 8px 6px;
 }
 
 .sales-block-summary {
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-3);
 }
 
-.sales-block-text {
-  gap: 4px;
+.sales-block-title {
+  font-size: var(--fs-lg);
+}
+
+.sales-block-desc {
+  font-size: var(--fs-xs);
 }
 
 .sales-block-badge {
   flex: none;
+  font-size: var(--fs-sm);
 }
 
 .sales-block-body > .field-help {
   margin-bottom: var(--space-2);
+}
+
+/* ---- Activity Log: tappable rows ---- */
+.al-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  cursor: pointer;
+}
+
+.al-list {
+  display: none;
+}
+
+.al-list .al-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.al-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.al-item-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.al-item-action {
+  font-weight: 700;
+  font-size: var(--fs-base);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.al-item-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--paper-dim);
+  white-space: nowrap;
+}
+
+.al-item-sub {
+  font-size: var(--fs-sm);
+  color: var(--paper-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.al-chevron {
+  flex: none;
+  color: var(--paper-faint);
+}
+
+.al-table tbody tr {
+  cursor: pointer;
+}
+
+.al-table tbody tr:hover,
+.al-table tbody tr:focus-visible {
+  background: var(--charcoal-3);
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .al-table-only {
+    display: none;
+  }
+  .al-list {
+    display: block;
+  }
+}
+
+.al-detail dl {
+  margin: 0 0 var(--space-3);
+}
+
+.al-detail dt {
+  font-size: var(--fs-xs);
+  color: var(--paper-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-top: var(--space-2);
+}
+
+.al-detail dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-base);
+}
+
+.al-detail table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.al-detail th,
+.al-detail td {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.al-detail th {
+  color: var(--paper-faint);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+}
+
+.al-detail td.num {
+  text-align: right;
+  white-space: nowrap;
 }

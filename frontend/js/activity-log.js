@@ -36,19 +36,17 @@ function showActivityLogDetail() {
   const content = document.getElementById('settingsDetailContent');
   if (!content) return;
   content.innerHTML = `
-    <button class="btn btn-ghost btn-small sr-filters-toggle" id="alFiltersToggle" type="button">Filters</button>
-    <div class="sr-filters" id="alFilters">
-      <div class="sales-period-row">
-        <div><label class="field-label" for="alDateFrom">From</label><input type="date" class="field-input" id="alDateFrom"></div>
-        <div><label class="field-label" for="alDateTo">To</label><input type="date" class="field-input" id="alDateTo"></div>
+    <div class="filter-bar" id="alFilters">
+      <div class="filter-pair">
+        <div class="filter-field" data-empty="Any date"><label class="field-label" for="alDateFrom">From</label><input type="date" class="field-input" id="alDateFrom"></div>
+        <div class="filter-field" data-empty="Any date"><label class="field-label" for="alDateTo">To</label><input type="date" class="field-input" id="alDateTo"></div>
       </div>
-      <div class="sales-period-row">
-        <div><label class="field-label" for="alUser">Person</label><select class="field-select" id="alUser"><option value="">Everyone</option></select></div>
-        <div><label class="field-label" for="alAction">Action</label><select class="field-select" id="alAction"><option value="">All actions</option></select></div>
+      <input type="text" class="field-input" id="alSearch" placeholder="Search details" aria-label="Search details" autocomplete="off">
+      <div class="filter-pair stack-narrow">
+        <div class="filter-field"><label class="field-label" for="alUser">Person</label><select class="field-select" id="alUser"><option value="">Everyone</option></select></div>
+        <div class="filter-field"><label class="field-label" for="alAction">Action</label><select class="field-select" id="alAction"><option value="">All actions</option></select></div>
       </div>
-      <label class="field-label" for="alSearch">Search details</label>
-      <input type="text" class="field-input" id="alSearch" placeholder="Search" autocomplete="off">
-      <button class="btn btn-ghost btn-small" id="alClear" type="button" style="margin-top:var(--space-2);">Clear filters</button>
+      <div class="filter-actions"><button class="filter-clear" id="alClear" type="button">Clear filters</button></div>
     </div>
     <div class="sr-table-wrap" id="alTableWrap"></div>
     <div class="sr-footer">
@@ -68,7 +66,7 @@ function showActivityLogDetail() {
     </div>`;
   const $ = (id) => document.getElementById(id);
   const refresh = () => { alState.page = 1; loadActivityLog(); };
-  $('alFiltersToggle').addEventListener('click', () => $('alFilters').classList.toggle('open'));
+  initFilterDates($('alFilters'));
   $('alDateFrom').addEventListener('change', (e) => { alState.dateFrom = e.target.value; refresh(); });
   $('alDateTo').addEventListener('change', (e) => { alState.dateTo = e.target.value; refresh(); });
   $('alUser').addEventListener('change', (e) => { alState.userId = e.target.value; refresh(); });
@@ -80,6 +78,7 @@ function showActivityLogDetail() {
   $('alClear').addEventListener('click', () => {
     Object.assign(alState, { dateFrom: '', dateTo: '', userId: '', action: '', search: '' });
     ['alDateFrom', 'alDateTo', 'alSearch', 'alUser', 'alAction'].forEach(id => { $(id).value = ''; });
+    $('alFilters').querySelectorAll('input[type="date"]').forEach(i => i.syncEmpty && i.syncEmpty());
     refresh();
   });
   $('alPrev').addEventListener('click', () => { if (alState.page > 1) { alState.page--; loadActivityLog(); } });

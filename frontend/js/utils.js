@@ -195,3 +195,16 @@ window.THEME_KEY = THEME_KEY;
 window.getTheme = getTheme;
 window.setTheme = setTheme;
 window.toggleTheme = toggleTheme;
+
+// Empty date inputs render as a blank box on iOS: flag the wrapper so CSS can show a hint.
+function initFilterDates(root) {
+  if (!root) return;
+  root.querySelectorAll('.filter-field[data-empty] input[type="date"]').forEach(inp => {
+    const sync = () => inp.parentElement.classList.toggle('date-empty', !inp.value);
+    inp.addEventListener('input', sync);
+    inp.addEventListener('change', sync);
+    inp.syncEmpty = sync;
+    sync();
+  });
+}
+window.initFilterDates = initFilterDates;
