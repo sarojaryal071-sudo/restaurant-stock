@@ -129,7 +129,7 @@ app.get('/api/config', async (req, res) => {
     const reasonsRes = await pool.query(
       `SELECT value, display_name AS label, direction, requires_note AS "requiresNote"
        FROM inventory_adjustment_reasons
-       WHERE enabled = TRUE
+       WHERE enabled = TRUE AND COALESCE(is_system, FALSE) = FALSE
        ORDER BY direction, sort_order ASC`
     );
 
@@ -358,6 +358,13 @@ const posSalesImportActions = require('./src/posSalesImport/posSalesImport.actio
 
 const salesRecords = require('./src/posSales/salesRecords');
 const waitingSales = require('./src/posSales/waitingSales');
+const adjustments = require('./adjustments');
+app.get('/api/inventory/adjustments', (req, res) => {
+  requireAuth(req, res, () => requirePermission('inventory', 'view')(req, res, () => adjustments.list(req, res)));
+});
+app.post('/api/inventory/adjustments/:id/reverse', (req, res) => {
+  requireAuth(req, res, () => requirePermission('inventory', 'reverse')(req, res, () => adjustments.reverse(req, res)));
+});
 [['get', 'waiting', 'list'], ['post', 'waiting/preview', 'preview'], ['post', 'waiting/apply', 'apply']].forEach(([method, route, fn]) => {
   app[method](`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {

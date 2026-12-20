@@ -407,7 +407,9 @@ async function runMigrations() {
       ['staff','view','View Staff','Ability to view staff members',18],
       ['staff','create','Create Staff','Ability to create new staff accounts',19],
       ['staff','edit','Edit Staff','Ability to edit staff details',20],
-      ['audit','view','View Activity Log','Ability to view the activity log',21]
+      ['audit','view','View Activity Log','Ability to view the activity log',21],
+      ['inventory','reverse','Reverse Stock Adjustment','Ability to reverse a recorded stock adjustment',22],
+      ['reports','view','View Reports','Ability to view sales and stock reports',23]
     ];
     for (const def of seedDefinitions) {
       await tx(
@@ -539,7 +541,16 @@ async function runMigrations() {
     await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
     await tx(`ALTER TABLE logs ADD COLUMN IF NOT EXISTS meta JSONB;`);
     // Waiting sales: lines not set up yet are kept with no stock effect.
-    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'applied';`);
+    await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;`);
+    await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_by UUID;`);
+    await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversal_note TEXT;`);
+    await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversal_of UUID REFERENCES inventory_adjustments(id);`);
+    await tx(`ALTER TABLE inventory_adjustment_reasons ADD COLUMN IF NOT EXISTS is_system BOOLEAN DEFAULT FALSE;`);
+    // System reason used only by the reverse endpoint: direction 'both' keeps it
+    // out of the increase/decrease dropdowns and out of normal validation.
+    await tx(`INSERT INTO inventory_adjustment_reasons (value, display_name, direction, sort_order, enabled, is_system)
+              VALUES ('reversal', 'Reversal', 'both', 99, TRUE, TRUE) ON CONFLICT (value) DO NOTHING;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'applied';`)
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS waiting_reason TEXT;`);
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS stock_applied_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_by UUID;`);

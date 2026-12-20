@@ -22,6 +22,7 @@ const AL_ACTION_NAMES = {
   CREATE_RECIPE_CATEGORY: 'Recipe category created', RENAME_RECIPE_CATEGORY: 'Recipe category renamed',
   DELETE_RECIPE_CATEGORY: 'Recipe category deleted',
   CREATE_USER: 'User created', UPDATE_USER: 'User updated', DEACTIVATE_USER: 'User deactivated',
+  ADJUSTMENT_REVERSED: 'Stock adjustment reversed', reversal: 'Reversal',
   WAITING_SALES_APPLIED: 'Waiting sales applied', WAITING_SALES_SKIPPED: 'Waiting sales skipped', WAITING_SALES_DISCARDED: 'Waiting sales discarded',
   UPDATE_PERMISSIONS: 'Permissions changed', UPDATE_SETTINGS: 'Settings changed',
   RESOLVE_ALLOCATION: 'Allocation resolved'

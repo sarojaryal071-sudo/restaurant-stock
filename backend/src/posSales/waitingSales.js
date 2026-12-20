@@ -106,7 +106,8 @@ async function newerStockEvents(tx, restaurantId, itemIds, sinceDate) {
     `SELECT DISTINCT i.name FROM inventory_adjustment_items ai
      JOIN inventory_adjustments a ON a.id = ai.adjustment_id
      JOIN items i ON i.id = ai.item_id
-     WHERE a.restaurant_id = $1 AND ai.item_id = ANY($2::uuid[]) AND a.created_at::date > $3::date`,
+     WHERE a.restaurant_id = $1 AND ai.item_id = ANY($2::uuid[]) AND a.created_at::date > $3::date
+       AND a.reversed_at IS NULL AND a.reversal_of IS NULL`,
     [restaurantId, itemIds, sinceDate]
   );
   adj.rows.forEach(r => out.push({ item: r.name, kind: 'stock count or adjustment' }));

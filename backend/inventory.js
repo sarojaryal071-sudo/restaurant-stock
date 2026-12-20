@@ -14,7 +14,7 @@ async function writeLog(action, details, restaurantId, userId, meta) {
 async function isValidReason(reason) {
   if (!reason) return false;
   const res = await query(
-    `SELECT id FROM inventory_adjustment_reasons WHERE value = $1 AND enabled = TRUE`,
+    `SELECT id FROM inventory_adjustment_reasons WHERE value = $1 AND enabled = TRUE AND COALESCE(is_system, FALSE) = FALSE`,
     [reason]
   );
   return res.rows.length > 0;
@@ -169,7 +169,7 @@ async function saveStock(req, res) {
       for (const r of itemRows.rows) { itemMap.set(r.id, r.name); unitMap.set(r.id, r.unit); }
 
       const reasonRows = await tx(
-        `SELECT value, direction, requires_note, display_name FROM inventory_adjustment_reasons WHERE enabled = TRUE`
+        `SELECT value, direction, requires_note, display_name FROM inventory_adjustment_reasons WHERE enabled = TRUE AND COALESCE(is_system, FALSE) = FALSE`
       );
       const validReasons = new Set(reasonRows.rows.map(r => `${r.value}|${r.direction}`));
       const reasonInfoByValue = new Map(reasonRows.rows.map(r => [r.value, r]));
