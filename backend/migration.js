@@ -540,6 +540,9 @@ async function runMigrations() {
     await tx(`UPDATE pos_sales SET sales_date = (sold_at AT TIME ZONE 'UTC')::date WHERE sales_date IS NULL AND sold_at IS NOT NULL;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
     await tx(`ALTER TABLE logs ADD COLUMN IF NOT EXISTS meta JSONB;`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_sales_imports_period ON sales_imports(restaurant_id, status, sales_date_from, sales_date_to);`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_items_restaurant_lname ON items(restaurant_id, lower(name));`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_recipes_restaurant_lname ON recipes(restaurant_id, lower(name));`);
     // Waiting sales: lines not set up yet are kept with no stock effect.
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_by UUID;`);

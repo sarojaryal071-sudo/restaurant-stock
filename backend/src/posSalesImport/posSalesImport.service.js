@@ -83,6 +83,7 @@ function parseXlsxContent(buffer) {
   const workbook = XLSX.read(buffer, {
     type: 'buffer',
     cellDates: false,
+    cellNF: true,
     cellFormula: false,
     cellText: true
   });
@@ -95,11 +96,51 @@ function parseXlsxContent(buffer) {
 
   const sheet = workbook.Sheets[firstSheetName];
 
-  return XLSX.utils.sheet_to_json(sheet, {
+  const rows = XLSX.utils.sheet_to_json(sheet, {
     header: 1,
     defval: '',
     raw: false
   });
+
+  // Real calendar days of date-formatted cells (from the Excel serial number),
+  // so period detection never has to guess day/month from formatted text.
+  const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
+  const dateCells = new Map();
+  if (range) {
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+        if (cell && cell.t === 'n' && cell.z && XLSX.SSF.is_date(cell.z)) {
+          const d = XLSX.SSF.parse_date_code(cell.v);
+          if (d && d.y) {
+            const iso = `${String(d.y).padStart(4, '0')}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+            if (!dateCells.has(r - range.s.r)) dateCells.set(r - range.s.r, []);
+            dateCells.get(r - range.s.r).push({ col: c - range.s.c, iso });
+          }
+        }
+      }
+    }
+  }
+  rows.dateCells = dateCells;
+  return rows;
+}
+
+/**
+ * The period's start/end from the date cells under the "Period:" columns,
+ * never the "Generated" column. Returns { from, to } or null.
+ */
+function periodFromDateCells(headerRow, cells) {
+  if (!headerRow || !cells || !cells.length) return null;
+  const norm = (c) => normalizeHeader(String(c == null ? '' : c));
+  const periodCol = headerRow.findIndex(c => norm(c).startsWith('period'));
+  const generatedCol = headerRow.findIndex(c => norm(c).startsWith('generated'));
+  let usable = cells.slice().sort((a, b) => a.col - b.col);
+  if (periodCol !== -1) usable = usable.filter(x => x.col >= periodCol);
+  if (generatedCol !== -1) usable = usable.filter(x => x.col < generatedCol);
+  usable = usable.slice(0, 2); // never the third or later date cell
+  if (!usable.length) return null;
+  const days = usable.map(x => x.iso).sort();
+  return { from: days[0], to: days[days.length - 1] };
 }
 
 /**
@@ -146,6 +187,8 @@ function parseSalesFile(file) {
 
   const sales = [];
   const metaTexts = [];
+  let periodHeaderRow = null;
+  let xlsxPeriod = null;
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -170,6 +213,12 @@ function parseSalesFile(file) {
       dateLike;
 
     if (isMetadata) {
+      if (normalizedProduct.startsWith('period')) periodHeaderRow = row;
+      // xlsx: the row after "Period:" holds real date cells; read those directly.
+      if (isXlsx && dateLike && !xlsxPeriod && rows.dateCells) {
+        const p = periodFromDateCells(periodHeaderRow, rows.dateCells.get(i));
+        if (p) { xlsxPeriod = p; continue; }
+      }
       // Period/date lines carry the report's dates ("Generated" is when the
       // file was exported, not what it covers, so it is not used).
       if (!normalizedProduct.startsWith('generated') && !normalizedProduct.startsWith('page')) {
@@ -221,6 +270,7 @@ function parseSalesFile(file) {
 
   const result = Array.from(aggregated.values());
   result.metaTexts = metaTexts;
+  result.xlsxPeriod = xlsxPeriod;
   return result;
 }
 
@@ -468,13 +518,38 @@ function resolveSaleFromMaps(sourceProductName, quantitySold, salesUnit, mapping
  * a small constant number of DB queries regardless of file size, instead
  * of the previous 1-3 sequential queries per unique product name.
  */
+// One log line per request: total ms and the slowest step (no content, no secrets).
+function makeTimer(label) {
+  const t0 = Date.now();
+  const steps = [];
+  return {
+    async step(name, fn) {
+      const s = Date.now();
+      try { return await fn(); } finally { steps.push([name, Date.now() - s]); }
+    },
+    done() {
+      const slow = steps.slice().sort((a, b) => b[1] - a[1])[0];
+      console.log(`[timing] ${label} total=${Date.now() - t0}ms slowest=${slow ? slow[0] + ':' + slow[1] + 'ms' : 'n/a'}`);
+    }
+  };
+}
+
 async function previewSales(restaurantId, file) {
-  const parsed = parseSalesFile(file);
+  const tm = makeTimer('sales-preview');
+  try {
+    return await previewSalesTimed(restaurantId, file, tm);
+  } finally {
+    tm.done();
+  }
+}
+
+async function previewSalesTimed(restaurantId, file, tm) {
+  const parsed = await tm.step('parse', async () => parseSalesFile(file));
   const fileHash = repository.computeFileHash(file.buffer);
-  const mappings = await repository.getMappings(restaurantId);
+  const mappings = await tm.step('getMappings', () => repository.getMappings(restaurantId));
 
   const productNames = Array.from(new Set(parsed.map(sale => sale.productName)));
-  const maps = await bulkResolveSalesProducts(restaurantId, mappings, productNames);
+  const maps = await tm.step('bulkResolve', () => bulkResolveSalesProducts(restaurantId, mappings, productNames));
 
   const items = parsed.map(sale => resolveSaleFromMaps(
     sale.productName,
@@ -484,10 +559,12 @@ async function previewSales(restaurantId, file) {
     maps
   ));
 
-  const section = await settingsService.getSection(restaurantId, 'salesReport');
-  const detectedPeriod = detectPeriod(parsed.metaTexts || [], (section && section.dateFormat) || 'auto');
+  const section = await tm.step('settings', () => settingsService.getSection(restaurantId, 'salesReport'));
+  const detectedPeriod = parsed.xlsxPeriod
+    ? { from: parsed.xlsxPeriod.from, to: parsed.xlsxPeriod.to, ambiguous: false, source: 'xlsx-cells' }
+    : detectPeriod(parsed.metaTexts || [], (section && section.dateFormat) || 'auto');
   const overlaps = detectedPeriod.from && detectedPeriod.to
-    ? await repository.findOverlappingImports(restaurantId, detectedPeriod.from, detectedPeriod.to)
+    ? await tm.step('overlaps', () => repository.findOverlappingImports(restaurantId, detectedPeriod.from, detectedPeriod.to))
     : [];
 
   return {
@@ -520,6 +597,7 @@ async function applySalesImport(
   periodEnd,
   items
 ) {
+  const tm = makeTimer('sales-apply');
   if (!Array.isArray(items) || items.length === 0) {
     throw { code: 'VALIDATION_ERROR', error: 'items array is required.' };
   }
@@ -631,7 +709,7 @@ async function applySalesImport(
       };
     }
 
-    summary = await repository.applyImport(
+    summary = await tm.step('applyImport', () => repository.applyImport(
       tx,
       importId,
       restaurantId,
@@ -640,8 +718,9 @@ async function applySalesImport(
       fileHash,
       periodStart,
       periodEnd
-    );
+    ));
   });
+  tm.done();
 
   await logActivity(restaurantId, userId, 'SALES_IMPORT_APPLIED',
     `Sales import applied: ${resolvedItems.length} ${resolvedItems.length === 1 ? 'line' : 'lines'}, period ${periodStart} - ${periodEnd}`,
@@ -755,6 +834,7 @@ async function listSalesImports(restaurantId, start, end) {
 
 module.exports = {
   previewSales,
+  parseSalesFile,
   applySalesImport,
   cancelSalesImport,
   listSalesImports,

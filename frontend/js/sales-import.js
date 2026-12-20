@@ -105,6 +105,8 @@ function wireSalesPeriodInputs() {
 }
 
 function showSalesDetail() {
+  // Wake the backend (no database) before the user uploads anything.
+  try { fetch(API_BASE + '/ping').catch(() => {}); } catch (e) { /* optional */ }
   const content = document.getElementById('salesContainer');
   if (!content) return;
   content.innerHTML = `
@@ -187,8 +189,15 @@ async function handleSalesFileSelect(e) {
   if (nameEl) nameEl.textContent = file.name;
   const formData = new FormData();
   formData.append('file', file);
+  const status = ensureSalesUploadStatus();
+  status.innerHTML = '<span class="loading-spinner" style="display:inline-block;width:16px;height:16px;vertical-align:middle;margin-right:8px;"></span>Reading the report...';
+  const slowTimer = setTimeout(() => {
+    status.innerHTML = '<span class="loading-spinner" style="display:inline-block;width:16px;height:16px;vertical-align:middle;margin-right:8px;"></span>The server is waking up, this can take up to a minute.';
+  }, 8000);
   try {
-    const data = await apiUpload('/pos/sales/import/preview', formData);
+    // Preview only reads: safe to repeat once automatically.
+    const data = await apiUpload('/pos/sales/import/preview', formData, { retryOnce: true });
+    status.innerHTML = '';
     salesFileHash = data.fileHash;
     salesPeriodStart = data.periodStart;
     salesPeriodEnd = data.periodEnd;
@@ -197,8 +206,24 @@ async function handleSalesFileSelect(e) {
     salesItems = data.items;
     renderSalesPreview();
   } catch (err) {
-    toast(err.message || 'Failed to preview CSV', true);
+    status.innerHTML = `<div class="warn-box">${escapeHtml(err.transient ? 'The server did not respond. It may still be waking up.' : (err.message || 'Could not read the report.'))}
+      <div style="margin-top:var(--space-2);"><button class="btn btn-ghost btn-small" id="salesUploadRetry" type="button">Retry</button></div></div>`;
+    document.getElementById('salesUploadRetry').addEventListener('click', () => handleSalesFileSelect({ target: { files: [file] } }));
+  } finally {
+    clearTimeout(slowTimer);
   }
+}
+
+function ensureSalesUploadStatus() {
+  let el = document.getElementById('salesUploadStatus');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'salesUploadStatus';
+    el.className = 'field-help';
+    const anchor = document.getElementById('salesImportPreview');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(el, anchor);
+  }
+  return el;
 }
 
 function buildMappingOptionsHtml(item) {

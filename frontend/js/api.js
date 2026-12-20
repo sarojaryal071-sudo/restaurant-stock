@@ -1,13 +1,16 @@
 'use strict';
 
-async function apiCall(method, path, body = null, responseType = 'json') {
+// Uploads and imports can wait for a sleeping server: a longer, separate limit.
+const UPLOAD_TIMEOUT_MS = 60000;
+
+async function apiCall(method, path, body = null, responseType = 'json', timeoutMs = REQUEST_TIMEOUT_MS) {
   if (!API_BASE) throw new Error('API_BASE is not configured.');
   let url = API_BASE + path;
   if (authToken) {
     url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
   }
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   const opts = { method, signal: ctrl.signal, headers: {} };
   if (body) {
     opts.headers['Content-Type'] = 'application/json';
@@ -62,16 +65,33 @@ async function apiCall(method, path, body = null, responseType = 'json') {
   return data && data.data !== undefined ? data.data : data;
 }
 
-async function apiUpload(path, formData) {
+// options.retryOnce: repeat the request one time after an abort/network failure (only for read-only calls).
+async function apiUpload(path, formData, options = {}) {
+  try {
+    return await apiUploadOnce(path, formData);
+  } catch (e) {
+    if (options.retryOnce && e && e.transient) return apiUploadOnce(path, formData);
+    throw e;
+  }
+}
+
+async function apiUploadOnce(path, formData) {
   if (!API_BASE) throw new Error('API_BASE is not configured.');
   let url = API_BASE + path;
   if (authToken) {
     url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
   }
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const t = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { method: 'POST', signal: ctrl.signal, body: formData });
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', signal: ctrl.signal, body: formData });
+    } catch (fe) {
+      const err = new Error(fe.name === 'AbortError' ? 'The server did not answer in time.' : 'Could not reach the server.');
+      err.transient = true;
+      throw err;
+    }
     clearTimeout(t);
     if (res.status === 401 || res.status === 403) {
       clearAuth();
@@ -175,7 +195,7 @@ const api = {
           if (recipeId) payload.recipeId = recipeId;
           return apiCall('POST', '/pos/sales/mappings', payload);
         },
-        applySalesImport: (fileHash, periodStart, periodEnd, items) => apiCall('POST', '/pos/sales/import/apply', { fileHash, periodStart, periodEnd, items }),
+        applySalesImport: (fileHash, periodStart, periodEnd, items) => apiCall('POST', '/pos/sales/import/apply', { fileHash, periodStart, periodEnd, items }, 'json', UPLOAD_TIMEOUT_MS),
         getSalesImportHistory: () => apiCall('GET', '/pos/sales/import/history'),
         getSalesImportOverlaps: (from, to) => apiCall('GET', `/pos/sales/import/overlaps?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
         updateSalesImportPeriod: (id, from, to) => apiCall('POST', `/pos/sales/import/${id}/period`, { from, to }),
@@ -183,4 +203,5 @@ const api = {
 
 window.apiCall = apiCall;
 window.apiUpload = apiUpload;
+window.UPLOAD_TIMEOUT_MS = UPLOAD_TIMEOUT_MS;
 window.api = api;

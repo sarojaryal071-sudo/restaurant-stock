@@ -61,6 +61,9 @@ app.use(express.json());
 // ---------------------------------------------------------------
 // Health endpoint – now includes permissions for session restoration
 // ---------------------------------------------------------------
+// Lightweight wake-up call: no database, no auth.
+app.get('/api/ping', (req, res) => res.json({ ok: true }));
+
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');

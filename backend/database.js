@@ -4,7 +4,9 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  // A sleeping hosted database can take a while to wake: wait for it instead of failing at 5 s.
+  connectionTimeoutMillis: 30000,
+  keepAlive: true,
 });
 
 // Test connection on startup (optional, but helpful)
