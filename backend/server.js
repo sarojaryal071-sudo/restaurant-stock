@@ -359,6 +359,12 @@ const posSalesImportActions = require('./src/posSalesImport/posSalesImport.actio
 const salesRecords = require('./src/posSales/salesRecords');
 const waitingSales = require('./src/posSales/waitingSales');
 const adjustments = require('./adjustments');
+const reports = require('./src/reports/reports.actions');
+['sales', 'decreases', 'increases', 'movement', 'waiting'].forEach((name) => {
+  app.get(`/api/reports/${name}`, (req, res) => {
+    requireAuth(req, res, () => requirePermission('reports', 'view')(req, res, () => reports[name](req, res)));
+  });
+});
 app.get('/api/inventory/adjustments', (req, res) => {
   requireAuth(req, res, () => requirePermission('inventory', 'view')(req, res, () => adjustments.list(req, res)));
 });

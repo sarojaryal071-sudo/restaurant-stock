@@ -29,6 +29,10 @@ function showSettingsMenu() {
     sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
   }
 
+  if (can('reports', 'view')) {
+    sections.push({ key: 'reports', title: 'Reports', icon: '📊', desc: 'Sales, stock movement and waste' });
+  }
+
   sections.forEach(sec => {
     const card = document.createElement('div');
     card.className = 'settings-menu-card';
@@ -56,6 +60,7 @@ function showSettingsDetail(sectionKey) {
     inventory: 'Inventory Behaviour',
     salesReport: 'Sales Report Dates',
     activityLog: 'Activity Log',
+    reports: 'Reports',
     taxRates: 'Tax Rates',
     staff: 'Staff Management',
     permissions: 'Staff Permissions'
@@ -66,6 +71,7 @@ function showSettingsDetail(sectionKey) {
     inventory: 'Control how negative stock is handled and warned about.',
     salesReport: 'Choose how dates written in a sales report are interpreted.',
     activityLog: 'A read-only record of changes made in the app.',
+    reports: 'Read-only sales and stock reports for a period.',
     taxRates: 'Manage tax rates and assign them to categories.',
     staff: 'Create and manage staff accounts and their active status.',
     permissions: 'Control what staff members are allowed to do.'
@@ -86,6 +92,8 @@ function showSettingsDetail(sectionKey) {
     showInventoryConfigDetail();
   } else if (sectionKey === 'inventory') {
     showInventoryBehaviourDetail();
+  } else if (sectionKey === 'reports') {
+    showReportsDetail();
   } else if (sectionKey === 'activityLog') {
     showActivityLogDetail();
   } else if (sectionKey === 'salesReport') {

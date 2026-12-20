@@ -4757,3 +4757,37 @@ details[open] > .config-group-label::after {
   line-height: 18px;
   text-align: center;
 }
+
+/* ---- Reports ---- */
+.sales-records-table th.num,
+.sales-records-table td.num {
+  text-align: right;
+}
+
+.rp-total td {
+  border-top: 2px solid var(--line-strong);
+}
+
+.rp-wide .sales-records-table {
+  min-width: 34rem;
+}
+
+.rp-wide .sales-records-table th:first-child,
+.rp-wide .sales-records-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--charcoal-2);
+  min-width: 7rem;
+  max-width: 9rem;
+}
+
+.rp-wide .sales-records-table th:first-child {
+  z-index: 3;
+}
+
+.rp-wide .sales-records-table th,
+.rp-wide .sales-records-table td {
+  font-size: var(--fs-xs);
+  padding: 6px 5px;
+}

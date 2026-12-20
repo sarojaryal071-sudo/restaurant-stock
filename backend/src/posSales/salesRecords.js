@@ -201,4 +201,4 @@ async function unmapped(req, res) {
   }
 }
 
-module.exports = { list, exportCsv, staff, categories, unmapped };
+module.exports = { list, exportCsv, staff, categories, unmapped, FROM_SQL, DATE_EXPR };

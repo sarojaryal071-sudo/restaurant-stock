@@ -69,6 +69,7 @@ function renderSalesRecordsBlock() {
   host.innerHTML = `
     ${srBlockHeader('Sales records', 'Every imported sales line, filtered by date, product, category or person.', 'srBadge')}
     <div class="sales-block-body">
+      ${typeof can === 'function' && can('reports', 'view') ? '<button class="btn btn-ghost btn-small" id="srReportsLink" type="button" style="margin-bottom:var(--space-2);">Open reports</button>' : ''}
       <div class="filter-bar" id="srFilters">
         <div class="filter-pair">
           <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateFrom">From</label><input type="date" class="field-input" id="srDateFrom"></div>
@@ -147,6 +148,8 @@ function wireSalesRecords() {
   const $ = (id) => document.getElementById(id);
   const refresh = () => { srState.page = 1; reloadSalesRecords(); };
   initFilterDates($('srFilters'));
+  const rl = $('srReportsLink');
+  if (rl) rl.addEventListener('click', () => { switchPage('settings'); showSettingsDetail('reports'); });
   $('srPresets').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
     [srState.dateFrom, srState.dateTo] = srPresetRange(b.dataset.preset);
     $('srDateFrom').value = srState.dateFrom;
