@@ -4635,3 +4635,125 @@ details[open] > .config-group-label::after {
 .filter-bar .filter-field.date-empty input[type="date"]::-webkit-datetime-edit {
   color: transparent;
 }
+
+/* ---- Waiting sales / status chips ---- */
+.status-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--paper-dim);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.status-chip.ready,
+.status-chip.applied {
+  border-color: var(--qty-good);
+  color: var(--qty-good);
+}
+
+.status-chip.waiting {
+  border-color: var(--qty-low);
+  color: var(--qty-low);
+}
+
+.ready-banner {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--qty-good);
+  border-radius: var(--radius-sm);
+  color: var(--qty-good);
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+
+.warn-box {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--qty-low);
+  border-radius: var(--radius-sm);
+  color: var(--paper);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.wait-sub {
+  font-size: var(--fs-xs);
+  color: var(--paper-dim);
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+}
+
+.wait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.wait-actions .btn {
+  flex: 1 1 auto;
+}
+
+.sales-block.has-ready {
+  border-color: var(--qty-good);
+}
+
+.wait-card {
+  padding: var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.wait-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.al-wait-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  margin-top: var(--space-1);
+}
+
+.al-wait-table th,
+.al-wait-table td {
+  text-align: left;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.al-wait-table td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sales-records-table input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+
+.bottom-nav-btn {
+  position: relative;
+}
+
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--qty-good);
+  color: #fff;
+  font-size: 0.68rem;
+  line-height: 18px;
+  text-align: center;
+}

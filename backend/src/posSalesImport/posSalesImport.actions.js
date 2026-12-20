@@ -77,7 +77,7 @@ async function apply(req, res) {
       });
     }
 
-    await service.applySalesImport(
+    const result = await service.applySalesImport(
       restaurantId,
       userId,
       fileHash,
@@ -86,7 +86,7 @@ async function apply(req, res) {
       items
     );
 
-    res.json({ ok: true });
+    res.json({ ok: true, applied: result.applied, waiting: result.waiting });
   } catch (err) {
     if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
     console.error('apply error:', err);

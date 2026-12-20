@@ -83,6 +83,7 @@ function applyUIPermissions() {
   navSet.classList.toggle('hidden', !can('settings', 'manage'));
   navSI.classList.toggle('hidden', !can('settings', 'manage'));
   navSales.classList.toggle('hidden', !can('settings', 'manage'));
+  if (can('settings', 'manage') && typeof refreshWaitingBadge === 'function') refreshWaitingBadge();
 }
 
 // Reveal a top-level page without re-running its own load/render logic

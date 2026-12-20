@@ -56,7 +56,7 @@ const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f-]{36}$/i.test(s);
 
 async function buildWhere(restaurantId, q) {
-  const where = [`ps.restaurant_id = $1`, `(si.id IS NULL OR si.status = 'active')`];
+  const where = [`ps.restaurant_id = $1`, `(si.id IS NULL OR si.status = 'active')`, `ps.status <> 'discarded'`];
   const params = [restaurantId];
   const add = (v) => `$${params.push(v)}`;
 
@@ -68,6 +68,8 @@ async function buildWhere(restaurantId, q) {
   }
   if (isUuid(q.staffId)) where.push(`si.imported_by = ${add(q.staffId)}`);
   if (isUuid(q.importId)) where.push(`ps.sales_import_id = ${add(q.importId)}`);
+
+  if (['applied', 'waiting', 'skipped'].includes(q.status)) where.push(`ps.status = ${add(q.status)}`);
 
   const cat = q.category;
   if (cat === 'unmapped') {
@@ -89,11 +91,14 @@ const SELECT_SQL = `
          ps.product_name AS "productName",
          ps.quantity::float AS quantity,
          ps.unit,
+         ps.status,
+         ps.waiting_reason AS "waitingReason",
          ps.sales_import_id AS "importId",
          u.name AS "importedByName",
-         CASE WHEN e.item_id IS NOT NULL THEN 'inventory' WHEN e.recipe_id IS NOT NULL THEN 'recipe' ELSE 'unmapped' END AS "matchedType",
-         COALESCE(it.name, rc.name) AS "matchedName",
-         CASE WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
+         CASE WHEN ps.status <> 'applied' THEN 'unmapped' WHEN e.item_id IS NOT NULL THEN 'inventory' WHEN e.recipe_id IS NOT NULL THEN 'recipe' ELSE 'unmapped' END AS "matchedType",
+         CASE WHEN ps.status = 'applied' THEN COALESCE(it.name, rc.name) END AS "matchedName",
+         CASE WHEN ps.status <> 'applied' THEN 'Unmapped'
+              WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
               WHEN e.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe')
               ELSE 'Unmapped' END AS "categoryName"
 `;

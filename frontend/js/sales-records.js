@@ -4,7 +4,7 @@
 // and "Unmapped products". Import history lives in sales-import.js.
 
 const srState = {
-  dateFrom: '', dateTo: '', search: '', category: '', staffId: '',
+  dateFrom: '', dateTo: '', search: '', category: '', staffId: '', status: '',
   sort: 'date', dir: 'desc', page: 1, pageSize: 25, totalRows: 0
 };
 let srLoaded = false;
@@ -27,7 +27,7 @@ function srPresetRange(key) {
 
 function srQueryString(extra) {
   const p = new URLSearchParams();
-  ['dateFrom', 'dateTo', 'search', 'category', 'staffId'].forEach(k => { if (srState[k]) p.set(k, srState[k]); });
+  ['dateFrom', 'dateTo', 'search', 'category', 'staffId', 'status'].forEach(k => { if (srState[k]) p.set(k, srState[k]); });
   p.set('sort', srState.sort);
   p.set('dir', srState.dir);
   Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
@@ -57,6 +57,12 @@ function srShortRange(from, to) {
   return !to || from === to ? srShortDate(from) : `${srShortDate(from)} – ${srShortDate(to)}`;
 }
 
+function srStatusChip(r) {
+  if (!r.status || r.status === 'applied') return '';
+  const label = r.status === 'waiting' ? 'Waiting' : r.status === 'skipped' ? 'Skipped' : r.status;
+  return ` <span class="status-chip ${escapeHtml(r.status)}" title="${escapeHtml(r.waitingReason || '')}">${escapeHtml(label)}</span>`;
+}
+
 function renderSalesRecordsBlock() {
   const host = document.getElementById('salesRecordsBlock');
   if (!host) return;
@@ -73,6 +79,8 @@ function renderSalesRecordsBlock() {
           <div class="filter-field"><label class="field-label" for="srCategory">Category</label><select class="field-select" id="srCategory"><option value="">All categories</option></select></div>
           <div class="filter-field"><label class="field-label" for="srStaff">Person</label><select class="field-select" id="srStaff"><option value="">Everyone</option></select></div>
         </div>
+        <div class="filter-field"><label class="field-label" for="srStatus">Status</label><select class="field-select" id="srStatus">
+          <option value="">All</option><option value="applied">Applied</option><option value="waiting">Waiting</option><option value="skipped">Skipped</option></select></div>
         <div class="filter-actions">
           <div class="chip-row" id="srPresets">
             <button class="chip" data-preset="today" type="button">Today</button>
@@ -154,10 +162,11 @@ function wireSalesRecords() {
   });
   $('srCategory').addEventListener('change', (e) => { srState.category = e.target.value; refresh(); });
   $('srStaff').addEventListener('change', (e) => { srState.staffId = e.target.value; refresh(); });
+  $('srStatus').addEventListener('change', (e) => { srState.status = e.target.value; refresh(); });
   $('srClear').addEventListener('click', () => {
-    Object.assign(srState, { dateFrom: '', dateTo: '', search: '', category: '', staffId: '' });
+    Object.assign(srState, { dateFrom: '', dateTo: '', search: '', category: '', staffId: '', status: '' });
     $('srDateFrom').value = ''; $('srDateTo').value = ''; $('srSearch').value = '';
-    $('srCategory').value = ''; $('srStaff').value = '';
+    $('srCategory').value = ''; $('srStaff').value = ''; $('srStatus').value = '';
     srSyncDates();
     refresh();
   });
@@ -197,12 +206,13 @@ function renderSalesRecordChips() {
     const sel = document.getElementById('srStaff');
     list.push(['staffId', sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : 'Person']);
   }
+  if (srState.status) list.push(['status', { applied: 'Applied', waiting: 'Waiting', skipped: 'Skipped' }[srState.status]]);
   chips.innerHTML = list.map(([k, label]) =>
     `<button class="chip active" data-clear="${k}" type="button">${escapeHtml(label)} &times;</button>`).join('');
   chips.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.clear;
     if (k === 'dates') { srState.dateFrom = ''; srState.dateTo = ''; document.getElementById('srDateFrom').value = ''; document.getElementById('srDateTo').value = ''; srSyncDates(); }
-    else { srState[k] = ''; const map = { search: 'srSearch', category: 'srCategory', staffId: 'srStaff' }; document.getElementById(map[k]).value = ''; }
+    else { srState[k] = ''; const map = { search: 'srSearch', category: 'srCategory', staffId: 'srStaff', status: 'srStatus' }; document.getElementById(map[k]).value = ''; }
     srState.page = 1;
     reloadSalesRecords();
   }));
@@ -233,7 +243,7 @@ async function reloadSalesRecords() {
         ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Unit</th>
       </tr></thead><tbody>${rows.map(r => `<tr>
         <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
-        <td>${escapeHtml(r.productName)}</td>
+        <td>${escapeHtml(r.productName)}${srStatusChip(r)}</td>
         <td>${r.quantity}</td>
         <td>${escapeHtml(r.unit || '—')}</td>
       </tr>`).join('')}</tbody></table>`;
@@ -263,25 +273,161 @@ async function reloadSalesRecords() {
   }
 }
 
+// ---- Waiting sales -------------------------------------------------
+let waitingData = { products: [], total: 0, ready: 0 };
+
+function updateSalesNavBadge(ready) {
+  const btn = document.getElementById('navSales');
+  if (!btn) return;
+  let b = btn.querySelector('.nav-badge');
+  if (!ready) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; btn.appendChild(b); }
+  b.textContent = ready > 99 ? '99+' : String(ready);
+  b.setAttribute('aria-label', `${ready} waiting sales ready to apply`);
+}
+
+async function refreshWaitingBadge() {
+  try {
+    if (typeof can === 'function' && !can('settings', 'manage')) return;
+    const d = await apiCall('GET', '/pos/sales/waiting');
+    updateSalesNavBadge(d.ready || 0);
+  } catch (e) { /* badge is optional */ }
+}
+window.refreshWaitingBadge = refreshWaitingBadge;
+
 async function renderUnmappedBlock() {
   const host = document.getElementById('salesUnmappedBlock');
   if (!host) return;
   host.innerHTML = `
-    ${srBlockHeader('Unmapped products', 'Sold products that are not linked to an item or recipe yet.', 'umBadge')}
+    ${srBlockHeader('Waiting sales', 'Products sold that are not set up yet. They don\'t change stock until you apply them.', 'umBadge')}
     <div class="sales-block-body" id="umBody"><div class="loading-spinner" style="margin:1rem auto;"></div></div>`;
   try {
-    const data = await apiCall('GET', '/pos/sales/records/unmapped');
+    const data = await apiCall('GET', '/pos/sales/waiting');
+    waitingData = data;
     const products = data.products || [];
     document.getElementById('umBadge').textContent = products.length;
-    document.getElementById('umBody').innerHTML = products.length
-      ? `<div class="field-help" style="margin-top:0;">Add these names under "Sales report names" on the matching item, or map them when importing.</div>
-         <table class="sales-records-table sr-compact"><thead><tr><th>Product</th><th>Lines</th><th>Qty</th><th>Last sold</th></tr></thead><tbody>
-         ${products.map(p => `<tr><td>${escapeHtml(p.productName)}</td><td class="sr-nowrap">${p.lines}</td><td class="sr-nowrap">${p.quantity}</td><td class="sr-nowrap">${escapeHtml(srShortDate(p.lastSalesDate))}</td></tr>`).join('')}
-         </tbody></table>`
-      : '<div class="sales-state-box">Every sold product is mapped.</div>';
+    updateSalesNavBadge(data.ready || 0);
+    host.classList.toggle('has-ready', (data.ready || 0) > 0);
+    if (!products.length) {
+      document.getElementById('umBody').innerHTML = '<div class="sales-state-box">Nothing is waiting. Every sold product has been applied.</div>';
+      return;
+    }
+    const range = (p) => p.dateFrom === p.dateTo ? srShortDate(p.dateFrom) : `${srShortDate(p.dateFrom)} – ${srShortDate(p.dateTo)}`;
+    document.getElementById('umBody').innerHTML = `
+      ${data.ready ? `<div class="ready-banner">${data.ready} ready to apply</div>` : ''}
+      <div class="wait-actions">
+        <button class="btn btn-gold btn-small" id="waitApply" type="button">Apply to stock</button>
+        <button class="btn btn-ghost btn-small" id="waitSkip" type="button">Skip</button>
+        <button class="btn btn-ghost btn-small" id="waitDiscard" type="button">Discard</button>
+      </div>
+      <div class="field-help" style="margin-top:var(--space-2);">Set the product up as an item, recipe or "Sales report name", then apply it here.</div>
+      <table class="sales-records-table sr-compact"><thead><tr><th><input type="checkbox" id="waitAll" aria-label="Select all"></th><th>Product</th><th>Qty</th><th>Status</th></tr></thead><tbody>
+      ${products.map((p, i) => `<tr>
+        <td><input type="checkbox" class="wait-check" data-i="${i}" aria-label="Select ${escapeHtml(p.productName)}"></td>
+        <td>${escapeHtml(p.productName)}<div class="wait-sub">${escapeHtml(range(p))}${p.matchedName ? ' · ' + escapeHtml(p.matchedName) : ''}</div></td>
+        <td class="sr-nowrap">${p.quantity}</td>
+        <td><span class="status-chip ${p.ready ? 'ready' : 'waiting'}" title="${escapeHtml(p.reason || '')}">${p.ready ? 'Ready' : 'Still waiting'}</span>${p.ready ? '' : `<div class="wait-sub">${escapeHtml(p.reason || '')}</div>`}</td>
+      </tr>`).join('')}
+      </tbody></table>`;
+    const checks = () => Array.from(document.querySelectorAll('.wait-check'));
+    const selected = () => checks().filter(c => c.checked).map(c => products[parseInt(c.dataset.i, 10)]);
+    document.getElementById('waitAll').addEventListener('change', (e) => checks().forEach(c => { c.checked = e.target.checked; }));
+    const need = () => { const sel = selected(); if (!sel.length) toast('Select at least one product.', true); return sel; };
+    document.getElementById('waitApply').addEventListener('click', () => { const sel = need(); if (sel.length) openWaitingApplyModal(sel); });
+    const bulk = (action, verb, text) => () => {
+      const sel = need(); if (!sel.length) return;
+      openConfirm(`${verb} ${sel.length} product${sel.length === 1 ? '' : 's'}?`, text, async () => {
+        try {
+          const r = await apiCall('POST', '/pos/sales/waiting/apply', { decisions: sel.map(p => ({ name: p.productName, action })) });
+          if (r && r.ok === false) throw new Error(r.error);
+          toast(`${verb === 'Skip' ? 'Skipped' : 'Discarded'} ${sel.length} product${sel.length === 1 ? '' : 's'}.`);
+          afterWaitingChange();
+        } catch (e) { toast(e.message || 'Failed', true); }
+      }, verb, 'Cancel');
+    };
+    document.getElementById('waitSkip').addEventListener('click', bulk('skip', 'Skip', 'Skipped sales stay in the sales records as sold but never change stock.'));
+    document.getElementById('waitDiscard').addEventListener('click', bulk('discard', 'Discard', 'Use this for lines entered by mistake. They are removed from reports. This cannot be undone.'));
   } catch (e) {
-    document.getElementById('umBody').innerHTML = `<div class="sales-state-box">Could not load unmapped products. ${escapeHtml(e.message)}</div>`;
+    document.getElementById('umBody').innerHTML = `<div class="sales-state-box">Could not load waiting sales. ${escapeHtml(e.message)}</div>`;
   }
+}
+
+function afterWaitingChange() {
+  renderUnmappedBlock();
+  reloadSalesRecords();
+  if (typeof loadSalesImportHistory === 'function') loadSalesImportHistory();
+  if (typeof loadInventory === 'function') loadInventory();
+}
+
+function ensureWaitingModal() {
+  let ov = document.getElementById('waitModalOverlay');
+  if (ov) return ov;
+  ov = document.createElement('div');
+  ov.className = 'modal-overlay';
+  ov.id = 'waitModalOverlay';
+  ov.setAttribute('data-no-dismiss', '');
+  ov.innerHTML = `<div class="modal-card al-detail" style="max-width:560px;max-height:88vh;overflow:auto">
+    <div class="modal-title">Apply waiting sales</div>
+    <div id="waitModalBody"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="waitModalCancel" type="button">Cancel</button>
+      <button class="btn btn-gold" id="waitModalOk" type="button">Confirm</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  document.getElementById('waitModalCancel').addEventListener('click', () => requestBackGuardLeave());
+  return ov;
+}
+
+async function openWaitingApplyModal(selected) {
+  const ov = ensureWaitingModal();
+  const body = document.getElementById('waitModalBody');
+  const ok = document.getElementById('waitModalOk');
+  body.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
+  ok.disabled = true;
+  pushBackGuard({ isDirty: () => false, onLeave: () => closeModal(ov) });
+  openModal(ov);
+  let products;
+  try {
+    const r = await apiCall('POST', '/pos/sales/waiting/preview', { names: selected.map(p => p.productName) });
+    if (r && r.ok === false) throw new Error(r.error);
+    products = r.products || [];
+  } catch (e) {
+    body.innerHTML = `<div class="sales-state-box">${escapeHtml(e.message || 'Could not prepare the preview.')}</div>`;
+    return;
+  }
+  const num = (v) => (v === null || v === undefined ? '—' : String(Math.round(Number(v) * 1000) / 1000));
+  body.innerHTML = products.map((p, i) => {
+    const warn = (p.warnings || []).length;
+    const opts = p.ready
+      ? `<option value="apply"${warn ? '' : ' selected'}>Apply</option><option value="skip"${warn ? ' selected' : ''}>Skip</option><option value="discard">Discard</option>`
+      : '<option value="skip" selected>Skip</option><option value="discard">Discard</option>';
+    return `<div class="wait-card">
+      <div class="wait-card-head"><strong>${escapeHtml(p.productName)}</strong><span class="sr-nowrap">× ${num(p.quantity)}</span></div>
+      ${p.ready
+        ? `<div class="wait-sub">${escapeHtml(p.matchedName || '')}</div>
+           <table class="al-wait-table"><thead><tr><th>Item</th><th>Stock now</th><th>After</th></tr></thead><tbody>${(p.items || []).map(it =>
+             `<tr><td>${escapeHtml(it.name || '')}</td><td class="num">${num(it.before)} ${escapeHtml(it.unit || '')}</td><td class="num">${num(it.after)} ${escapeHtml(it.unit || '')}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="wait-sub">${escapeHtml(p.reason || 'Not set up yet')}</div>`}
+      ${warn ? `<div class="warn-box">Stock was already counted or restocked after these sales (${(p.warnings || []).map(w => escapeHtml(w.item + ': ' + w.kind)).join('; ')}). Applying could count them twice, so Skip is preselected.</div>` : ''}
+      <label class="field-label" for="waitAct_${i}">Action</label>
+      <select class="field-select wait-act" id="waitAct_${i}" data-name="${escapeHtml(p.productName)}">${opts}</select>
+    </div>`;
+  }).join('');
+  ok.disabled = false;
+  ok.onclick = async () => {
+    const decisions = Array.from(body.querySelectorAll('.wait-act')).map(s => ({ name: s.dataset.name, action: s.value }));
+    ok.disabled = true;
+    try {
+      const r = await apiCall('POST', '/pos/sales/waiting/apply', { decisions });
+      if (r && r.ok === false) throw new Error(r.error);
+      toast(`Applied ${r.applied} line${r.applied === 1 ? '' : 's'}, skipped ${r.skipped}, discarded ${r.discarded}.`);
+      leaveBackGuardSilently();
+      afterWaitingChange();
+    } catch (e) {
+      toast(e.message || 'Could not apply.', true);
+      ok.disabled = false;
+    }
+  };
 }
 
 window.reloadSalesRecords = reloadSalesRecords;

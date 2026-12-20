@@ -538,6 +538,12 @@ async function runMigrations() {
     await tx(`UPDATE pos_sales SET sales_date = (sold_at AT TIME ZONE 'UTC')::date WHERE sales_date IS NULL AND sold_at IS NOT NULL;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
     await tx(`ALTER TABLE logs ADD COLUMN IF NOT EXISTS meta JSONB;`);
+    // Waiting sales: lines not set up yet are kept with no stock effect.
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'applied';`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS waiting_reason TEXT;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS stock_applied_at TIMESTAMPTZ;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_by UUID;`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_status ON pos_sales(restaurant_id, status);`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS cancelled_by UUID REFERENCES users(id);`);
 

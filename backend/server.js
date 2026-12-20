@@ -357,6 +357,14 @@ app.get('/api/pos/sales', (req, res, next) => {
 const posSalesImportActions = require('./src/posSalesImport/posSalesImport.actions');
 
 const salesRecords = require('./src/posSales/salesRecords');
+const waitingSales = require('./src/posSales/waitingSales');
+[['get', 'waiting', 'list'], ['post', 'waiting/preview', 'preview'], ['post', 'waiting/apply', 'apply']].forEach(([method, route, fn]) => {
+  app[method](`/api/pos/sales/${route}`, (req, res) => {
+    requireAuth(req, res, () => {
+      requirePermission('settings', 'manage')(req, res, () => waitingSales[fn](req, res));
+    });
+  });
+});
 [['records', 'list'], ['records/export', 'exportCsv'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
   app.get(`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {

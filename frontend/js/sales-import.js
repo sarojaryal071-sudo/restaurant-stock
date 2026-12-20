@@ -30,7 +30,7 @@ function salesPeriodValid() {
 
 function updateApplyButtonState() {
   const btn = document.getElementById('applySalesBtn');
-  if (btn) btn.disabled = salesItems.some(it => !it.matched) || !salesPeriodValid();
+  if (btn) btn.disabled = !salesPeriodValid();
 }
 
 function renderSalesOverlapNotice() {
@@ -333,6 +333,13 @@ function renderSalesPreview() {
   }
 
   let html = buildSalesPeriodHtml();
+  const waitingItems = salesItems.filter(it => !it.matched);
+  const readyCount = salesItems.length - waitingItems.length;
+  html += `<div class="ready-banner" style="margin-top:var(--space-2);">Ready: ${readyCount} line${readyCount === 1 ? '' : 's'}</div>`;
+  if (waitingItems.length) {
+    html += `<div class="warn-box">Waiting: ${waitingItems.length} product${waitingItems.length === 1 ? '' : 's'} - these will not change stock until they are set up.
+      <div class="wait-sub">${waitingItems.map(it => `${escapeHtml(it.sourceProductName)} (${it.quantitySold})`).join(', ')}</div></div>`;
+  }
   html += `<table class="staff-table" style="margin-top:var(--space-2);">
     <thead><tr><th>POS Product</th><th>Resolved To</th><th>Qty Sold</th><th>Unit</th><th>Status</th></tr></thead><tbody>`;
 
@@ -388,7 +395,7 @@ function renderSalesPreview() {
   });
 
   html += '</tbody></table>';
-  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${salesItems.some(it => !it.matched) || !salesPeriodValid() ? 'disabled' : ''}>Apply Sales</button>`;
+  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${!salesPeriodValid() ? 'disabled' : ''}>Import</button>`;
   previewDiv.innerHTML = html;
   wireSalesPeriodInputs();
 
@@ -468,14 +475,13 @@ function renderSalesPreview() {
   const applyBtn = document.getElementById('applySalesBtn');
   if (applyBtn) {
     applyBtn.addEventListener('click', async () => {
-      const allMatched = salesItems.every(it => it.matched);
-      if (!allMatched || !salesPeriodValid()) return;
+      if (!salesPeriodValid()) return;
 
       applyBtn.disabled = true;
       applyBtn.textContent = 'Applying…';
 
       try {
-        await api.applySalesImport(
+        const applyRes = await api.applySalesImport(
           salesFileHash,
           salesPeriodStart,
           salesPeriodEnd,
@@ -488,7 +494,9 @@ function renderSalesPreview() {
           }))
         );
 
-        toast('Sales imported successfully. Inventory has been updated.');
+        toast(applyRes && applyRes.waiting
+          ? `Imported: ${applyRes.applied} applied, ${applyRes.waiting} waiting (no stock change until set up).`
+          : 'Sales imported successfully. Inventory has been updated.');
 
         salesFileHash = null;
         salesPeriodStart = null;
@@ -511,7 +519,7 @@ function renderSalesPreview() {
         }
       } finally {
         applyBtn.disabled = false;
-        applyBtn.textContent = 'Apply Sales';
+        applyBtn.textContent = 'Import';
       }
     });
   }

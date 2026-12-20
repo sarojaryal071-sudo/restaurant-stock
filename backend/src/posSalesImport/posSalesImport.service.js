@@ -582,46 +582,39 @@ async function applySalesImport(
       };
     }
 
-    const resolution = await salesResolver.resolveSalesProduct(
-      restaurantId,
-      productName
-    );
+    // No explicit item/recipe: resolve exactly as the preview does
+    // (mapping row, else exact item name, else exact recipe name).
+    const resolvedLine = (await resolveProductsNow(restaurantId, [{ name: productName, quantity: qty, unit: salesUnit }]))[0];
 
-    if (resolution.type === 'inventory') {
-      const item = await getItemDetails(restaurantId, resolution.id);
-
-      if (!item) {
-        throw { code: 'ITEM_NOT_FOUND', error: `Item not found: ${resolution.id}` };
-      }
-
+    if (resolvedLine.type === 'inventory') {
       resolvedItems.push({
         type: 'inventory',
-        itemId: item.id,
+        itemId: resolvedLine.itemId,
         sourceProductName: productName,
         quantitySold: qty,
         salesUnit
       });
-    } else if (resolution.type === 'recipe') {
+    } else if (resolvedLine.type === 'recipe') {
       resolvedItems.push({
         type: 'recipe',
-        recipeId: resolution.id,
+        recipeId: resolvedLine.recipeId,
         sourceProductName: productName,
         quantitySold: qty
       });
-    } else if (resolution.type === 'ambiguous') {
-      throw {
-        code: 'AMBIGUOUS_PRODUCT',
-        error: `Ambiguous product name: ${productName}`
-      };
     } else {
-      throw {
-        code: 'UNRESOLVED_PRODUCT',
-        error: `Product not found: ${productName}`
-      };
+      // Not set up yet: kept as a waiting line, no stock effect.
+      resolvedItems.push({
+        type: 'waiting',
+        sourceProductName: productName,
+        quantitySold: qty,
+        salesUnit,
+        waitingReason: resolvedLine.type === 'ambiguous' ? WAIT_AMBIGUOUS : WAIT_NONE
+      });
     }
   }
 
   const importId = uuidv4();
+  let summary = { applied: 0, waiting: 0, changes: [] };
 
   await transaction(async tx => {
     const dup = await tx(
@@ -638,7 +631,7 @@ async function applySalesImport(
       };
     }
 
-    await repository.applyImport(
+    summary = await repository.applyImport(
       tx,
       importId,
       restaurantId,
@@ -652,8 +645,26 @@ async function applySalesImport(
 
   await logActivity(restaurantId, userId, 'SALES_IMPORT_APPLIED',
     `Sales import applied: ${resolvedItems.length} ${resolvedItems.length === 1 ? 'line' : 'lines'}, period ${periodStart} - ${periodEnd}`,
-    { entity: 'salesImport', extra: { periodFrom: periodStart, periodTo: periodEnd, lines: resolvedItems.length },
-      items: resolvedItems.map(r => ({ name: r.sourceProductName, delta: r.quantitySold, unit: r.salesUnit || null })) });
+    { entity: 'salesImport', entityId: importId,
+      extra: { periodFrom: periodStart, periodTo: periodEnd, linesApplied: summary.applied, linesWaiting: summary.waiting },
+      items: resolvedItems.map(r => ({ name: r.sourceProductName, delta: r.quantitySold, unit: r.salesUnit || null, reason: r.type === 'waiting' ? 'waiting' : undefined })) });
+  return { importId, applied: summary.applied, waiting: summary.waiting };
+}
+
+const WAIT_NONE = 'No item or recipe with this name';
+const WAIT_AMBIGUOUS = 'Several items or recipes share this name';
+
+/**
+ * Resolve product names with the importer's own rules (mapping row, else a
+ * single item with that name, else a single recipe; 2+ = ambiguous).
+ * Returns one resolution per input, same shape as the preview items.
+ */
+async function resolveProductsNow(restaurantId, products) {
+  const mappings = await repository.getMappings(restaurantId);
+  const names = Array.from(new Set(products.map(p => p.name)));
+  const maps = await bulkResolveSalesProducts(restaurantId, mappings, names);
+  return products.map(p => resolveSaleFromMaps(p.name, p.quantity, p.unit || null,
+    mappings[repository.normalizeSalesName(p.name)] || null, maps));
 }
 
 /**
@@ -750,6 +761,7 @@ module.exports = {
   findOverlaps,
   updateImportPeriod,
   saveProductMapping,
+  resolveProductsNow,
   // Exported for testing the bulk-resolution logic without a live DB
   // (resolveSaleFromMaps is a pure function once the Maps are built).
   resolveSaleFromMaps,

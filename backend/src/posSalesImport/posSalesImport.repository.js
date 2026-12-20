@@ -242,8 +242,41 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
   // A report covers a date range; each line is stamped with the range end
   // (noon UTC, so the calendar date is stable in every timezone).
   const soldAt = `${periodEnd}T12:00:00Z`;
+  const summary = { applied: 0, waiting: 0, changes: [] };
 
   for (const item of items) {
+    const productName = item.sourceProductName || 'Unknown';
+
+    if (item.type === 'waiting') {
+      // Not set up yet: kept on this import and date, no stock effect.
+      await tx(
+        `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date, status, waiting_reason)
+         VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7, 'waiting', $8)`,
+        [restaurantId, productName, item.quantitySold, item.salesUnit || null, importId, soldAt, periodEnd, item.waitingReason || null]
+      );
+      summary.waiting += 1;
+      continue;
+    }
+
+    const r = await deductLineTx(tx, importId, restaurantId, userId, item);
+    await tx(
+      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date, status, stock_applied_at)
+       VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7, 'applied', NOW())`,
+      [restaurantId, productName, item.quantitySold, r.displayUnit || null, importId, soldAt, periodEnd]
+    );
+    summary.applied += 1;
+    summary.changes.push(...r.changes);
+  }
+  return summary;
+}
+
+/**
+ * The importer's one stock-deduction routine (serving size / sales names /
+ * counted unit / recipe ingredients). Used by applyImport and, later, by
+ * applying a waiting line. Records sales_import_effects against importId and
+ * locks the stock rows it changes. Returns { displayUnit, changes }.
+ */
+async function deductLineTx(tx, importId, restaurantId, userId, item) {
     const productName = item.sourceProductName || 'Unknown';
 
     if (item.type === 'recipe') {
@@ -265,13 +298,7 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
         );
       }
 
-      await tx(
-        `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date)
-         VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7)`,
-        [restaurantId, productName, item.quantitySold, null, importId, soldAt, periodEnd]
-      );
-
-      continue;
+      return { displayUnit: null, changes: deductions.map(d => ({ itemId: d.itemId, name: d.name || null, delta: -d.deduction })) };
     }
 
     // Direct inventory item sale.
@@ -390,7 +417,7 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
     );
 
     const stockRes = await tx(
-      `SELECT quantity FROM stocks WHERE item_id = $1 AND restaurant_id = $2`,
+      `SELECT quantity FROM stocks WHERE item_id = $1 AND restaurant_id = $2 FOR UPDATE`,
       [itemId, restaurantId]
     );
 
@@ -420,12 +447,10 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
       );
     }
 
-    await tx(
-      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date)
-       VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7)`,
-      [restaurantId, productName, quantitySold, displayUnit || null, importId, soldAt, periodEnd]
-    );
-  }
+    return {
+      displayUnit,
+      changes: [{ itemId, name: dbItem.name, unit: dbItem.unit, before: current, after: Math.max(0, newQty), delta: -stockReduction }]
+    };
 }
 
 async function cancelImport(tx, importId, restaurantId, userId) {
@@ -471,6 +496,13 @@ async function cancelImport(tx, importId, restaurantId, userId) {
          cancelled_by = $1
      WHERE id = $2 AND restaurant_id = $3`,
     [userId || null, importId, restaurantId]
+  );
+
+  // Lines still waiting on this import will never be applied now.
+  await tx(
+    `UPDATE pos_sales SET status = 'discarded', waiting_reason = 'Import cancelled'
+     WHERE sales_import_id = $1 AND status = 'waiting'`,
+    [importId]
   );
 
   // Do NOT delete pos_sales rows.
@@ -611,6 +643,7 @@ module.exports = {
   saveSalesNamesForItem,
   importExists,
   applyImport,
+  deductLineTx,
   cancelImport,
   findOverlappingImports,
   updateImportPeriod,
