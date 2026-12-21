@@ -221,7 +221,7 @@ function openEditPurchaseModal(intake) {
 
   const dateInput = document.getElementById('purchaseDateInput');
   if (dateInput) {
-    const d = intake.purchaseDate || (intake.createdAt ? intake.createdAt.slice(0, 10) : '');
+    const d = toDateOnly(intake.purchaseDate) || (intake.createdAt ? intake.createdAt.slice(0, 10) : '');
     dateInput.value = d;
   }
 
@@ -236,6 +236,11 @@ function openEditPurchaseModal(intake) {
   }
 
   openModal(document.getElementById('purchaseModalOverlay'));
+}
+
+// Date-only values: keep just YYYY-MM-DD (old responses may carry an ISO timestamp).
+function toDateOnly(v) {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '';
 }
 
 async function loadPurchaseRegister() {
@@ -266,8 +271,8 @@ function renderPurchaseRegister(intakes) {
   const container = document.getElementById('stockIntakeContainer');
   if (!container) return;
   const sorted = [...intakes].sort((a, b) => {
-    const ad = a.purchaseDate || (a.createdAt ? a.createdAt.slice(0, 10) : '');
-    const bd = b.purchaseDate || (b.createdAt ? b.createdAt.slice(0, 10) : '');
+    const ad = toDateOnly(a.purchaseDate) || (a.createdAt ? a.createdAt.slice(0, 10) : '');
+    const bd = toDateOnly(b.purchaseDate) || (b.createdAt ? b.createdAt.slice(0, 10) : '');
     if (ad !== bd) return bd.localeCompare(ad);
     return new Date(b.createdAt) - new Date(a.createdAt);
   });
@@ -275,7 +280,7 @@ function renderPurchaseRegister(intakes) {
   const grouped = {};
   const order = [];
   sorted.forEach(intake => {
-    const key = intake.purchaseDate || (intake.createdAt ? intake.createdAt.slice(0, 10) : 'unknown');
+    const key = toDateOnly(intake.purchaseDate) || (intake.createdAt ? intake.createdAt.slice(0, 10) : 'unknown');
     if (!grouped[key]) { grouped[key] = []; order.push(key); }
     grouped[key].push(intake);
   });
@@ -379,7 +384,7 @@ function renderPurchaseRegister(intakes) {
 
 function openPurchaseDetails(intake) {
   const content = document.getElementById('purchaseDetailsContent');
-  const purchaseDt = intake.purchaseDate ? new Date(intake.purchaseDate + 'T00:00:00') : (intake.createdAt ? new Date(intake.createdAt) : new Date());
+  const purchaseDt = toDateOnly(intake.purchaseDate) ? new Date(toDateOnly(intake.purchaseDate) + 'T00:00:00') : (intake.createdAt ? new Date(intake.createdAt) : new Date());
   const dateLabel = !isNaN(purchaseDt) ? fmtDate(purchaseDt) : '';
   const enteredDt = intake.createdAt ? new Date(intake.createdAt) : null;
   const enteredTime = enteredDt ? fmtTime(enteredDt) : '';

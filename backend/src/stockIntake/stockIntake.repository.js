@@ -25,7 +25,7 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
 }
 
 async function listIntakes(restaurantId, start, end) {
-  let sql =     `SELECT si.id, si.intake_type, si.created_at, si.purchase_date,
+  let sql =     `SELECT si.id, si.intake_type, si.created_at, to_char(si.purchase_date, 'YYYY-MM-DD') AS purchase_date,
             si.status, si.cancelled_at,
             sii.item_id, i.name AS item_name, sii.quantity_added,
             sii.package_id, sii.quantity_purchased, sii.units_per_package_at_time,
