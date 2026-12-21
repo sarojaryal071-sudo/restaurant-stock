@@ -4,7 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
-const { login, logout, requireAuth, validateSession, getRestaurant } = require('./auth');
+const { login, logout, requireAuth, validateSession, getRestaurant, resolvePermissions } = require('./auth');
 const requirePermission = require('./src/middleware/requirePermission');
 const inventory = require('./inventory');
 const recipes = require('./recipes');
@@ -71,18 +71,20 @@ app.get('/api/health', async (req, res) => {
     if (token) {
       const session = await validateSession(token);
       if (session) {
-        const userRes = await pool.query(`SELECT id, name, username, role FROM users WHERE id = $1`, [session.userId]);
+        const userRes = await pool.query(
+          `SELECT u.id, u.name, u.username, u.role, u.role_id, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+           FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`, [session.userId]);
         const user = userRes.rows[0] || null;
+        if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
         const restaurant = await getRestaurant(session.restaurantId);
-        // Resolve permissions for the authenticated user (uses new database-driven service)
-        const permissions = await permissionsService.getEffectivePermissions(
-          session.restaurantId,
-          user ? user.role : 'staff'
+        // Resolve permissions for the authenticated user (by role_id)
+        const permissions = await resolvePermissions(
+          session.restaurantId, user && user.role_id, user && user.role_is_system, user ? user.role : 'staff'
         );
         return res.json({
           ok: true,
           initialized: true,
-          user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff' } : null,
+          user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
           permissions
         });
@@ -169,7 +171,7 @@ app.all('/api', async (req, res, next) => {
     switch (action) {
       // ---------- Inventory (staff accessible) ----------
       case 'loadStock':
-        requireAuth(req, res, () => inventory.loadStock(req, res));
+        requireAuth(req, res, () => requirePermission('inventory', 'view')(req, res, () => inventory.loadStock(req, res)));
         break;
       case 'saveStock':
         requireAuth(req, res, () => {
@@ -223,10 +225,10 @@ app.all('/api', async (req, res, next) => {
 
       // ---------- Recipes ----------
       case 'listRecipes':
-        requireAuth(req, res, () => recipes.listRecipes(req, res));
+        requireAuth(req, res, () => requirePermission('recipes', 'view')(req, res, () => recipes.listRecipes(req, res)));
         break;
       case 'getRecipe':
-        requireAuth(req, res, () => recipes.getRecipe(req, res));
+        requireAuth(req, res, () => requirePermission('recipes', 'view')(req, res, () => recipes.getRecipe(req, res)));
         break;
       case 'createRecipe':
         requireAuth(req, res, () => {
@@ -267,7 +269,7 @@ app.all('/api', async (req, res, next) => {
         });
         break;
       case 'getRecipeCost':
-        requireAuth(req, res, () => recipeCost.getRecipeCost(req, res));
+        requireAuth(req, res, () => requirePermission('recipes', 'view')(req, res, () => recipeCost.getRecipeCost(req, res)));
         break;
       case 'saveRecipeCosting':
         requireAuth(req, res, () => {
@@ -282,13 +284,13 @@ app.all('/api', async (req, res, next) => {
 
       // ---------- Allocations (staff accessible) ----------
       case 'listPendingAllocations':
-        requireAuth(req, res, () => allocations.listPendingAllocations(req, res));
+        requireAuth(req, res, () => requirePermission('allocations', 'list')(req, res, () => allocations.listPendingAllocations(req, res)));
         break;
       case 'getPendingAllocationDetails':
-        requireAuth(req, res, () => allocations.getPendingAllocationDetails(req, res));
+        requireAuth(req, res, () => requirePermission('allocations', 'details')(req, res, () => allocations.getPendingAllocationDetails(req, res)));
         break;
       case 'resolvePendingAllocation':
-        requireAuth(req, res, () => allocations.resolvePendingAllocation(req, res));
+        requireAuth(req, res, () => requirePermission('allocations', 'resolve')(req, res, () => allocations.resolvePendingAllocation(req, res)));
         break;
 
       // ---------- Admin only (use requirePermission) ----------
@@ -319,13 +321,13 @@ app.all('/api', async (req, res, next) => {
 // POS test endpoint
 // ---------------------------------------------------------------
 app.post('/api/pos/testSale', (req, res, next) => {
-  requireAuth(req, res, () => {
+  requireAuth(req, res, () => requirePermission('pos', 'sale')(req, res, () => {
     const { productId, productName, quantity } = req.body;
     if (!productId || !quantity) {
       return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'productId and quantity are required' });
     }
     simulateSale(productId, productName, quantity, new Date().toISOString(), req, res);
-  });
+  }));
 });
 
 // ---------------------------------------------------------------
@@ -571,6 +573,22 @@ app.get('/api/staff', (req, res, next) => {
 app.post('/api/staff', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('staff', 'create')(req, res, () => staffActions.create(req, res));
+  });
+});
+
+app.get('/api/staff/username-preview', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('staff', 'create')(req, res, () => staffActions.usernamePreview(req, res));
+  });
+});
+
+// ---------- Roles (custom roles + their switches) ----------
+const rolesActions = require('./src/roles/roles.actions');
+[['get', '/api/roles', 'list'], ['post', '/api/roles', 'create'], ['patch', '/api/roles/:id', 'rename'],
+ ['delete', '/api/roles/:id', 'remove'], ['get', '/api/roles/:id/permissions', 'getPermissions'],
+ ['put', '/api/roles/:id/permissions', 'savePermissions']].forEach(([method, route, fn]) => {
+  app[method](route, (req, res) => {
+    requireAuth(req, res, () => requirePermission('settings', 'manage')(req, res, () => rolesActions[fn](req, res)));
   });
 });
 

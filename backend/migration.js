@@ -490,6 +490,49 @@ async function runMigrations() {
       }
     }
 
+    // --- Custom roles (additive) ---
+    await tx(`
+      CREATE TABLE IF NOT EXISTS roles (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        is_system BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS roles_restaurant_name_uq ON roles (restaurant_id, lower(name))`);
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS role_id UUID REFERENCES roles(id)`);
+    await tx(`ALTER TABLE role_permissions ADD COLUMN IF NOT EXISTS role_id UUID REFERENCES roles(id)`);
+    await tx(`ALTER TABLE role_permissions DROP CONSTRAINT IF EXISTS role_permissions_role_check`);
+    await tx(`ALTER TABLE role_permissions ALTER COLUMN role DROP NOT NULL`);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS role_permissions_roleid_uq ON role_permissions (role_id, module, permission) WHERE role_id IS NOT NULL`);
+    await tx(`CREATE INDEX IF NOT EXISTS users_role_id_idx ON users (role_id)`);
+
+    for (const rest of restaurants.rows) {
+      const restId = rest.id;
+      await tx(
+        `INSERT INTO roles (restaurant_id, name, is_system) VALUES ($1, 'Manager', TRUE)
+         ON CONFLICT (restaurant_id, lower(name)) DO NOTHING`, [restId]);
+      await tx(
+        `INSERT INTO roles (restaurant_id, name, is_system) VALUES ($1, 'Staff', FALSE)
+         ON CONFLICT (restaurant_id, lower(name)) DO NOTHING`, [restId]);
+      // Copy the legacy staff matrix to the Staff role (only rows not yet copied)
+      await tx(
+        `INSERT INTO role_permissions (restaurant_id, role, role_id, module, permission, allowed)
+         SELECT rp.restaurant_id, NULL, r.id, rp.module, rp.permission, rp.allowed
+         FROM role_permissions rp
+         JOIN roles r ON r.restaurant_id = rp.restaurant_id AND lower(r.name) = 'staff'
+         WHERE rp.restaurant_id = $1 AND rp.role = 'staff' AND rp.role_id IS NULL
+         ON CONFLICT (role_id, module, permission) WHERE role_id IS NOT NULL DO NOTHING`, [restId]);
+      await tx(
+        `UPDATE users u SET role_id = r.id
+         FROM roles r
+         WHERE u.restaurant_id = $1 AND u.role_id IS NULL AND r.restaurant_id = u.restaurant_id
+           AND lower(r.name) = CASE WHEN u.role = 'manager' THEN 'manager' ELSE 'staff' END`, [restId]);
+    }
+
         // =================================================================
     // Sales Imports (header table) - created here, ahead of its own
     // "Sales Import tables" section further down, because pos_sales and

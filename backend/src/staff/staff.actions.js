@@ -14,10 +14,10 @@ async function list(req, res) {
 
 async function create(req, res) {
   try {
-    const { name, pin } = req.body;
-    const user = await service.createStaff(req.auth.restaurantId, name, pin);
+    const { name, pin, roleId } = req.body;
+    const user = await service.createStaff(req.auth.restaurantId, name, pin, roleId);
     await logActivity(req.auth.restaurantId, req.auth.userId, 'CREATE_USER', `User "${user.name || name}" created`,
-      { entity: 'user', changes: [{ field: 'name', from: null, to: user.name || name }] });
+      { entity: 'user', entityId: user.id, changes: [{ field: 'name', from: null, to: user.name || name }, { field: 'role', from: null, to: user.role_name }] });
     res.json({ ok: true, user });
   } catch (err) {
     if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
@@ -34,10 +34,11 @@ async function update(req, res) {
     const changed = [];
     if (updates.name !== undefined) changed.push('name');
     if (updates.pin !== undefined) changed.push('PIN changed');
+    if (user && user.roleChange) changed.push('role');
     if (updates.is_active !== undefined) changed.push(updates.is_active ? 'activated' : 'deactivated');
     await logActivity(req.auth.restaurantId, req.auth.userId, updates.is_active === false ? 'DEACTIVATE_USER' : 'UPDATE_USER',
       `User "${(user && user.name) || userId}": ${changed.join(', ') || 'updated'}`,
-      { entity: 'user', entityId: userId, changes: changed.map(c => ({ field: c, from: null, to: null })) });
+      { entity: 'user', entityId: userId, changes: changed.map(c => (c === 'role' && user.roleChange ? { field: 'role', from: user.roleChange.from, to: user.roleChange.to } : { field: c, from: null, to: null })) });
     res.json({ ok: true, user });
   } catch (err) {
     if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
@@ -46,4 +47,14 @@ async function update(req, res) {
   }
 }
 
-module.exports = { list, create, update };
+async function usernamePreview(req, res) {
+  try {
+    const username = await service.previewUsername(req.auth.restaurantId, req.query.name);
+    res.json({ ok: true, username });
+  } catch (err) {
+    console.error('username preview error:', err);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
+module.exports = { list, create, update, usernamePreview };

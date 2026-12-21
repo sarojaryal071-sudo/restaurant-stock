@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const { query } = require('../../database');
 const repository = require('./staff.repository');
+const rolesService = require('../roles/roles.service');
+const { clearSessionsForUser } = require('../../auth');
 
 function hashPin(pin) {
   return crypto.createHash('sha256').update(pin).digest('hex');
@@ -47,12 +49,18 @@ async function listStaff(restaurantId) {
   return repository.listStaff(restaurantId);
 }
 
-async function createStaff(restaurantId, name, pin) {
+// Read-only preview of the username createStaff would generate for this name.
+async function previewUsername(restaurantId, name) {
+  return generateUsername(String(name || '').trim(), restaurantId);
+}
+
+async function createStaff(restaurantId, name, pin, roleId) {
+  const role = await rolesService.resolveRoleForStaff(restaurantId, roleId);
   const cleanedName = validateName(name);
   const cleanedPin = validatePin(pin);
   const hash = hashPin(cleanedPin);
   const username = await generateUsername(cleanedName, restaurantId);
-  return repository.createStaff(restaurantId, cleanedName, hash, username);
+  return repository.createStaff(restaurantId, cleanedName, hash, username, role);
 }
 
 async function updateStaff(restaurantId, userId, updates, currentUserId) {
@@ -64,6 +72,19 @@ async function updateStaff(restaurantId, userId, updates, currentUserId) {
   }
 
   const fields = {};
+  let roleChange = null;
+
+  if (updates.roleId !== undefined && updates.roleId !== staff.role_id) {
+    const role = await rolesService.resolveRoleForStaff(restaurantId, updates.roleId);
+    if (staff.role_is_system && !role.is_system) {
+      if ((await repository.countOtherActiveManagers(restaurantId, userId)) === 0) {
+        throw { code: 'LAST_MANAGER', error: 'This is the last active Manager. Make someone else a Manager first.' };
+      }
+    }
+    fields.role_id = role.id;
+    fields.legacy_role = role.is_system ? 'manager' : 'staff';
+    roleChange = { from: staff.role_name || null, to: role.name };
+  }
 
   if (updates.name !== undefined) {
     fields.name = validateName(updates.name);
@@ -76,10 +97,17 @@ async function updateStaff(restaurantId, userId, updates, currentUserId) {
 
   if (updates.is_active !== undefined) {
     if (typeof updates.is_active !== 'boolean') throw { code: 'VALIDATION_ERROR', error: 'is_active must be a boolean.' };
+    if (updates.is_active === false && staff.role_is_system && staff.is_active &&
+        (await repository.countOtherActiveManagers(restaurantId, userId)) === 0) {
+      throw { code: 'LAST_MANAGER', error: 'This is the last active Manager and cannot be deactivated.' };
+    }
     fields.is_active = updates.is_active;
   }
 
-  return repository.updateStaff(userId, restaurantId, fields);
+  const user = await repository.updateStaff(userId, restaurantId, fields);
+  if (fields.role_id !== undefined || fields.is_active !== undefined) clearSessionsForUser(userId);
+  if (user) user.roleChange = roleChange;
+  return user;
 }
 
-module.exports = { listStaff, createStaff, updateStaff };
+module.exports = { listStaff, createStaff, updateStaff, previewUsername };

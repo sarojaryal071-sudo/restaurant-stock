@@ -47,6 +47,21 @@ function clearSessionCache(token) {
   sessionCache.delete(token);
 }
 
+// Drop every cached session of one user (role change / deactivation).
+function clearSessionsForUser(userId) {
+  for (const [token, entry] of sessionCache) {
+    if (entry.userId === userId) sessionCache.delete(token);
+  }
+}
+
+// Resolve effective permissions for a user's role (by role_id; the system
+// Manager role is computed, never stored). Falls back to the legacy string
+// role for rows that predate roles.
+async function resolvePermissions(restaurantId, roleId, isSystem, legacyRole) {
+  if (roleId) return permissionsService.getPermissionsByRoleId(restaurantId, roleId, !!isSystem);
+  return permissionsService.getEffectivePermissions(restaurantId, legacyRole || 'staff');
+}
+
 function clearRequireAuthSettingCache() {
   settingCache = { value: null, cachedAt: 0 };
 }
@@ -121,8 +136,10 @@ async function login(req, res) {
 
   const hash = hashPin(pin);
   const userRes = await query(
-      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id
+      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id,
+              r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM users u
+       LEFT JOIN roles r ON r.id = u.role_id
        WHERE u.username = $1 AND u.password_hash = $2 AND u.is_active = TRUE`,
           [req.body.username, hash]
   );
@@ -132,7 +149,8 @@ async function login(req, res) {
   }
 
   const user = userRes.rows[0];
-  const role = user.role || 'staff';
+  const role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
+  const roleName = user.role_name || (role === 'manager' ? 'Manager' : 'Staff');
 
   // Restaurant lookup and permission resolution don't depend on each
   // other - run them together instead of one after the other. Session
@@ -140,7 +158,7 @@ async function login(req, res) {
   // so it joins the same Promise.all rather than waiting on either.
   const [restaurant, permissions, token] = await Promise.all([
     getRestaurant(user.restaurant_id),
-    permissionsService.getEffectivePermissions(user.restaurant_id, role),
+    resolvePermissions(user.restaurant_id, user.role_id, user.role_is_system, role),
     createSession(user.id, user.restaurant_id)
   ]);
   if (!restaurant) return res.json({ ok: false, code: 'SERVER_ERROR', error: 'Restaurant not found.' });
@@ -156,7 +174,7 @@ async function login(req, res) {
   return res.json({
     ok: true,
     token,
-          user: { id: user.id, name: user.name, username: user.username, role },
+          user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName },
     permissions,
     restaurant
   });
@@ -217,16 +235,24 @@ async function requireAuth(req, res, next) {
   let session = sessionCache.get(token);
 
   if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
-    const liveRes = await query(`SELECT is_active FROM users WHERE id = $1`, [session.userId]);
+    const liveRes = await query(`SELECT is_active, role_id FROM users WHERE id = $1`, [session.userId]);
     if (liveRes.rows.length === 0 || !liveRes.rows[0].is_active) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
-  } else {
+    // A role change made on another server instance is picked up here.
+    if ((liveRes.rows[0].role_id || null) !== (session.roleId || null)) {
+      sessionCache.delete(token);
+      session = null;
+    }
+  }
+  if (!session || (now - session.cachedAt) >= CACHE_TTL_MS) {
     const result = await query(
-      `SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active
+      `SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active, u.role_id,
+              r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM sessions s
        JOIN users u ON u.id = s.user_id
+       LEFT JOIN roles r ON r.id = u.role_id
        WHERE s.token = $1`,
       [token]
     );
@@ -238,15 +264,23 @@ async function requireAuth(req, res, next) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
-    session = { userId: row.user_id, restaurantId: row.restaurant_id, role: row.role || 'staff', cachedAt: now };
+    const isMgr = row.role_id ? row.role_is_system === true : row.role === 'manager';
+    session = {
+      userId: row.user_id, restaurantId: row.restaurant_id,
+      role: isMgr ? 'manager' : 'staff',
+      roleId: row.role_id || null, roleName: row.role_name || (isMgr ? 'Manager' : 'Staff'),
+      roleIsSystem: isMgr, cachedAt: now
+    };
     sessionCache.set(token, session);
   }
 
-  const permissions = await permissionsService.getEffectivePermissions(session.restaurantId, session.role);
+  const permissions = await resolvePermissions(session.restaurantId, session.roleId, session.roleIsSystem, session.role);
   req.auth = {
     restaurantId: session.restaurantId,
     userId: session.userId,
     role: session.role,
+    roleId: session.roleId,
+    roleName: session.roleName,
     permissions
   };
   next();
@@ -262,6 +296,8 @@ module.exports = {
   requireAuth,
   getRestaurant,
   clearSessionCache,
+  clearSessionsForUser,
+  resolvePermissions,
   clearRequireAuthSettingCache,
   clearAllAuthCaches
 };

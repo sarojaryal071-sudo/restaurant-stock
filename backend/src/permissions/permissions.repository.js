@@ -66,6 +66,30 @@ async function bulkUpdatePermissions(restaurantId, role, permissionsObject) {
 /**
  * Update the enabled flag of a permission definition.
  */
+async function getRolePermissionsByRoleId(roleId) {
+  const res = await query(
+    `SELECT module, permission, allowed FROM role_permissions WHERE role_id = $1`,
+    [roleId]
+  );
+  return res.rows;
+}
+
+async function bulkUpdatePermissionsByRoleId(restaurantId, roleId, permissionsObject) {
+  await transaction(async (tx) => {
+    for (const [module, actions] of Object.entries(permissionsObject || {})) {
+      for (const [action, allowed] of Object.entries(actions || {})) {
+        await tx(
+          `INSERT INTO role_permissions (id, restaurant_id, role, role_id, module, permission, allowed, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, NULL, $2, $3, $4, $5, NOW(), NOW())
+           ON CONFLICT (role_id, module, permission) WHERE role_id IS NOT NULL
+           DO UPDATE SET allowed = EXCLUDED.allowed, updated_at = NOW()`,
+          [restaurantId, roleId, module, action, allowed === true]
+        );
+      }
+    }
+  });
+}
+
 async function updateDefinitionEnabled(definitionId, enabled) {
   await query(
     `UPDATE permission_definitions SET enabled = $1, updated_at = NOW() WHERE id = $2`,
@@ -78,5 +102,7 @@ module.exports = {
   getRolePermissions,
   upsertRolePermission,
   bulkUpdatePermissions,
-  updateDefinitionEnabled
+  updateDefinitionEnabled,
+  getRolePermissionsByRoleId,
+  bulkUpdatePermissionsByRoleId
 };

@@ -35,6 +35,10 @@ function clearRolePermissionsCache(restaurantId, role) {
   rolePermissionsCache.delete(`${restaurantId}|${role}`);
 }
 
+function clearRoleIdCache(restaurantId, roleId) {
+  rolePermissionsCache.delete(`${restaurantId}|id:${roleId}`);
+}
+
 function clearAllPermissionCaches() {
   clearDefinitionsCache();
   rolePermissionsCache.clear();
@@ -55,6 +59,12 @@ async function getCachedEnabledDefinitions() {
  * Only enabled definitions are considered.
  */
 async function getEffectivePermissions(restaurantId, role) {
+  // Named roles ('manager' / 'staff') resolve through the roles table.
+  if (restaurantId && (role === 'manager' || role === 'staff')) {
+    const { query } = require('../../database');
+    const r = await query(`SELECT id, is_system FROM roles WHERE restaurant_id = $1 AND lower(name) = $2`, [restaurantId, role]);
+    if (r.rows.length) return getPermissionsByRoleId(restaurantId, r.rows[0].id, r.rows[0].is_system);
+  }
   const key = `${restaurantId}|${role}`;
   const now = Date.now();
   const cached = rolePermissionsCache.get(key);
@@ -95,6 +105,46 @@ async function getEffectivePermissions(restaurantId, role) {
 }
 
 /**
+ * Effective permissions for a custom/system role by id.
+ * The system Manager is COMPUTED: every enabled definition is allowed
+ * (nothing is stored for it). Other roles read role_permissions rows
+ * keyed by role_id; anything missing is false.
+ */
+async function getPermissionsByRoleId(restaurantId, roleId, isSystem) {
+  const key = `${restaurantId}|id:${roleId}`;
+  const now = Date.now();
+  const cached = rolePermissionsCache.get(key);
+  if (cached && (now - cached.cachedAt) < CACHE_TTL_MS) return cached.value;
+
+  const defs = await getCachedEnabledDefinitions();
+  const perms = {};
+  if (isSystem) {
+    for (const def of defs) {
+      if (!perms[def.module]) perms[def.module] = {};
+      perms[def.module][def.permission] = true;
+    }
+  } else {
+    const rows = await repository.getRolePermissionsByRoleId(roleId);
+    const allowed = new Map(rows.map(r => [`${r.module}.${r.permission}`, r.allowed === true]));
+    for (const def of defs) {
+      if (!perms[def.module]) perms[def.module] = {};
+      perms[def.module][def.permission] = allowed.get(`${def.module}.${def.permission}`) === true;
+    }
+  }
+  rolePermissionsCache.set(key, { value: perms, cachedAt: now });
+  return perms;
+}
+
+/**
+ * Save one role's switches (bulk, one transaction) and invalidate its cache.
+ */
+async function updatePermissionsByRoleId(restaurantId, roleId, permissionsObject) {
+  await repository.bulkUpdatePermissionsByRoleId(restaurantId, roleId, permissionsObject);
+  clearRoleIdCache(restaurantId, roleId);
+  return getPermissionsByRoleId(restaurantId, roleId, false);
+}
+
+/**
  * Get definitions (all, including disabled for management).
  * Not cached - only used by the management UI, not the hot requireAuth path.
  */
@@ -106,22 +156,21 @@ async function getDefinitions() {
  * Get full permissions for both manager and staff.
  */
 async function getAllRolePermissions(restaurantId) {
-  const [managerPerms, staffPerms] = await Promise.all([
-    getEffectivePermissions(restaurantId, 'manager'),
-    getEffectivePermissions(restaurantId, 'staff')
-  ]);
-  return { manager: managerPerms, staff: staffPerms };
+  const { query } = require('../../database');
+  const r = await query(`SELECT id, lower(name) AS n, is_system FROM roles WHERE restaurant_id = $1 AND lower(name) IN ('manager','staff')`, [restaurantId]);
+  const out = { manager: {}, staff: {} };
+  for (const row of r.rows) out[row.n] = await getPermissionsByRoleId(restaurantId, row.id, row.is_system);
+  return out;
 }
 
 /**
- * Update permissions for a role. Clears the cache for this
- * (restaurantId, role) pair before resolving the fresh value, so the
- * very next requireAuth call for this role sees the change.
+ * Legacy by-name update (transition only): maps 'staff' to the Staff role.
  */
 async function updateRolePermissions(restaurantId, role, permissionsObject) {
-  await repository.bulkUpdatePermissions(restaurantId, role, permissionsObject);
-  clearRolePermissionsCache(restaurantId, role);
-  return getEffectivePermissions(restaurantId, role);
+  const { query } = require('../../database');
+  const r = await query(`SELECT id FROM roles WHERE restaurant_id = $1 AND lower(name) = $2 AND is_system = FALSE`, [restaurantId, String(role)]);
+  if (!r.rows.length) return getEffectivePermissions(restaurantId, role);
+  return updatePermissionsByRoleId(restaurantId, r.rows[0].id, permissionsObject);
 }
 
 /**
@@ -139,6 +188,9 @@ async function updateDefinitionEnabledBulk(updates) {
 
 module.exports = {
   getEffectivePermissions,
+  getPermissionsByRoleId,
+  updatePermissionsByRoleId,
+  clearRoleIdCache,
   getDefinitions,
   getAllRolePermissions,
   updateRolePermissions,
