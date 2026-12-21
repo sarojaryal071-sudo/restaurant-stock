@@ -9,6 +9,7 @@ let alSeq = 0;
 // Readable names for known actions; anything else is title-cased from its key.
 const AL_ACTION_NAMES = {
   LOGIN: 'Signed in', LOGOUT: 'Signed out',
+  ROLE_CREATED: 'Role created', ROLE_RENAMED: 'Role renamed', ROLE_DELETED: 'Role deleted',
   SAVE_STOCK: 'Stock count saved', BATCH_SAVE: 'Stock count saved', RECIPE_SALE: 'Recipe sold', CSV_RECIPE_SALE: 'Recipe sold (import)', ADD_CUSTOM_ITEM: 'Item created', UPDATE_ITEM: 'Item updated',
   DELETE_ITEM: 'Item deleted', SALES_NAMES_CHANGED: 'Sales names changed',
   ADD_CATEGORY: 'Category created', UPDATE_CATEGORY: 'Category updated', DELETE_CATEGORY: 'Category deleted',

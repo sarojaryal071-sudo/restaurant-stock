@@ -15,7 +15,31 @@ const fab = document.getElementById('fabAction');
 const fabLbl = document.getElementById('fabActionLabel');
 const svBtn = document.getElementById('saveBtn');
 
+const pgNoAccess = document.getElementById('pageNoAccess');
+
+// Each main page needs its View permission (Sales, Stock Intake and
+// Settings are manager-level screens gated by settings.manage).
+function pageAllowed(p) {
+  if (p === 'inventory') return can('inventory', 'view');
+  if (p === 'recipes') return can('recipes', 'view');
+  return can('settings', 'manage');
+}
+
+function firstAllowedPage() {
+  return ['inventory', 'recipes', 'sales', 'stockintake', 'settings'].find(pageAllowed) || null;
+}
+
 function switchPage(p) {
+  if (!pageAllowed(p)) {
+    currentPage = p;
+    [pgInv, pgRec, pgSet, pgSI, pgSales, pgItem].forEach(el => el.classList.add('hidden'));
+    [navInv, navRec, navSet, navSI, navSales].forEach(el => el.classList.remove('active'));
+    fab.classList.add('hidden');
+    svBtn.classList.add('hidden');
+    pgNoAccess.classList.remove('hidden');
+    return;
+  }
+  pgNoAccess.classList.add('hidden');
   currentPage = p;
   pgInv.classList.add('hidden');
   pgRec.classList.add('hidden');
@@ -81,6 +105,8 @@ function applyUIPermissions() {
   } else {
     fab.classList.add('hidden');
   }
+  navInv.classList.toggle('hidden', !can('inventory', 'view'));
+  navRec.classList.toggle('hidden', !can('recipes', 'view'));
   navSet.classList.toggle('hidden', !can('settings', 'manage'));
   navSI.classList.toggle('hidden', !can('settings', 'manage'));
   navSales.classList.toggle('hidden', !can('settings', 'manage'));

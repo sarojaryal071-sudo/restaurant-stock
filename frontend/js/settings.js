@@ -25,6 +25,11 @@ function showSettingsMenu() {
     { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
   ];
 
+  if (!can('staff', 'view')) {
+    const i = sections.findIndex(x => x.key === 'staff');
+    if (i >= 0) sections.splice(i, 1);
+  }
+
   if (can('audit', 'view')) {
     sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
   }
@@ -86,7 +91,10 @@ function showSettingsDetail(sectionKey) {
     </div>
     <div id="settingsDetailContent"></div>
   `;
-  document.getElementById('settingsBackBtn').addEventListener('click', showSettingsMenu);
+  document.getElementById('settingsBackBtn').addEventListener('click', () => {
+    if (typeof settingsLeaveGuard === 'function' && !settingsLeaveGuard(showSettingsMenu)) return;
+    showSettingsMenu();
+  });
 
   if (sectionKey === 'inventoryConfig') {
     showInventoryConfigDetail();
@@ -428,77 +436,6 @@ function renderTaxRatesList(data) {
   });
 }
 
-async function showPermissionsDetail() {
-  try {
-    const cachedPermissions = getSessionCache(CACHE_KEYS.permissions);
-    const data = cachedPermissionsData || cachedPermissions || await api.getPermissions();
-    if (cachedPermissions && !cachedPermissionsData) cachedPermissionsData = cachedPermissions;
-
-    const definitions = data && data.definitions ? data.definitions : [];
-    const perms = data && data.permissions ? data.permissions : { staff: {}, manager: {} };
-    const staffPerms = perms.staff || {};
-    const content = document.getElementById('settingsDetailContent');
-    if (!content) return;
-    content.innerHTML = '';
-
-    const moduleMap = {};
-    definitions.forEach(def => {
-      if (!def.enabled) return;
-      if (!moduleMap[def.module]) moduleMap[def.module] = [];
-      moduleMap[def.module].push(def);
-    });
-
-    Object.keys(moduleMap).forEach(mod => {
-      content.innerHTML += `<div class="permission-group"><div class="permission-group-title">${mod.charAt(0).toUpperCase() + mod.slice(1)}</div>`;
-      moduleMap[mod].forEach(def => {
-        const checked = staffPerms[def.module] && staffPerms[def.module][def.permission] === true;
-        content.innerHTML += `
-          <div class="permission-item">
-            <span class="permission-item-label">${escapeHtml(def.label)}</span>
-            <div class="toggle-3d">
-              <input type="checkbox" ${checked ? 'checked' : ''} data-mod="${def.module}" data-perm="${def.permission}" id="perm-${def.module}-${def.permission}">
-              <label for="perm-${def.module}-${def.permission}"><span class="thumb"></span></label>
-              <div class="lights"><span class="light-off"></span><span class="light-on"></span></div>
-            </div>
-          </div>`;
-      });
-      content.innerHTML += `</div>`;
-    });
-
-    const btn = document.createElement('button');
-    btn.className = 'btn-save-premium';
-    btn.textContent = 'Save Permissions';
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      btn.textContent = 'Saving…';
-      try {
-        const fullStaff = {};
-        definitions.forEach(def => {
-          if (!def.enabled) return;
-          if (!fullStaff[def.module]) fullStaff[def.module] = {};
-          fullStaff[def.module][def.permission] = false;
-        });
-        content.querySelectorAll('input[data-mod]').forEach(cb => {
-          const mod = cb.dataset.mod;
-          const perm = cb.dataset.perm;
-          if (fullStaff[mod]) fullStaff[mod][perm] = cb.checked;
-        });
-        await api.updatePermissions('staff', fullStaff);
-        clearSessionCache(CACHE_KEYS.permissions);
-        toast('Staff permissions updated.');
-      } catch (err) {
-        toast(err.message || 'Failed to save permissions', true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Save Permissions';
-      }
-    });
-    content.appendChild(btn);
-  } catch (e) {
-    toast('Could not load permissions.', true);
-  }
-}
-
 let editingStaffId = null;
 
 async function showStaffManagementDetail() {
@@ -540,7 +477,7 @@ function renderStaffList(staffArray) {
   if (!staffArray || staffArray.length === 0) {
     html += '<div class="empty-state show"><div>No staff members yet.</div></div>';
   } else {
-    html += `<table class="staff-table"><thead><tr><th>Name</th><th>Username</th><th>Status</th><th>Created</th>${canEdit ? '<th></th>' : ''}</tr></thead><tbody>`;
+    html += `<table class="staff-table"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Created</th>${canEdit ? '<th></th>' : ''}</tr></thead><tbody>`;
     staffArray.forEach(s => {
       const created = s.created_at ? new Date(s.created_at).toLocaleDateString() : '—';
       const statusBadge = s.is_active ? '<span class="badge-active">Active</span>' : '<span class="badge-inactive">Inactive</span>';
@@ -548,9 +485,10 @@ function renderStaffList(staffArray) {
       html += `<tr>
         <td data-label="Name"><span class="staff-name-cell"><span class="staff-avatar">${initial}</span>${escapeHtml(s.name)}</span></td>
         <td data-label="Username">${escapeHtml(s.username || '—')}</td>
+        <td data-label="Role"><span class="status-chip">${escapeHtml(s.role_name || (s.role === 'manager' ? 'Manager' : 'Staff'))}</span></td>
         <td data-label="Status">${statusBadge}</td>
         <td data-label="Created">${created}</td>
-        ${canEdit ? `<td data-label=""><button class="btn btn-ghost btn-small edit-staff-btn" data-id="${s.id}" data-name="${escapeHtml(s.name)}" data-active="${s.is_active}">Edit</button></td>` : ''}
+        ${canEdit ? `<td data-label="">${s.id === window.currentUserId ? '' : `<button class="btn btn-ghost btn-small edit-staff-btn" data-id="${s.id}" data-name="${escapeHtml(s.name)}" data-active="${s.is_active}" data-role="${escapeHtml(s.role_id || '')}">Edit</button>`}</td>` : ''}
       </tr>`;
     });
     html += '</tbody></table>';
@@ -563,85 +501,11 @@ function renderStaffList(staffArray) {
   if (canEdit) {
     content.querySelectorAll('.edit-staff-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        openStaffEditModal(btn.dataset.id, btn.dataset.name, btn.dataset.active === 'true');
+        openStaffEditModal(btn.dataset.id, btn.dataset.name, btn.dataset.active === 'true', btn.dataset.role);
       });
     });
   }
 }
-
-function openStaffAddModal() {
-  document.getElementById('staffAddName').value = '';
-  document.getElementById('staffAddPin').value = '';
-  openModal(document.getElementById('staffAddModalOverlay'));
-  setTimeout(() => document.getElementById('staffAddName').focus(), 250);
-}
-
-function openStaffEditModal(id, name, active) {
-  editingStaffId = id;
-  document.getElementById('staffEditName').value = name;
-  document.getElementById('staffEditPin').value = '';
-  document.getElementById('staffEditActive').checked = active;
-  openModal(document.getElementById('staffEditModalOverlay'));
-  setTimeout(() => document.getElementById('staffEditName').focus(), 250);
-}
-
-document.getElementById('staffAddCancel').addEventListener('click', () => {
-  closeModal(document.getElementById('staffAddModalOverlay'));
-});
-document.getElementById('staffAddConfirm').addEventListener('click', async () => {
-  const name = document.getElementById('staffAddName').value.trim();
-  const pin = document.getElementById('staffAddPin').value.trim();
-  if (!name) { toast('Name is required.', true); return; }
-  if (!pin || !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4-6 digits.', true); return; }
-  const btn = document.getElementById('staffAddConfirm');
-  btn.disabled = true;
-  btn.textContent = 'Creating…';
-  try {
-        await api.createStaff(name, pin);
-        clearSessionCache(CACHE_KEYS.staff);
-        toast('Staff created.');
-        closeModal(document.getElementById('staffAddModalOverlay'));
-        cachedStaffData = null;
-        showStaffManagementDetail();
-  } catch (e) {
-    toast(e.message || 'Failed to create staff.', true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Create';
-  }
-});
-
-document.getElementById('staffEditCancel').addEventListener('click', () => {
-  closeModal(document.getElementById('staffEditModalOverlay'));
-  editingStaffId = null;
-});
-document.getElementById('staffEditConfirm').addEventListener('click', async () => {
-  if (!editingStaffId) return;
-  const name = document.getElementById('staffEditName').value.trim();
-  const pin = document.getElementById('staffEditPin').value.trim();
-  const isActive = document.getElementById('staffEditActive').checked;
-  if (!name) { toast('Name is required.', true); return; }
-  if (pin && !/^\d{4,6}$/.test(pin)) { toast('PIN must be 4-6 digits.', true); return; }
-  const payload = { name, is_active: isActive };
-  if (pin) payload.pin = pin;
-  const btn = document.getElementById('staffEditConfirm');
-  btn.disabled = true;
-  btn.textContent = 'Saving…';
-  try {
-        await api.updateStaff(editingStaffId, payload);
-        clearSessionCache(CACHE_KEYS.staff);
-        toast('Staff updated.');
-        closeModal(document.getElementById('staffEditModalOverlay'));
-        editingStaffId = null;
-        cachedStaffData = null;
-        showStaffManagementDetail();
-  } catch (e) {
-    toast(e.message || 'Failed to update staff.', true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Save';
-  }
-});
 
 window.loadSettings = loadSettings;
 window.showSettingsMenu = showSettingsMenu;

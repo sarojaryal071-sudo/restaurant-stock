@@ -26,6 +26,10 @@ function showApp() {
   appEl.classList.remove('hidden');
   document.getElementById('loadingScreen').classList.add('fade-out');
   applyUIPermissions();
+  if (typeof pageAllowed === 'function' && !pageAllowed(currentPage)) {
+    const first = firstAllowedPage();
+    switchPage(first || currentPage);
+  }
 }
 
 function showAuthLoading() {
@@ -58,13 +62,17 @@ function hideAuthLoading() {
 
 async function preloadWorkspace() {
   const canManageSettings = can('settings', 'manage');
-  const tasks = [api.loadStock(), api.listRecipes(), api.getInventoryConfig()];
+  const tasks = [
+    can('inventory', 'view') ? api.loadStock() : Promise.resolve(null),
+    can('recipes', 'view') ? api.listRecipes() : Promise.resolve(null),
+    api.getInventoryConfig()
+  ];
   if (canManageSettings) {
-    tasks.push(api.getSettings(), api.getPermissions(), api.listStaff(), api.getPosSales('today'));
+    tasks.push(api.getSettings(), api.getPermissions(), can('staff', 'view') ? api.listStaff() : Promise.resolve(null), api.getPosSales('today'));
   }
 
   // Recipe categories load separately: a failure must not break login.
-  const catsPromise = api.listRecipeCategories().catch(() => null);
+  const catsPromise = can('recipes', 'view') ? api.listRecipeCategories().catch(() => null) : Promise.resolve(null);
   const [results, , catsRes] = await Promise.all([Promise.all(tasks), loadPurchaseRegister(), catsPromise]);
   const stockRes = results[0];
   const recipesRes = results[1];
@@ -150,6 +158,7 @@ loginBtn.addEventListener('click', async () => {
       if (r.user && r.user.name) document.getElementById('brandSub').textContent = r.user.name;
       // Bug A fix: identify whose draft this device should read/write.
       setDraftIdentity(r.user && r.user.id, r.restaurant && r.restaurant.id);
+      window.currentUserId = (r.user && r.user.id) || null;
       // Bug B fix: never let a previous session's (or a previous
       // restaurant's, on a shared device) cached inventory leak into
       // this one as a stale "changed elsewhere" baseline.

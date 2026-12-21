@@ -39,7 +39,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=19397476">
+  <link rel="stylesheet" href="css/styles.css?v=8de5fce0">
 </head>
 
 <body>
@@ -241,6 +241,10 @@
 
     <div id="pageSales" class="hidden">
       <div class="container" id="salesContainer"></div>
+    </div>
+
+    <div id="pageNoAccess" class="hidden">
+      <div class="container"><div class="empty-state show"><div>You do not have access to this page.</div></div></div>
     </div>
 
     <div id="pageSettings" class="hidden">
@@ -478,11 +482,24 @@
   </div>
 
   <!-- Staff Management Modals -->
+  <div class="modal-overlay" id="roleModalOverlay" data-no-dismiss>
+    <div class="modal-card">
+      <div class="modal-title" id="roleModalTitle">Add role</div>
+      <label class="field-label" for="roleModalName">Name</label><input class="field-input" id="roleModalName" type="text" maxlength="40">
+      <div id="roleModalCopyWrap">
+        <label class="field-label" for="roleModalCopy">Copy switches from (optional)</label><select class="field-select" id="roleModalCopy"></select>
+      </div>
+      <div class="modal-actions"><button class="btn btn-ghost" id="roleModalCancel">Cancel</button><button
+          class="btn btn-gold" id="roleModalConfirm">Create</button></div>
+    </div>
+  </div>
   <div class="modal-overlay" id="staffAddModalOverlay" data-no-dismiss>
     <div class="modal-card">
       <div class="modal-title">Add Staff</div>
       <label class="field-label" for="staffAddName">Name</label><input class="field-input" id="staffAddName" type="text"
         maxlength="100">
+      <label class="field-label" for="staffAddRole">Role</label><select class="field-select" id="staffAddRole"></select>
+      <label class="field-label" for="staffAddUsername">Login email</label><input class="field-input" id="staffAddUsername" type="text" readonly tabindex="-1" placeholder="Filled in from the name">
       <label class="field-label" for="staffAddPin">PIN</label><input class="field-input" id="staffAddPin"
         type="password" maxlength="6" inputmode="numeric" pattern="[0-9]*">
       <div class="modal-actions"><button class="btn btn-ghost" id="staffAddCancel">Cancel</button><button
@@ -494,6 +511,7 @@
       <div class="modal-title">Edit Staff</div>
       <label class="field-label" for="staffEditName">Name</label><input class="field-input" id="staffEditName"
         type="text" maxlength="100">
+      <label class="field-label" for="staffEditRole">Role</label><select class="field-select" id="staffEditRole"></select>
       <label class="field-label" for="staffEditPin">New PIN (leave blank to keep)</label><input class="field-input"
         id="staffEditPin" type="password" maxlength="6" inputmode="numeric" pattern="[0-9]*">
       <div class="modal-toggle-row">
@@ -604,10 +622,10 @@
 
   <script src="js/utils.js?v=11a5a356"></script>
   <script src="js/state.js?v=acd2425f"></script>
-  <script src="js/api.js?v=218f5f56"></script>
+  <script src="js/api.js?v=e738b064"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
-  <script src="js/modals.js?v=9a477f9e"></script>
-  <script src="js/navigation.js?v=bf5302f7"></script>
+  <script src="js/modals.js?v=ea7d1d89"></script>
+  <script src="js/navigation.js?v=4721ddda"></script>
   <script src="js/inventory.js?v=8b2d4ef7"></script>
   <script src="js/inventory-config.js?v=6fd6c061"></script>
   <script src="js/packages.js?v=dcf2cd2e"></script>
@@ -616,11 +634,12 @@
   <script src="js/recipes.js?v=4cd26162"></script>
   <script src="js/sales-import.js?v=b6eeff1e"></script>
   <script src="js/sales-records.js?v=ae537e00"></script>
-  <script src="js/activity-log.js?v=aa97a40a"></script>
+  <script src="js/activity-log.js?v=6f30568b"></script>
   <script src="js/reports.js?v=e7a9c118"></script>
-  <script src="js/settings.js?v=78171c7b"></script>
-  <script src="js/auth.js?v=06e0274a"></script>
-  <script src="js/app.js?v=13159c07"></script>
+  <script src="js/roles.js?v=d85140fe"></script>
+  <script src="js/settings.js?v=00ee0c54"></script>
+  <script src="js/auth.js?v=65fc4ce2"></script>
+  <script src="js/app.js?v=ee5c7e15"></script>
 </body>
 
 </html>
