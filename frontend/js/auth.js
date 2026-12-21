@@ -73,7 +73,7 @@ async function preloadWorkspace() {
 
   // Recipe categories load separately: a failure must not break login.
   const catsPromise = can('recipes', 'view') ? api.listRecipeCategories().catch(() => null) : Promise.resolve(null);
-  const [results, , catsRes] = await Promise.all([Promise.all(tasks), loadPurchaseRegister(), catsPromise]);
+  const [results, , catsRes] = await Promise.all([Promise.all(tasks), (can('intake', 'view') ? loadPurchaseRegister() : Promise.resolve()), catsPromise]);
   const stockRes = results[0];
   const recipesRes = results[1];
   const configRes = results[2];

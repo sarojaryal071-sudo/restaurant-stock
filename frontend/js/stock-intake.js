@@ -291,7 +291,7 @@ function renderPurchaseRegister(intakes) {
         <div class="purchase-register-title">Purchase Register</div>
         <div class="purchase-register-subtitle">Received inventory and stock purchases</div>
       </div>
-      <button class="btn btn-gold btn-small" id="addPurchaseBtn">+ Add Purchase</button>
+      ${can('intake', 'create') ? '<button class="btn btn-gold btn-small" id="addPurchaseBtn">+ Add Purchase</button>' : ''}
     </div>
   `;
 
@@ -330,7 +330,7 @@ function renderPurchaseRegister(intakes) {
           ? '<span class="badge-inactive">Cancelled</span>'
           : '<span class="badge-active">Active</span>';
 
-        const actionButtons = intake.status !== 'cancelled'
+        const actionButtons = intake.status !== 'cancelled' && can('intake', 'edit')
           ? `<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
               <button class="btn btn-ghost btn-small purchase-edit-btn" data-intake-id="${intake.id}">Edit</button>
               <button class="btn btn-danger btn-small purchase-cancel-btn" data-intake-id="${intake.id}">Cancel</button>
@@ -356,7 +356,8 @@ function renderPurchaseRegister(intakes) {
 
   container.innerHTML = html;
 
-  document.getElementById('addPurchaseBtn').addEventListener('click', openAddPurchaseModal);
+  const addPurchaseBtn = document.getElementById('addPurchaseBtn');
+  if (addPurchaseBtn) addPurchaseBtn.addEventListener('click', openAddPurchaseModal);
 
   container.querySelectorAll('.purchase-card').forEach(card => {
     card.addEventListener('click', () => {
@@ -411,7 +412,7 @@ function openPurchaseDetails(intake) {
     </div>`;
   });
   html += `<div style="margin-top:var(--space-3);padding-top:var(--space-2);border-top:1px solid var(--line);font-size:0.8rem;color:var(--paper-faint);">Total items: ${items.length}</div>`;
-  if (intake.status !== 'cancelled') {
+  if (intake.status !== 'cancelled' && can('intake', 'edit')) {
     html += `<div style="display:flex;gap:6px;margin-top:var(--space-3);">
       <button class="btn btn-ghost btn-small" id="purchaseDetailsEditBtn">Edit</button>
       <button class="btn btn-danger btn-small" id="purchaseDetailsCancelBtn">Cancel Purchase</button>

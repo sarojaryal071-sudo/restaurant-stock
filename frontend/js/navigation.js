@@ -22,6 +22,8 @@ const pgNoAccess = document.getElementById('pageNoAccess');
 function pageAllowed(p) {
   if (p === 'inventory') return can('inventory', 'view');
   if (p === 'recipes') return can('recipes', 'view');
+  if (p === 'stockintake') return can('intake', 'view');
+  if (p === 'sales') return can('sales', 'view');
   return can('settings', 'manage');
 }
 
@@ -108,9 +110,9 @@ function applyUIPermissions() {
   navInv.classList.toggle('hidden', !can('inventory', 'view'));
   navRec.classList.toggle('hidden', !can('recipes', 'view'));
   navSet.classList.toggle('hidden', !can('settings', 'manage'));
-  navSI.classList.toggle('hidden', !can('settings', 'manage'));
-  navSales.classList.toggle('hidden', !can('settings', 'manage'));
-  if (can('settings', 'manage') && typeof refreshWaitingBadge === 'function') refreshWaitingBadge();
+  navSI.classList.toggle('hidden', !can('intake', 'view'));
+  navSales.classList.toggle('hidden', !can('sales', 'view'));
+  if (can('sales', 'view') && typeof refreshWaitingBadge === 'function') refreshWaitingBadge();
 }
 
 // Reveal a top-level page without re-running its own load/render logic

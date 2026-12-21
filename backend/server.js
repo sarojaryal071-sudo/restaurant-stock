@@ -354,7 +354,7 @@ app.post('/api/pos/sync', (req, res, next) => {
 // ---------- POS Sales Summary (manager only) ----------
 app.get('/api/pos/sales', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => posSalesActions.getSalesSummary(req, res));
+    requirePermission('sales', 'view')(req, res, () => posSalesActions.getSalesSummary(req, res));
   });
 });
 
@@ -379,21 +379,21 @@ app.post('/api/inventory/adjustments/:id/reverse', (req, res) => {
 [['get', 'waiting', 'list'], ['post', 'waiting/preview', 'preview'], ['post', 'waiting/apply', 'apply']].forEach(([method, route, fn]) => {
   app[method](`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {
-      requirePermission('settings', 'manage')(req, res, () => waitingSales[fn](req, res));
+      requirePermission(method === 'get' ? 'sales' : 'settings', method === 'get' ? 'view' : 'manage')(req, res, () => waitingSales[fn](req, res));
     });
   });
 });
 [['records', 'list'], ['records/export', 'exportCsv'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
   app.get(`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {
-      requirePermission('settings', 'manage')(req, res, () => salesRecords[fn](req, res));
+      requirePermission('sales', 'view')(req, res, () => salesRecords[fn](req, res));
     });
   });
 });
 
 app.get('/api/pos/sales/import/history', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.history(req, res));
+    requirePermission('sales', 'view')(req, res, () => posSalesImportActions.history(req, res));
   });
 });
 
@@ -463,38 +463,38 @@ app.patch('/api/settings/:section', (req, res, next) => {
 // ---------- Stock Intake (manager only) ----------
 app.get('/api/stock-intake', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => stockIntakeActions.list(req, res));
+    requirePermission('intake', 'view')(req, res, () => stockIntakeActions.list(req, res));
   });
 });
 
 app.post('/api/stock-intake/preview', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => stockIntakeActions.preview(req, res));
+    requirePermission('intake', 'create')(req, res, () => stockIntakeActions.preview(req, res));
   });
 });
 
 app.post('/api/stock-intake', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => stockIntakeActions.create(req, res));
+    requirePermission('intake', 'create')(req, res, () => stockIntakeActions.create(req, res));
   });
 });
 
 app.patch('/api/stock-intake/:id', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => stockIntakeActions.update(req, res));
+    requirePermission('intake', 'edit')(req, res, () => stockIntakeActions.update(req, res));
   });
 });
 
 app.post('/api/stock-intake/:id/cancel', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => stockIntakeActions.cancel(req, res));
+    requirePermission('intake', 'edit')(req, res, () => stockIntakeActions.cancel(req, res));
   });
 });
 
 // ---------- Barcode lookup (manager only) ----------
 app.post('/api/stock-intake/barcode/lookup', (req, res, next) => {
   requireAuth(req, res, () => {
-    requirePermission('settings', 'manage')(req, res, () => productBarcodeActions.lookup(req, res));
+    requirePermission('intake', 'create')(req, res, () => productBarcodeActions.lookup(req, res));
   });
 });
 

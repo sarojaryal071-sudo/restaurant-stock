@@ -409,7 +409,11 @@ async function runMigrations() {
       ['staff','edit','Edit Staff','Ability to edit staff details',20],
       ['audit','view','View Activity Log','Ability to view the activity log',21],
       ['inventory','reverse','Reverse Stock Adjustment','Ability to reverse a recorded stock adjustment',22],
-      ['reports','view','View Reports','Ability to view sales and stock reports',23]
+      ['reports','view','View Reports','Ability to view sales and stock reports',23],
+      ['intake','view','View Purchases','Ability to see the purchase register',24],
+      ['intake','create','Add Purchase','Ability to record a purchase',25],
+      ['intake','edit','Edit or Cancel Purchase','Ability to edit or cancel a purchase',26],
+      ['sales','view','View Sales','Ability to see sales records and imports',27]
     ];
     for (const def of seedDefinitions) {
       await tx(
@@ -525,6 +529,13 @@ async function runMigrations() {
          FROM role_permissions rp
          JOIN roles r ON r.restaurant_id = rp.restaurant_id AND lower(r.name) = 'staff'
          WHERE rp.restaurant_id = $1 AND rp.role = 'staff' AND rp.role_id IS NULL
+         ON CONFLICT (role_id, module, permission) WHERE role_id IS NOT NULL DO NOTHING`, [restId]);
+      // Page-level permissions: Staff could not reach these before (settings.manage), so OFF.
+      await tx(
+        `INSERT INTO role_permissions (restaurant_id, role, role_id, module, permission, allowed)
+         SELECT $1, NULL, r.id, d.module, d.permission, FALSE
+         FROM roles r, (VALUES ('intake','view'),('intake','create'),('intake','edit'),('sales','view')) AS d(module, permission)
+         WHERE r.restaurant_id = $1 AND lower(r.name) = 'staff' AND r.is_system = FALSE
          ON CONFLICT (role_id, module, permission) WHERE role_id IS NOT NULL DO NOTHING`, [restId]);
       await tx(
         `UPDATE users u SET role_id = r.id

@@ -117,7 +117,7 @@ function showSalesDetail() {
       </div>
     </div>
 
-    <div id="salesUploadSection" class="sales-summary-card" style="margin-top:0;">
+    <div id="salesUploadSection" class="sales-summary-card ${can('settings', 'manage') ? '' : 'hidden'}" style="margin-top:0;">
       <div class="sales-summary-header">
         <div class="sales-summary-title">Upload Sales CSV</div>
         <div class="sales-summary-desc">Import a CSV or XLSX sales report from your POS.</div>
