@@ -48,6 +48,7 @@ function switchPage(p) {
     fab.classList.toggle('hidden', !can('recipes', 'create'));
     if (recipeState.recipes.length === 0) loadRecipes();
     else renderRecipes();
+    if (typeof ensureRecipeCategories === 'function') ensureRecipeCategories();
     if (can('allocations', 'list')) loadPendingAllocations();
   } else if (p === 'stockintake') {
     pgSI.classList.remove('hidden');

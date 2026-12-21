@@ -1,12 +1,19 @@
 'use strict';
 
+let recipeCatWarned = false;
+function recipeCategoriesLoadFailed() {
+  if (recipeCatWarned) return;
+  recipeCatWarned = true;
+  toast('Could not load recipe categories', true);
+}
+
 async function loadRecipes() {
   try {
     const [d, cats] = await Promise.all([
       api.listRecipes(),
-      api.listRecipeCategories().catch(() => ({ categories: [] }))
+      api.listRecipeCategories().catch(() => { recipeCategoriesLoadFailed(); return null; })
     ]);
-    recipeState.categories = (cats && Array.isArray(cats.categories)) ? cats.categories : [];
+    if (cats && Array.isArray(cats.categories)) recipeState.categories = cats.categories;
     recipeState.recipes = (d && Array.isArray(d.recipes)) ? d.recipes : (d && Array.isArray(d) ? d : []);
     renderRecipes();
     // Preload costing for every recipe as part of this same load, same
@@ -877,8 +884,22 @@ function openCategoryNameModal(existing, onSaved) {
 }
 
 async function reloadRecipeCategories() {
-  const cats = await api.listRecipeCategories();
-  recipeState.categories = (cats && cats.categories) || [];
+  try {
+    const cats = await api.listRecipeCategories();
+    recipeState.categories = (cats && cats.categories) || [];
+  } catch (e) {
+    recipeCategoriesLoadFailed();
+  }
+}
+
+// Opening the Recipes page: show the preloaded categories, and fetch them once if recipes exist but categories don't.
+let recipeCatBackgroundTried = false;
+async function ensureRecipeCategories() {
+  renderRecipeCategoryBar();
+  if (recipeState.categories.length || !recipeState.recipes.length || recipeCatBackgroundTried) return;
+  recipeCatBackgroundTried = true;
+  await reloadRecipeCategories();
+  renderRecipeCategoryBar();
 }
 
 document.getElementById('recipeNewCategoryBtn').addEventListener('click', () => {

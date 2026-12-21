@@ -63,7 +63,9 @@ async function preloadWorkspace() {
     tasks.push(api.getSettings(), api.getPermissions(), api.listStaff(), api.getPosSales('today'));
   }
 
-  const [results] = await Promise.all([Promise.all(tasks), loadPurchaseRegister()]);
+  // Recipe categories load separately: a failure must not break login.
+  const catsPromise = api.listRecipeCategories().catch(() => null);
+  const [results, , catsRes] = await Promise.all([Promise.all(tasks), loadPurchaseRegister(), catsPromise]);
   const stockRes = results[0];
   const recipesRes = results[1];
   const configRes = results[2];
@@ -85,6 +87,12 @@ async function preloadWorkspace() {
   // behind the user opening a recipe card and clicking the Cost tab.
   // Not awaited - recipe costing shouldn't slow down login.
   loadRecipeCostsFor(recipeState.recipes);
+  if (catsRes && Array.isArray(catsRes.categories)) {
+    recipeState.categories = catsRes.categories;
+    if (typeof renderRecipeCategoryBar === 'function') renderRecipeCategoryBar();
+  } else {
+    recipeCategoriesLoadFailed();
+  }
 
   appConfig.units = (configRes && configRes.inventory && Array.isArray(configRes.inventory.units)) ? configRes.inventory.units : [];
   appConfig.adjustmentReasons = (configRes && configRes.inventory && configRes.inventory.adjustmentReasons) ? configRes.inventory.adjustmentReasons : { increase: [], decrease: [] };
