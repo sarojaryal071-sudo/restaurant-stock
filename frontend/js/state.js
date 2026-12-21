@@ -1,6 +1,6 @@
 'use strict';
 
-const API_BASE = 'https://restaurant-stock-waed.onrender.com/api';
+const API_BASE = 'https://restaurant-stock-g97p.onrender.com/api';
 const REQUEST_TIMEOUT_MS = 15000;
 const STORAGE_KEY_TOKEN = 'stock_counter_token';
 const RESTAURANT_KEY = 'sc_restaurant';
