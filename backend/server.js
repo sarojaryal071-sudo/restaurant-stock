@@ -383,7 +383,7 @@ app.post('/api/inventory/adjustments/:id/reverse', (req, res) => {
     });
   });
 });
-[['records', 'list'], ['records/export', 'exportCsv'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
+[['records', 'list'], ['records/export', 'exportCsv'], ['records/group-lines', 'groupLines'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
   app.get(`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {
       requirePermission('sales', 'view')(req, res, () => salesRecords[fn](req, res));

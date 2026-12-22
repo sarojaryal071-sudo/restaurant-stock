@@ -126,6 +126,62 @@ function computeSaleDeduction(quantitySold, mappingSalesVolume, mappingSalesVolu
 }
 
 /**
+ * The one calculation for a direct inventory-item sale line: how many stock
+ * units one line takes off, and the unit it is shown in. Used by the importer
+ * (deductLineTx) and by Sales records / Reports, so both always agree.
+ * salesNameMatch = the item's "Sales report name" mapping row for this
+ * product (or null). Never touches the database.
+ * Returns { stockReduction, displayUnit, errorCode, error }.
+ */
+function computeInventoryLineReduction(dbItem, quantitySold, salesUnit, salesNameMatch) {
+  const configuredServingName = dbItem.serving_name ? String(dbItem.serving_name).trim() : '';
+  const isConfiguredServing = !!salesUnit && !!configuredServingName &&
+    salesUnit.trim().toLowerCase() === configuredServingName.toLowerCase();
+
+  let stockReduction = quantitySold;
+  let displayUnit = salesUnit || dbItem.unit;
+
+  if (salesNameMatch) {
+    const mappingSalesVolume = salesNameMatch.sales_volume !== null && salesNameMatch.sales_volume !== undefined
+      ? parseFloat(salesNameMatch.sales_volume)
+      : null;
+    const { stockReduction: computed, error } = computeSaleDeduction(
+      quantitySold,
+      mappingSalesVolume,
+      salesNameMatch.sales_volume_unit,
+      dbItem
+    );
+    if (computed === null) return { stockReduction: null, displayUnit, errorCode: 'ITEM_HAS_NO_VOLUME', error };
+    stockReduction = computed;
+    displayUnit = salesNameMatch.sales_volume_unit || dbItem.unit;
+  } else if (isConfiguredServing) {
+    const converted = stockUnitsFromSalesServing(
+      quantitySold,
+      dbItem.sales_volume,
+      dbItem.sales_volume_unit,
+      dbItem.volume,
+      dbItem.volume_unit,
+      dbItem.unit
+    );
+    if (converted === null || isNaN(converted)) {
+      return {
+        stockReduction: null,
+        displayUnit,
+        errorCode: 'SERVING_CONVERSION_FAILED',
+        error: `Cannot convert the configured serving size for "${dbItem.name}" into stock units. Set the item's physical Volume and Volume Unit, then try importing again.`
+      };
+    }
+    stockReduction = converted;
+    displayUnit = configuredServingName;
+  } else if (salesUnit && dbItem.volume != null && dbItem.volume_unit) {
+    const converted = stockUnitsFromServing(quantitySold, salesUnit, dbItem.volume, dbItem.volume_unit);
+    if (converted !== null && !isNaN(converted)) stockReduction = converted;
+    displayUnit = salesUnit;
+  }
+  return { stockReduction, displayUnit, errorCode: null, error: null };
+}
+
+/**
  * All "Sales report names" (is_sales_name = TRUE) for one item, in the
  * order they were created - what Edit Item's own section lists/edits.
  */
@@ -334,74 +390,10 @@ async function deductLineTx(tx, importId, restaurantId, userId, item) {
       r => normalizeSalesName(r.source_product_name) === normalizedIncoming
     );
 
-    // Does the selected Unit match this item's own configured serving
-    // name? Item Configuration is the only source of truth for what a
-    // serving means - never a product-specific rule, just a string
-    // comparison against whatever this item's serving_name happens to be.
-    const configuredServingName = dbItem.serving_name ? String(dbItem.serving_name).trim() : '';
-    const isConfiguredServing = !!salesUnit && !!configuredServingName &&
-      salesUnit.trim().toLowerCase() === configuredServingName.toLowerCase();
-
-    let stockReduction = quantitySold;
-    let displayUnit = salesUnit || dbItem.unit;
-
-    if (salesNameMatch) {
-      const mappingSalesVolume = salesNameMatch.sales_volume !== null && salesNameMatch.sales_volume !== undefined
-        ? parseFloat(salesNameMatch.sales_volume)
-        : null;
-      const { stockReduction: computed, error } = computeSaleDeduction(
-        quantitySold,
-        mappingSalesVolume,
-        salesNameMatch.sales_volume_unit,
-        dbItem
-      );
-
-      if (computed === null) {
-        throw { code: 'ITEM_HAS_NO_VOLUME', error };
-      }
-
-      stockReduction = computed;
-      displayUnit = salesNameMatch.sales_volume_unit || dbItem.unit;
-    } else if (isConfiguredServing) {
-      // Configured-serving path: quantitySold means "servings sold" -
-      // convert via the item's own sales_volume/sales_volume_unit. Always
-      // either converts or refuses; never falls through to a raw
-      // stock-unit deduction.
-      const converted = stockUnitsFromSalesServing(
-        quantitySold,
-        dbItem.sales_volume,
-        dbItem.sales_volume_unit,
-        dbItem.volume,
-        dbItem.volume_unit,
-        dbItem.unit
-      );
-
-      if (converted === null || isNaN(converted)) {
-        throw {
-          code: 'SERVING_CONVERSION_FAILED',
-          error: `Cannot convert the configured serving size for "${dbItem.name}" into stock units. Set the item's physical Volume and Volume Unit, then try importing again.`
-        };
-      }
-
-      stockReduction = converted;
-      displayUnit = configuredServingName;
-    } else if (salesUnit && dbItem.volume != null && dbItem.volume_unit) {
-      // Existing Flatpay/wine variable-pour path - unchanged. quantitySold
-      // is already a volume expressed in salesUnit (e.g. a 175ml pour).
-      const converted = stockUnitsFromServing(
-        quantitySold,
-        salesUnit,
-        dbItem.volume,
-        dbItem.volume_unit
-      );
-
-      if (converted !== null && !isNaN(converted)) {
-        stockReduction = converted;
-      }
-
-      displayUnit = salesUnit;
-    }
-    // else: normal stock-unit sale - quantitySold deducted as-is.
+    const calc = computeInventoryLineReduction(dbItem, quantitySold, salesUnit, salesNameMatch);
+    if (calc.errorCode) throw { code: calc.errorCode, error: calc.error };
+    const stockReduction = calc.stockReduction;
+    const displayUnit = calc.displayUnit;
 
     await tx(
       `INSERT INTO sales_import_items (id, import_id, item_id, source_product_name, quantity_sold)
@@ -636,6 +628,7 @@ module.exports = {
   computeFileHash,
   normalizeSalesName,
   computeSaleDeduction,
+  computeInventoryLineReduction,
   saveProductMapping,
   getMappings,
   listSalesNamesForItem,

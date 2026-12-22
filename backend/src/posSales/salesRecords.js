@@ -14,7 +14,7 @@ const FROM_SQL = `
   LEFT JOIN sales_imports si ON si.id = ps.sales_import_id
   LEFT JOIN users u ON u.id = si.imported_by
   LEFT JOIN LATERAL (
-    SELECT m.item_id, m.recipe_id
+    SELECT m.item_id, m.recipe_id, m.is_sales_name, m.sales_volume, m.sales_volume_unit
     FROM sales_product_mappings m
     WHERE m.restaurant_id = ps.restaurant_id
       AND (m.item_id IS NOT NULL OR m.recipe_id IS NOT NULL)
@@ -84,6 +84,13 @@ async function buildWhere(restaurantId, q) {
   return { sql: where.join(' AND '), params };
 }
 
+// Item/mapping columns the shared stock calculation needs (see lineStock).
+const ITEM_COLS = `e.item_id AS "itemId", e.recipe_id AS "recipeId", it.name AS "itemName", rc.name AS "recipeName",
+         it.unit AS "itemUnit", it.volume::float AS "itemVolume", it.volume_unit AS "itemVolumeUnit",
+         it.sales_volume::float AS "itemSalesVolume", it.sales_volume_unit AS "itemSalesVolumeUnit", it.serving_name AS "servingName",
+         (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) AS "mapSalesName",
+         m.sales_volume::float AS "mapSalesVolume", m.sales_volume_unit AS "mapSalesVolumeUnit"`;
+
 const SELECT_SQL = `
   SELECT to_char(${DATE_EXPR}, 'YYYY-MM-DD') AS "salesDate",
          to_char(COALESCE(si.sales_date_from, ${DATE_EXPR}), 'YYYY-MM-DD') AS "salesDateFrom",
@@ -100,7 +107,8 @@ const SELECT_SQL = `
          CASE WHEN ps.status <> 'applied' THEN 'Unmapped'
               WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
               WHEN e.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe')
-              ELSE 'Unmapped' END AS "categoryName"
+              ELSE 'Unmapped' END AS "categoryName",
+         ${ITEM_COLS}
 `;
 
 function orderBy(q) {
@@ -109,12 +117,160 @@ function orderBy(q) {
   return `ORDER BY ${col} ${dir}, lower(ps.product_name) ASC, ps.id`;
 }
 
+
+// ---- Stock amounts (shared calculation) ---------------------------------
+const VOL_CL = { ml: 0.1, cl: 1, dl: 10, l: 100 };
+const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+const fmt = (v) => String(Math.round(num(v) * 100) / 100);
+
+// Stock amount of ONE resolved inventory line (or pre-summed group of lines),
+// using the importer's own computeInventoryLineReduction. Never reads the
+// Flatpay name text.
+function lineStock(row, qty) {
+  const vol = num(row.itemVolume);
+  const vu = String(row.itemVolumeUnit || '').toLowerCase();
+  if (!(vol > 0) || !VOL_CL[vu]) return { hasVol: false, unit: row.unit || row.itemUnit || '', qty };
+  const repo = require('../posSalesImport/posSalesImport.repository');
+  const c = repo.computeInventoryLineReduction(
+    { name: row.itemName, unit: row.itemUnit, volume: row.itemVolume, volume_unit: row.itemVolumeUnit,
+      sales_volume: row.itemSalesVolume, sales_volume_unit: row.itemSalesVolumeUnit, serving_name: row.servingName },
+    qty, row.unit || null,
+    row.mapSalesName ? { sales_volume: row.mapSalesVolume, sales_volume_unit: row.mapSalesVolumeUnit } : null);
+  let units = c.errorCode ? qty : num(c.stockReduction);
+  // The amount stored when the import was applied wins, when it can be tied to
+  // exactly these lines (same import + item, one stored row per line).
+  if (row.effSum !== null && row.effSum !== undefined && row.effN === row.n && row.n > 0) units = num(row.effSum);
+  return { hasVol: true, units, vol: units * vol, volUnit: vu, itemUnit: row.itemUnit || 'unit',
+           whole: Math.abs(units - qty) < 1e-9, perUnit: qty > 0 ? (units * vol) / qty : 0 };
+}
+
+// Text for one detailed line.
+function lineAmountText(row) {
+  if (row.status !== 'applied') return '';
+  if (row.itemId) {
+    const st = lineStock(row, num(row.quantity));
+    return st.hasVol ? `${fmt(st.vol)} ${st.volUnit}` : `${fmt(row.quantity)} ${st.unit}`.trim();
+  }
+  return '';
+}
+
+async function groupSales(restaurantId, q) {
+  const { sql: where, params } = await buildWhere(restaurantId, q);
+  const pre = await query(
+    `SELECT e.item_id AS "itemId", e.recipe_id AS "recipeId", ps.product_name AS "productName", ps.unit, ps.status,
+            SUM(ps.quantity)::float AS qty, COUNT(*)::int AS n,
+            to_char(MIN(${DATE_EXPR}), 'YYYY-MM-DD') AS "firstDate",
+            it.name AS "itemName", it.unit AS "itemUnit", it.volume::float AS "itemVolume", it.volume_unit AS "itemVolumeUnit",
+            it.sales_volume::float AS "itemSalesVolume", it.sales_volume_unit AS "itemSalesVolumeUnit", it.serving_name AS "servingName",
+            (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) AS "mapSalesName",
+            m.sales_volume::float AS "mapSalesVolume", m.sales_volume_unit AS "mapSalesVolumeUnit",
+            rc.name AS "recipeName", COALESCE(ic.name, 'Uncategorised') AS "itemCategory", COALESCE(rcc.name, 'Uncategorised recipe') AS "recipeCategory",
+            (SELECT SUM(ef.stock_reduction)::float FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effSum",
+            (SELECT COUNT(*)::int FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effN"
+     ${FROM_SQL} WHERE ${where}
+     GROUP BY e.item_id, e.recipe_id, ps.product_name, ps.unit, ps.status, ps.sales_import_id, it.id, rc.id, ic.id, rcc.id,
+              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit`, params);
+  const groups = new Map();
+  const get = (key, init) => { let g = groups.get(key); if (!g) { g = { key, lines: 0, applied: 0, waiting: 0, skipped: 0, ...init }; groups.set(key, g); } return g; };
+  for (const r of pre.rows) {
+    const resolved = r.status === 'applied' && (r.itemId || r.recipeId);
+    let g;
+    if (!resolved) {
+      g = get('n:' + String(r.productName).toLowerCase().trim(), { type: 'name', refId: null, name: r.productName, notMatched: true, categoryName: 'Unresolved', qty: 0 });
+      g.qty += r.qty;
+    } else if (r.recipeId) {
+      g = get('r:' + r.recipeId, { type: 'recipe', refId: r.recipeId, name: r.recipeName, categoryName: r.recipeCategory, qty: 0 });
+      g.qty += r.qty;
+    } else {
+      const st = lineStock(r, r.qty);
+      if (st.hasVol) {
+        g = get('i:' + r.itemId, { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: true, vol: 0, units: 0, volUnit: st.volUnit, itemUnit: st.itemUnit, ways: new Map() });
+        g.vol += st.vol; g.units += st.units;
+        const label = st.whole ? 'whole' : fmt(st.perUnit) + ' ' + st.volUnit;
+        const w = g.ways.get(label) || { whole: st.whole, count: 0, vol: 0, label };
+        w.count += r.qty; w.vol += st.vol; g.ways.set(label, w);
+      } else {
+        g = get('i:' + r.itemId + ':' + st.unit.toLowerCase(), { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: false, qty: 0, countUnit: st.unit });
+        g.qty += r.qty;
+      }
+    }
+    g.lines += r.n;
+    g[r.status] = (g[r.status] || 0) + r.n;
+  }
+  // Items that appear in several non-convertible units get a "set the size" note.
+  const unitsPerItem = new Map();
+  groups.forEach(g => { if (g.type === 'item' && !g.hasVol) unitsPerItem.set(g.refId, (unitsPerItem.get(g.refId) || 0) + 1); });
+  const rows = Array.from(groups.values()).map(g => {
+    const o = { key: g.key, type: g.type, refId: g.refId, name: g.name, notMatched: !!g.notMatched, categoryName: g.categoryName,
+                lines: g.lines, applied: g.applied, waiting: g.waiting, skipped: g.skipped };
+    if (g.type === 'item' && g.hasVol) {
+      o.qty = fmt(g.vol); o.unit = `${g.volUnit} (${fmt(g.units)} ${g.itemUnit})`;
+      o.sortValue = g.vol * VOL_CL[g.volUnit]; o.total = { unit: 'cl', amount: g.vol * VOL_CL[g.volUnit] };
+      if (g.ways.size > 1) o.breakdown = Array.from(g.ways.values()).map(w =>
+        w.whole ? `${fmt(w.count)} whole ${g.itemUnit}${num(w.count) === 1 ? '' : 's'} - ${fmt(w.vol)} ${g.volUnit}` : `${fmt(w.count)} x ${w.label} - ${fmt(w.vol)} ${g.volUnit}`).join('   |   ');
+    } else if (g.type === 'item') {
+      o.qty = fmt(g.qty); o.unit = g.countUnit; o.sortValue = g.qty; o.total = g.countUnit ? { unit: g.countUnit, amount: g.qty } : null;
+      if (unitsPerItem.get(g.refId) > 1) o.note = `Set the size on ${g.name} to combine`;
+    } else if (g.type === 'recipe') {
+      o.qty = fmt(g.qty); o.unit = '-'; o.sortValue = g.qty; o.total = null;
+    } else {
+      o.qty = fmt(g.qty); o.unit = ''; o.sortValue = g.qty; o.total = null;
+    }
+    return o;
+  });
+  return rows;
+}
+
+// "212 cl - 11 bottle" style totals: one entry per unit, units never mixed.
+function unitTotals(rows) {
+  const t = new Map();
+  rows.forEach(r => { if (r.total) t.set(r.total.unit, (t.get(r.total.unit) || 0) + r.total.amount); });
+  return Array.from(t.entries()).map(([unit, amount]) => ({ unit, amount: Math.round(amount * 100) / 100 }));
+}
+
+function sortGroups(rows, q) {
+  const dir = String(q.dir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+  const byName = q.sort === 'product';
+  rows.sort((a, b) => {
+    const c = byName ? String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase()) : a.sortValue - b.sortValue;
+    return (c * dir) || String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase());
+  });
+  return rows;
+}
+
+// Lines behind one grouped row (tap to expand).
+async function groupLines(req, res) {
+  try {
+    const { restaurantId } = req.auth;
+    const { sql: where, params } = await buildWhere(restaurantId, req.query);
+    const t = req.query.groupType, id = req.query.groupId, name = req.query.groupName;
+    let extra = '';
+    if (t === 'item' && isUuid(id)) { params.push(id); extra = ` AND ps.status = 'applied' AND e.item_id = $${params.length}`; }
+    else if (t === 'recipe' && isUuid(id)) { params.push(id); extra = ` AND ps.status = 'applied' AND e.recipe_id = $${params.length}`; }
+    else if (t === 'name' && name) {
+      params.push(String(name));
+      extra = ` AND ps.product_name = $${params.length} AND NOT (ps.status = 'applied' AND (e.item_id IS NOT NULL OR e.recipe_id IS NOT NULL))`;
+    } else return res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'Unknown group.' });
+    const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where}${extra} ORDER BY ${DATE_EXPR} DESC, ps.id LIMIT 200`, params);
+    res.json({ ok: true, rows: r.rows.map(x => ({ ...x, amountText: lineAmountText(x) })) });
+  } catch (e) {
+    console.error('sales group lines error:', e);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: e.message });
+  }
+}
+
 async function list(req, res) {
   try {
     const { restaurantId } = req.auth;
     const q = req.query;
     const pageSize = [10, 25, 50].includes(parseInt(q.pageSize, 10)) ? parseInt(q.pageSize, 10) : 25;
     const page = Math.max(1, parseInt(q.page, 10) || 1);
+    if (q.view === 'grouped') {
+      const all = sortGroups(await groupSales(restaurantId, q), q);
+      const start = (page - 1) * pageSize;
+      return res.json({ ok: true, view: 'grouped', rows: all.slice(start, start + pageSize), totalRows: all.length, page, pageSize,
+        totals: { products: all.length, lines: all.reduce((a, r) => a + r.lines, 0), byUnit: unitTotals(all) } });
+    }
     const { sql: where, params } = await buildWhere(restaurantId, q);
 
     const totals = await query(
@@ -126,6 +282,7 @@ async function list(req, res) {
       params
     );
     const t = totals.rows[0];
+    rows.rows.forEach(x => { x.amountText = lineAmountText(x); });
     res.json({ ok: true, rows: rows.rows, totalRows: t.rows, page, pageSize, totals: { rows: t.rows, quantity: t.quantity } });
   } catch (e) {
     console.error('sales records error:', e);
@@ -143,13 +300,23 @@ function csvCell(v) {
 async function exportCsv(req, res) {
   try {
     const { restaurantId } = req.auth;
-    const { sql: where, params } = await buildWhere(restaurantId, req.query);
-    const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(req.query)} LIMIT 5000`, params);
-    const header = ['Date from', 'Date to', 'Product', 'Quantity', 'Unit', 'Category', 'Matched to', 'Imported by'];
-    const lines = [header.join(',')];
-    for (const x of r.rows) {
-      lines.push([x.salesDateFrom, x.salesDateTo, x.productName, x.quantity, x.unit, x.categoryName, x.matchedName, x.importedByName]
-        .map(csvCell).join(','));
+    const lines = [];
+    if (req.query.view === 'grouped') {
+      const rows = sortGroups(await groupSales(restaurantId, req.query), req.query);
+      lines.push(['Product', 'Qty', 'Unit', 'Lines', 'Matched', 'Breakdown'].join(','));
+      for (const x of rows) {
+        lines.push([x.name, x.qty, x.unit, x.lines, x.notMatched ? 'Not matched' : '', x.breakdown || x.note || ''].map(csvCell).join(','));
+      }
+    } else {
+      const { sql: where, params } = await buildWhere(restaurantId, req.query);
+      const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(req.query)} LIMIT 5000`, params);
+      lines.push(['Date from', 'Date to', 'Stock name', 'Flatpay name', 'Quantity', 'Stock amount', 'Unit', 'Status', 'Category', 'Imported by'].join(','));
+      for (const x of r.rows) {
+        const t = lineAmountText(x);
+        const m = /^(\S+)\s+(.*)$/.exec(t);
+        lines.push([x.salesDateFrom, x.salesDateTo, x.matchedName || x.productName, x.productName, x.quantity,
+          m ? m[1] : (t || ''), m ? m[2] : (x.unit || ''), x.status, x.categoryName, x.importedByName].map(csvCell).join(','));
+      }
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="sales-records.csv"');
@@ -209,4 +376,4 @@ async function unmapped(req, res) {
   }
 }
 
-module.exports = { list, exportCsv, staff, categories, unmapped, FROM_SQL, DATE_EXPR };
+module.exports = { list, exportCsv, groupLines, staff, categories, unmapped, FROM_SQL, DATE_EXPR, groupSales, unitTotals, lineStock };

@@ -5,7 +5,7 @@
 
 const srState = {
   dateFrom: '', dateTo: '', search: '', category: '', staffId: '', status: '',
-  sort: 'date', dir: 'desc', page: 1, pageSize: 25, totalRows: 0
+  view: 'grouped', sort: 'quantity', dir: 'desc', page: 1, pageSize: 25, totalRows: 0
 };
 let srLoaded = false;
 let srSearchTimer = null;
@@ -28,6 +28,7 @@ function srPresetRange(key) {
 function srQueryString(extra) {
   const p = new URLSearchParams();
   ['dateFrom', 'dateTo', 'search', 'category', 'staffId', 'status'].forEach(k => { if (srState[k]) p.set(k, srState[k]); });
+  p.set('view', srState.view);
   p.set('sort', srState.sort);
   p.set('dir', srState.dir);
   Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
@@ -92,6 +93,10 @@ function renderSalesRecordsBlock() {
           <button class="filter-clear" id="srClear" type="button">Clear filters</button>
         </div>
       </div>
+      <div class="chip-row" id="srView" role="group" aria-label="View">
+        <button class="chip" data-view="grouped" type="button">By product</button>
+        <button class="chip" data-view="detailed" type="button">Detailed lines</button>
+      </div>
       <div class="chip-row" id="srChips"></div>
       <div class="sr-table-wrap" id="srTableWrap"></div>
       <div class="sr-footer">
@@ -150,6 +155,14 @@ function wireSalesRecords() {
   initFilterDates($('srFilters'));
   const rl = $('srReportsLink');
   if (rl) rl.addEventListener('click', () => { switchPage('settings'); showSettingsDetail('reports'); });
+  $('srView').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    if (srState.view === b.dataset.view) return;
+    srState.view = b.dataset.view;
+    // grouped view sorts by name or amount; detailed view by date, name or quantity
+    srState.sort = srState.view === 'grouped' ? 'quantity' : 'date';
+    srState.dir = 'desc';
+    refresh();
+  }));
   $('srPresets').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
     [srState.dateFrom, srState.dateTo] = srPresetRange(b.dataset.preset);
     $('srDateFrom').value = srState.dateFrom;
@@ -226,6 +239,36 @@ function srSortHeader(key, label) {
   return `<th class="sr-sortable" data-sort="${key}" tabindex="0" role="button">${label}${arrow}</th>`;
 }
 
+// Tap a grouped row to see the lines behind it (date, Flatpay name, qty, status).
+function wireSrGroupRows(wrap, rows) {
+  wrap.querySelectorAll('tr.sr-group').forEach(tr => {
+    const toggle = async () => {
+      const open = tr.getAttribute('aria-expanded') === 'true';
+      const next = tr.nextElementSibling;
+      if (next && next.classList.contains('sr-lines')) next.remove();
+      tr.setAttribute('aria-expanded', open ? 'false' : 'true');
+      if (open) return;
+      const r = rows[parseInt(tr.dataset.i, 10)];
+      const row = document.createElement('tr');
+      row.className = 'sr-lines';
+      row.innerHTML = '<td colspan="4"><div class="wait-sub">Loading lines…</div></td>';
+      tr.after(row);
+      try {
+        const p = new URLSearchParams(srQueryString());
+        p.set('groupType', r.type);
+        if (r.refId) p.set('groupId', r.refId); else p.set('groupName', r.name);
+        const d = await apiCall('GET', '/pos/sales/records/group-lines?' + p.toString());
+        row.firstElementChild.innerHTML = (d.rows || []).map(x =>
+          `<div class="wait-sub" style="display:flex;justify-content:space-between;gap:var(--space-2);padding:2px 0;"><span>${escapeHtml(srShortRange(x.salesDateFrom, x.salesDateTo))} · ${escapeHtml(x.productName)}${srStatusChip(x)}</span><span class="sr-nowrap">× ${x.quantity}</span></div>`).join('') || '<div class="wait-sub">No lines.</div>';
+      } catch (e) {
+        row.firstElementChild.innerHTML = `<div class="wait-sub">Could not load lines. ${escapeHtml(e.message || '')}</div>`;
+      }
+    };
+    tr.addEventListener('click', toggle);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  });
+}
+
 async function reloadSalesRecords() {
   const wrap = document.getElementById('srTableWrap');
   if (!wrap) return;
@@ -239,19 +282,34 @@ async function reloadSalesRecords() {
     if (srState.page > pages) { srState.page = pages; return reloadSalesRecords(); }
     const rows = data.rows || [];
     let html = '';
+    const grouped = srState.view === 'grouped';
+    document.querySelectorAll('#srView .chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.view === srState.view);
+      c.setAttribute('aria-pressed', c.dataset.view === srState.view ? 'true' : 'false');
+    });
     if (!rows.length) {
       html = '<div class="sales-state-box">No sales records match these filters.</div>';
+    } else if (grouped) {
+      html = `<table class="sales-records-table"><thead><tr>
+        ${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Unit</th><th>Lines</th>
+      </tr></thead><tbody>${rows.map((r, i) => `<tr class="sr-group" data-i="${i}" tabindex="0" role="button" aria-expanded="false" style="cursor:pointer;min-height:var(--tap);">
+        <td>${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.breakdown ? `<div class="wait-sub">${escapeHtml(r.breakdown)}</div>` : ''}${r.note ? `<div class="wait-sub">${escapeHtml(r.note)}</div>` : ''}</td>
+        <td>${escapeHtml(r.qty)}</td>
+        <td>${escapeHtml(r.unit || '')}</td>
+        <td class="wait-sub">${r.lines}</td>
+      </tr>`).join('')}</tbody></table>`;
     } else {
       html = `<table class="sales-records-table"><thead><tr>
-        ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Unit</th>
+        ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Stock amount</th>
       </tr></thead><tbody>${rows.map(r => `<tr>
         <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
-        <td>${escapeHtml(r.productName)}${srStatusChip(r)}</td>
+        <td>${escapeHtml(r.matchedName || r.productName)}${srStatusChip(r)}${r.matchedName && r.matchedName !== r.productName ? `<div class="wait-sub">${escapeHtml(r.productName)}</div>` : ''}</td>
         <td>${r.quantity}</td>
-        <td>${escapeHtml(r.unit || '—')}</td>
+        <td>${escapeHtml(r.amountText || '—')}</td>
       </tr>`).join('')}</tbody></table>`;
     }
     wrap.innerHTML = html;
+    if (grouped) wireSrGroupRows(wrap, rows);
     wrap.querySelectorAll('.sr-sortable').forEach(th => {
       const go = () => {
         const k = th.dataset.sort;
@@ -266,9 +324,15 @@ async function reloadSalesRecords() {
     document.getElementById('srPageInfo').textContent = `Page ${srState.page} of ${pages}`;
     document.getElementById('srPrev').disabled = srState.page <= 1;
     document.getElementById('srNext').disabled = srState.page >= pages;
-    const t = data.totals || { rows: 0, quantity: 0 };
-    document.getElementById('srTotals').textContent = `${t.rows} line${t.rows === 1 ? '' : 's'} · total quantity ${Math.round(t.quantity * 100) / 100}`;
-    document.getElementById('srBadge').textContent = t.rows;
+    const t = data.totals || {};
+    if (grouped) {
+      const per = (t.byUnit || []).map(u => `${Math.round(u.amount * 100) / 100} ${u.unit}`).join(' - ');
+      document.getElementById('srTotals').textContent = `${t.products || 0} product${t.products === 1 ? '' : 's'}${per ? ' · ' + per : ''}`;
+      document.getElementById('srBadge').textContent = t.lines || 0;
+    } else {
+      document.getElementById('srTotals').textContent = `${t.rows || 0} line${t.rows === 1 ? '' : 's'} · total quantity ${Math.round((t.quantity || 0) * 100) / 100}`;
+      document.getElementById('srBadge').textContent = t.rows || 0;
+    }
     srLoaded = true;
   } catch (e) {
     if (seq !== srRequestSeq) return;
