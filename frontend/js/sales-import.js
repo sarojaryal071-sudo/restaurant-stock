@@ -608,7 +608,7 @@ async function loadSalesImportHistory() {
       container.innerHTML = '<div id="impPeriodBar"></div><div id="impList"><div class="loading-spinner" style="margin:1rem auto;"></div></div>';
       bar = document.getElementById('impPeriodBar');
     }
-    renderPeriodBar(bar, importPeriod, reload, { noRange: true });
+    renderSimpleToolbar(bar, importPeriod, reload);
     const list = document.getElementById('impList');
     if (periodIsMonthList(importPeriod, false)) {
       const d = await apiCall('GET', '/pos/sales/import/history?' + periodParams(importPeriod, false, new URLSearchParams({ summary: 'months' })));

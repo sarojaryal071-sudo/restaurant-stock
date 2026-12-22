@@ -60,7 +60,7 @@ async function loadAdjustmentHistory() {
   const list = document.getElementById('ahList');
   if (!list) return;
   const reload = () => { ahState.page = 1; loadAdjustmentHistory(); };
-  renderPeriodBar(document.getElementById('ahPeriodBar'), ahPeriod, reload, { noRange: true });
+  renderSimpleToolbar(document.getElementById('ahPeriodBar'), ahPeriod, reload);
   const monthList = periodIsMonthList(ahPeriod, false);
   document.getElementById('ahFooter').style.display = monthList ? 'none' : '';
   try {

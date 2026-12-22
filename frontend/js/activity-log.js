@@ -5,6 +5,7 @@
 const alPeriod = periodNewState();
 const alState = { userId: '', action: '', search: '', page: 1, pageSize: 25, total: 0 };
 let alTimer = null;
+let alToolbar = null;
 let alSeq = 0;
 
 // Readable names for known actions; anything else is title-cased from its key.
@@ -40,15 +41,7 @@ function showActivityLogDetail() {
   const content = document.getElementById('settingsDetailContent');
   if (!content) return;
   content.innerHTML = `
-    <div class="filter-bar" id="alFilters">
-      <div id="alPeriodBar"></div>
-      <input type="text" class="field-input" id="alSearch" placeholder="Search details" aria-label="Search details" autocomplete="off">
-      <div class="filter-pair stack-narrow">
-        <div class="filter-field"><label class="field-label" for="alUser">Person</label><select class="field-select" id="alUser"><option value="">Everyone</option></select></div>
-        <div class="filter-field"><label class="field-label" for="alAction">Action</label><select class="field-select" id="alAction"><option value="">All actions</option></select></div>
-      </div>
-      <div class="filter-actions"><button class="filter-clear" id="alClear" type="button">Clear filters</button></div>
-    </div>
+    <div id="alFilters"></div>
     <div class="sr-table-wrap" id="alTableWrap"></div>
     <div class="sr-footer" id="alFooter">
       <div class="sr-totals" id="alTotals"></div>
@@ -67,16 +60,13 @@ function showActivityLogDetail() {
     </div>`;
   const $ = (id) => document.getElementById(id);
   const refresh = () => { alState.page = 1; loadActivityLog(); };
-  $('alUser').addEventListener('change', (e) => { alState.userId = e.target.value; refresh(); });
-  $('alAction').addEventListener('change', (e) => { alState.action = e.target.value; refresh(); });
-  $('alSearch').addEventListener('input', (e) => {
-    clearTimeout(alTimer);
-    alTimer = setTimeout(() => { alState.search = e.target.value.trim(); refresh(); }, 300);
-  });
-  $('alClear').addEventListener('click', () => {
-    Object.assign(alState, { userId: '', action: '', search: '' });
-    ['alSearch', 'alUser', 'alAction'].forEach(id => { $(id).value = ''; });
-    refresh();
+  const field = (key, label, allLabel) => ({ key, label, allLabel, options: [], get: () => alState[key], set: (v) => { alState[key] = v; } });
+  alToolbar = buildFilterToolbar($('alFilters'), {
+    onChange: refresh,
+    search: { placeholder: 'Search details', get: () => alState.search, set: (v) => { alState.search = v; } },
+    inline: [field('action', 'Action', 'All actions')],
+    more: [field('userId', 'Person', 'Everyone')],
+    moreTitle: 'More filters'
   });
   $('alPrev').addEventListener('click', () => { if (alState.page > 1) { alState.page--; loadActivityLog(); } });
   $('alNext').addEventListener('click', () => {
@@ -93,11 +83,10 @@ async function loadActivityLogOptions() {
       apiCall('GET', '/pos/sales/records/staff'),
       apiCall('GET', '/audit/actions')
     ]);
-    const user = document.getElementById('alUser');
-    const act = document.getElementById('alAction');
-    if (user) user.innerHTML = '<option value="">Everyone</option>' + (staff.staff || []).map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}</option>`).join('');
-    if (act) act.innerHTML = '<option value="">All actions</option>' + (actions.actions || []).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(alActionName(a))}</option>`).join('');
-  } catch (e) { /* filters still work by date and search */ }
+    if (!alToolbar) return;
+    alToolbar.setOptions('userId', (staff.staff || []).map(u => ({ v: u.id, l: u.name })));
+    alToolbar.setOptions('action', (actions.actions || []).map(a => ({ v: a, l: alActionName(a) })));
+  } catch (e) { /* filters still work by period and search */ }
 }
 
 // "1 items" -> "1 item" for entries written before the grammar was fixed at the source.
@@ -143,7 +132,7 @@ async function loadActivityLog() {
   const seq = ++alSeq;
   const searching = !!alState.search;
   const reload = () => { alState.page = 1; loadActivityLog(); };
-  renderPeriodBar(document.getElementById('alPeriodBar'), alPeriod, reload, { searching });
+  if (alToolbar) { alToolbar.refresh(); renderPeriodBar(alToolbar.periodHost, alPeriod, reload, { searching }); }
   const monthList = periodIsMonthList(alPeriod, searching);
   document.getElementById('alFooter').style.display = monthList ? 'none' : '';
   try {

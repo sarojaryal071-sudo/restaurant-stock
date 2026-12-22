@@ -2,6 +2,20 @@
 
 // Settings > Reports: read-only sales and stock reports with the shared filter bar.
 const rpState = { dateFrom: '', dateTo: '', categoryId: '' };
+const rpPeriod = periodNewState();
+let rpToolbar = null;
+
+// Reports always need a from/to: turn the period into an inclusive date range.
+function rpApplyPeriod() {
+  const p = rpPeriod;
+  if (p.mode === 'month') {
+    const [y, m] = p.month.split('-').map(Number);
+    rpState.dateFrom = `${p.month}-01`;
+    rpState.dateTo = `${p.month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+  } else if (p.mode === 'year') { rpState.dateFrom = `${p.year}-01-01`; rpState.dateTo = `${p.year}-12-31`; }
+  else if (p.mode === 'range') { rpState.dateFrom = p.from || '1900-01-01'; rpState.dateTo = p.to || '2999-12-31'; }
+  else { rpState.dateFrom = '1900-01-01'; rpState.dateTo = '2999-12-31'; }
+}
 const rpTables = {};     // table id -> { cols, rows, page, name }
 const RP_PAGE = 25;
 let rpSeq = 0;
@@ -32,45 +46,28 @@ function rpQs() {
 function showReportsDetail() {
   const content = document.getElementById('settingsDetailContent');
   if (!content) return;
-  const [f, t] = rpPreset('7days');
-  rpState.dateFrom = rpState.dateFrom || f;
-  rpState.dateTo = rpState.dateTo || t;
+  rpApplyPeriod();
   const block = (key, title, desc, open) => `<details class="sales-block" id="rp_${key}" ${open ? 'open' : ''}>
     <summary class="sales-block-summary"><span class="sales-block-text"><span class="sales-block-title">${title}</span><span class="sales-block-desc">${desc}</span></span>
     <span class="sales-block-badge" id="rpBadge_${key}">·</span></summary><div class="sales-block-body" id="rpBody_${key}"></div></details>`;
   content.innerHTML = `
-    <div class="filter-bar" id="rpFilters">
-      <div class="filter-pair">
-        <div class="filter-field" data-empty="Any date"><label class="field-label" for="rpFrom">From</label><input type="date" class="field-input" id="rpFrom" value="${rpState.dateFrom}"></div>
-        <div class="filter-field" data-empty="Any date"><label class="field-label" for="rpTo">To</label><input type="date" class="field-input" id="rpTo" value="${rpState.dateTo}"></div>
-      </div>
-      <div class="filter-field"><label class="field-label" for="rpCat">Category</label><select class="field-select" id="rpCat"><option value="">All categories</option></select></div>
-      <div class="filter-actions"><div class="chip-row" id="rpPresets">
-        <button class="chip" data-p="today" type="button">Today</button><button class="chip" data-p="yesterday" type="button">Yesterday</button>
-        <button class="chip" data-p="7days" type="button">Last 7 days</button><button class="chip" data-p="month" type="button">This month</button>
-        <button class="chip" data-p="lastmonth" type="button">Last month</button></div></div>
-    </div>
+    <div id="rpFilters"></div>
     ${block('sales', 'Sales', 'What was sold, by product and category, and the stock it used.', true)}
     ${block('decreases', 'Stock decreases', 'Stock taken out by reason, per item.', false)}
     ${block('increases', 'Stock increases', 'Stock added by reason, per item.', false)}
     ${block('movement', 'Stock movement', 'Opening, received, sold, adjustments and closing per item.', false)}
     ${block('waiting', 'Waiting sales', 'Products sold but not set up yet.', false)}`;
-  initFilterDates(document.getElementById('rpFilters'));
-  const sync = () => document.querySelectorAll('#rpFilters input[type="date"]').forEach(i => i.syncEmpty && i.syncEmpty());
-  document.getElementById('rpFrom').addEventListener('change', (e) => { rpState.dateFrom = e.target.value; rpReload(); });
-  document.getElementById('rpTo').addEventListener('change', (e) => { rpState.dateTo = e.target.value; rpReload(); });
-  document.getElementById('rpCat').addEventListener('change', (e) => { rpState.categoryId = e.target.value; rpReload(); });
-  document.querySelectorAll('#rpPresets .chip').forEach(b => b.addEventListener('click', () => {
-    [rpState.dateFrom, rpState.dateTo] = rpPreset(b.dataset.p);
-    document.getElementById('rpFrom').value = rpState.dateFrom;
-    document.getElementById('rpTo').value = rpState.dateTo;
-    sync(); rpReload();
-  }));
+  const drawBar = () => { rpToolbar.refresh(); renderPeriodBar(rpToolbar.periodHost, rpPeriod, () => { rpApplyPeriod(); drawBar(); rpReload(); }); };
+  rpToolbar = buildFilterToolbar(document.getElementById('rpFilters'), {
+    onChange: () => { drawBar(); rpReload(); },
+    more: [{ key: 'categoryId', label: 'Category', allLabel: 'All categories', options: [], get: () => rpState.categoryId, set: (v) => { rpState.categoryId = v; } }],
+    moreTitle: 'More filters'
+  });
+  drawBar();
   ['sales', 'decreases', 'increases', 'movement', 'waiting'].forEach(k =>
     document.getElementById('rp_' + k).addEventListener('toggle', (e) => { if (e.target.open) rpLoad(k); }));
   apiCall('GET', '/pos/sales/records/categories').then(c => {
-    document.getElementById('rpCat').innerHTML = '<option value="">All categories</option>' +
-      (c.inventoryCategories || []).map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');
+    rpToolbar.setOptions('categoryId', (c.inventoryCategories || []).map(x => ({ v: x.id, l: x.name })));
   }).catch(() => {});
   rpReload();
 }

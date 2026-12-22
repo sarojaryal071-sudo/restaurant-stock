@@ -392,7 +392,7 @@ function renderPurchaseRegister() {
     <div id="purchasePeriodBar"></div><div id="purchaseList"></div>`;
   const addPurchaseBtn = document.getElementById('addPurchaseBtn');
   if (addPurchaseBtn) addPurchaseBtn.addEventListener('click', openAddPurchaseModal);
-  renderPeriodBar(document.getElementById('purchasePeriodBar'), purchasePeriod, () => { purchaseView = null; loadPurchaseRegister(); });
+  renderSimpleToolbar(document.getElementById('purchasePeriodBar'), purchasePeriod, () => { purchaseView = null; loadPurchaseRegister(); });
   const list = document.getElementById('purchaseList');
   const dayOf = (i) => toDateOnly(i.purchaseDate) || (i.createdAt ? i.createdAt.slice(0, 10) : '');
   if (purchaseView.months) {

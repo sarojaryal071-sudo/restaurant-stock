@@ -263,3 +263,10 @@ function wirePeriodEmpty(root, state, onChange) {
   const b = root.querySelector('.period-all-link');
   if (b) b.addEventListener('click', () => { Object.assign(state, { mode: 'all', from: '', to: '', openMonth: '' }); onChange(); });
 }
+
+// Toolbar with only the period part (pages with no search or other filters).
+function renderSimpleToolbar(host, state, onChange, opts) {
+  const tb = buildFilterToolbar(host, { onChange: function () {} });
+  renderPeriodBar(tb.periodHost, state, onChange, opts);
+  return tb;
+}
