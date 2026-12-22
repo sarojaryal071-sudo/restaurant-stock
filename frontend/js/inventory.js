@@ -142,9 +142,10 @@ function renderCat(c) {
   }
   h.addEventListener('click', ev => {
     if (ev.target.closest('.cat-menu-btn')) return;
-    expandedState[c.id] = !expandedState[c.id];
-    card.classList.toggle('expanded');
-    h.setAttribute('aria-expanded', expandedState[c.id] ? 'true' : 'false');
+    const open = !expandedState[c.id];
+    const searching = !!(document.getElementById('searchInput') && document.getElementById('searchInput').value.trim());
+    accordionToggle(rootEl, card, h, open, { multi: searching, onCollapse: (o) => { if (o.dataset.catId) expandedState[o.dataset.catId] = false; } });
+    expandedState[c.id] = open;
     try { localStorage.setItem(EXPANDED_KEY, JSON.stringify(expandedState)); } catch (e) { }
   });
   const body = document.createElement('div');
@@ -616,10 +617,9 @@ function refreshCat(cid) {
 function appendCat(cat) {
   const card = renderCat(cat);
   rootEl.appendChild(card);
-  expandedState[cat.id] = true;
-  card.classList.add('expanded');
   const h = card.querySelector('.cat-header');
-  if (h) h.setAttribute('aria-expanded', 'true');
+  accordionToggle(rootEl, card, h, true, { onCollapse: (o) => { if (o.dataset.catId) expandedState[o.dataset.catId] = false; } });
+  expandedState[cat.id] = true;
   try { localStorage.setItem(EXPANDED_KEY, JSON.stringify(expandedState)); } catch (e) { }
   applySearchFilter();
   updateOverview();
@@ -1107,6 +1107,9 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
         expandedStateInitialized = true;
         try { const r = localStorage.getItem(EXPANDED_KEY); expandedState = r ? JSON.parse(r) : {}; } catch (e) { expandedState = {}; }
         if (!Object.keys(expandedState).length && state.categories[0]) expandedState[state.categories[0].id] = true;
+        // Accordion: at most one category open (older saved state may have several).
+        let seenOpen = false;
+        Object.keys(expandedState).forEach(k => { if (expandedState[k]) { if (seenOpen) expandedState[k] = false; seenOpen = true; } });
       }
 
       function normalizeServerCategories(cats) {

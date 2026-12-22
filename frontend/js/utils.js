@@ -208,3 +208,36 @@ function initFilterDates(root) {
   });
 }
 window.initFilterDates = initFilterDates;
+
+// Shared accordion for category/recipe card lists (.cat-card > .cat-header).
+// Opens or closes one card; opening collapses the other open cards of the
+// same list (unless opts.multi, e.g. while a search is showing results from
+// several cards) and scrolls the opened header to the top of the visible
+// area, allowing for the height the collapsing cards above will give up.
+// opts.onCollapse(card) lets the caller update its own saved state.
+function accordionToggle(listEl, card, header, open, opts = {}) {
+  let lostAbove = 0;
+  if (open && !opts.multi) {
+    let before = true;
+    Array.from(listEl.querySelectorAll('.cat-card')).forEach(other => {
+      if (other === card) { before = false; return; }
+      if (!other.classList.contains('expanded')) return;
+      if (before) { const b = other.querySelector('.cat-body'); lostAbove += b ? b.offsetHeight : 0; }
+      other.classList.remove('expanded');
+      const oh = other.querySelector('.cat-header');
+      if (oh) oh.setAttribute('aria-expanded', 'false');
+      if (opts.onCollapse) opts.onCollapse(other);
+    });
+  }
+  const top = header.getBoundingClientRect().top;
+  card.classList.toggle('expanded', open);
+  header.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    const bar = document.querySelector('.app-header');
+    const offset = (bar ? bar.offsetHeight : 0) + 8;
+    const y = Math.max(0, window.scrollY + top - lostAbove - offset);
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: y, behavior: reduce ? 'auto' : 'smooth' });
+  }
+}
+window.accordionToggle = accordionToggle;

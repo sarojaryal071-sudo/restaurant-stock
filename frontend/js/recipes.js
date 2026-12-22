@@ -69,8 +69,8 @@ function renderRecipeCard(r) {
   const ic = (r.ingredients || []).length;
   h.innerHTML = `<div class="cat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3h8l1 6a4 4 0 0 1-8 0L8 3z"/><path d="M12 13v5"/><path d="M8 21h8"/></svg></div><div class="cat-title-wrap"><div class="cat-name">${escapeHtml(r.name || 'Unnamed')}${r.kind === 'prep' ? ' <span class="status-chip">Prep</span>' : ''}</div><div class="cat-count"><b>${ic}</b> ingredient${ic === 1 ? '' : 's'}</div></div><svg class="cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>`;
   h.addEventListener('click', () => {
-    card.classList.toggle('expanded');
-    h.setAttribute('aria-expanded', card.classList.contains('expanded') ? 'true' : 'false');
+    const searching = !!document.getElementById('recipeSearchInput').value.trim();
+    accordionToggle(document.getElementById('recipesRoot'), card, h, !card.classList.contains('expanded'), { multi: searching });
   });
   const body = document.createElement('div');
   body.className = 'cat-body';
