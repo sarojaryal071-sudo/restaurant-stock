@@ -163,7 +163,7 @@ window.addEventListener('resize', () => {
 const modalOverlays = [
   'actionSheetOverlay', 'confirmOverlay', 'categoryDialogOverlay',
   'resetModalOverlay', 'recipeModalOverlay', 'resolveAllocationModal',
-  'staffAddModalOverlay', 'staffEditModalOverlay', 'roleModalOverlay', 'adjustReasonModalOverlay',
+  'staffAddModalOverlay', 'staffEditModalOverlay', 'roleModalOverlay', 'batchModalOverlay', 'adjustReasonModalOverlay',
   'packageManagerModalOverlay', 'purchaseModalOverlay', 'purchaseDetailsModalOverlay', 'salesImportDetailsModalOverlay'
 ];
 

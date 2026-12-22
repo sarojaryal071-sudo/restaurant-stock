@@ -240,6 +240,7 @@ function buildMappingOptionsHtml(item) {
   const nameCounts = new Map();
   state.categories.forEach(cat => {
     cat.items.forEach(it => {
+      if (it.prepRecipeId) return;
       const key = (it.name || '').trim().toLowerCase();
       nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
     });
@@ -258,6 +259,7 @@ function buildMappingOptionsHtml(item) {
     const group = document.createElement('optgroup');
     group.label = cat.name || 'Uncategorised';
     cat.items.forEach(it => {
+      if (it.prepRecipeId) return;
       const selected = item.matched && item.type === 'inventory' && item.itemId === it.id ? ' selected' : '';
       group.innerHTML += `<option value="${it.id}" data-mapping-type="inventory"${selected}>${escapeHtml(disambiguatedLabel(it))}</option>`;
     });
@@ -267,7 +269,7 @@ function buildMappingOptionsHtml(item) {
   });
 
   // Recipe group
-  const recipes = (recipeState && Array.isArray(recipeState.recipes)) ? recipeState.recipes : [];
+  const recipes = (recipeState && Array.isArray(recipeState.recipes)) ? recipeState.recipes.filter(r => r.kind !== 'prep') : [];
   if (recipes.length) {
     const recipeGroup = document.createElement('optgroup');
     recipeGroup.label = 'Recipes';

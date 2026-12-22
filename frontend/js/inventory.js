@@ -313,9 +313,17 @@ function renderItemRowOrig(c, it) {
 
   const editable = it.editable !== false && it.locked !== true;
   const canEditItem = can('inventory', 'edit');
-  const canDeleteItem = can('inventory', 'delete');
+  const canDeleteItem = can('inventory', 'delete') && !it.prepRecipeId;
+  const canBatchItem = !!it.prepRecipeId && can('recipes', 'batch');
   let mnb = null;
-  if ((canEditItem || canDeleteItem) && editable) {
+  if (it.prepRecipeId) {
+    const tag = document.createElement('span');
+    tag.className = 'status-chip';
+    tag.textContent = 'House-made';
+    tag.style.marginLeft = '6px';
+    ne.appendChild(tag);
+  }
+  if ((canEditItem || canDeleteItem || canBatchItem) && editable) {
     mnb = document.createElement('button');
     mnb.className = 'item-menu-btn';
     mnb.setAttribute('aria-label', 'Item menu');
@@ -328,6 +336,7 @@ function renderItemRowOrig(c, it) {
       // (not when the menu opens) - same stale-closure risk as the qty
       // input above, since a merge can land between the menu opening
       // and the user tapping an item in it.
+      if (canBatchItem) ctxItems.push({ label: 'Make batch', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>', action: () => openBatchForItem(it) });
       if (canEditItem) ctxItems.push({ label: 'Edit Item', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>', action: () => { const f = findItem(it.id); openEditItem(f ? f.item : it); } });
       if (canDeleteItem) ctxItems.push({ label: 'Delete Item', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>', danger: true, action: () => { const f = findItem(it.id); delItem(f ? f.item : it); } });
       if (ctxItems.length) openCtx(mnb, ctxItems);
@@ -1107,7 +1116,7 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
           items: (c.items || []).map(it => ({
             id: it.id, name: it.name, qty: Number(it.qty) || 0, custom: !!it.custom, unit: it.unit || undefined,
             volume: it.volume !== undefined ? it.volume : undefined, volumeUnit: it.volumeUnit || undefined,
-            salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null,
+            salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null, prepRecipeId: it.prepRecipeId || null,
             remainingVolume: it.remainingVolume, remainingVolumeUnit: it.remainingVolumeUnit || null,
             containerVolume: it.containerVolume, editable: it.editable, locked: it.locked
           }))
@@ -1249,6 +1258,7 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
       // discard/undo; a response captured under an older generation is
       // dropped instead of merged.
       let dataGeneration = 0;
+      window.refreshInventory = refreshInventoryFromServer;
       function bumpDataGeneration() {
         dataGeneration++;
       }

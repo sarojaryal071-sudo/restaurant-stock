@@ -312,6 +312,8 @@ function openItemPage(mode, it) {
   editingItemId = mode === 'edit' && it ? it.id : null;
 
   ein.value = mode === 'edit' && it ? it.name : '';
+  const houseNote = document.getElementById('itemPageHouseNote');
+  if (houseNote) houseNote.classList.toggle('hidden', !(mode === 'edit' && it && it.prepRecipeId));
   itemPageTitle.textContent = mode === 'edit' && it ? it.name : 'New item';
   itemPageSaveBtn.textContent = mode === 'edit' ? 'Save Changes' : 'Add Item';
   itemPageQtyGroup.classList.toggle('hidden', mode !== 'add');

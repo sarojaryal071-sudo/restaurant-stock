@@ -7,6 +7,7 @@ function buildItemOptionsHtml(selectedId) {
   state.categories.forEach(c => {
     html += `<optgroup label="${escapeHtml(c.name)}">`;
     c.items.forEach(it => {
+      if (it.prepRecipeId) return;
       const sel = it.id === selectedId ? ' selected' : '';
       html += `<option value="${it.id}"${sel}>${escapeHtml(it.name)}</option>`;
     });

@@ -52,6 +52,7 @@ function renderRecipes() {
     card.dataset.categoryId = r.categoryId || '';
     root.appendChild(card);
   });
+  renderRecipeKindBar();
   renderRecipeCategoryBar();
   document.getElementById('recipesEmptyHero').classList.toggle('show', recipeState.recipes.length === 0);
   applyRecipeSearch();
@@ -62,11 +63,12 @@ function renderRecipeCard(r) {
   card.className = 'cat-card';
   card.dataset.recipeId = r.id;
   card.dataset.recipeName = (r.name || '').toLowerCase();
+  card.dataset.kind = r.kind === 'prep' ? 'prep' : 'drink';
   const h = document.createElement('button');
   h.className = 'cat-header';
   h.setAttribute('aria-expanded', 'false');
   const ic = (r.ingredients || []).length;
-  h.innerHTML = `<div class="cat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3h8l1 6a4 4 0 0 1-8 0L8 3z"/><path d="M12 13v5"/><path d="M8 21h8"/></svg></div><div class="cat-title-wrap"><div class="cat-name">${escapeHtml(r.name || 'Unnamed')}</div><div class="cat-count"><b>${ic}</b> ingredient${ic === 1 ? '' : 's'}</div></div><svg class="cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>`;
+  h.innerHTML = `<div class="cat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3h8l1 6a4 4 0 0 1-8 0L8 3z"/><path d="M12 13v5"/><path d="M8 21h8"/></svg></div><div class="cat-title-wrap"><div class="cat-name">${escapeHtml(r.name || 'Unnamed')}${r.kind === 'prep' ? ' <span class="status-chip">Prep</span>' : ''}</div><div class="cat-count"><b>${ic}</b> ingredient${ic === 1 ? '' : 's'}</div></div><svg class="cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>`;
   h.addEventListener('click', () => {
     card.classList.toggle('expanded');
     h.setAttribute('aria-expanded', card.classList.contains('expanded') ? 'true' : 'false');
@@ -88,6 +90,7 @@ function renderRecipeCard(r) {
     });
     dh += '</div>';
   }
+  if (r.kind === 'prep') dh += '<div class="prep-section" data-prep-id="' + escapeHtml(r.id) + '"></div>';
   const editAllowed = can('recipes', 'edit');
   const deleteAllowed = can('recipes', 'delete');
   if (editAllowed || deleteAllowed) {
@@ -108,6 +111,8 @@ function renderRecipeCard(r) {
     <div class="recipe-tab-pane" data-pane="cost" hidden></div>
   `;
   body.appendChild(bi);
+  const prepHost = bi.querySelector('.prep-section');
+  if (prepHost && typeof renderPrepSection === 'function') renderPrepSection(prepHost, r);
   bi.querySelector('.edit-recipe-btn')?.addEventListener('click', ev => { ev.stopPropagation(); openRecipeModal(r); });
   bi.querySelector('.delete-recipe-btn')?.addEventListener('click', ev => { ev.stopPropagation(); delRecipe(r); });
 
@@ -535,7 +540,9 @@ function applyRecipeSearch() {
     const nm = card.dataset.recipeName || '';
     const cid = card.dataset.categoryId || '';
     const inCat = f === 'all' || (f === 'none' ? !cid : cid === f);
-    const m = inCat && (!q || nm.includes(q));
+    const kf = recipeState.kindFilter || 'all';
+    const inKind = kf === 'all' || card.dataset.kind === (kf === 'preps' ? 'prep' : 'drink');
+    const m = inCat && inKind && (!q || nm.includes(q));
     card.classList.toggle('is-empty-search', !m);
     if (m) any = true;
   });
@@ -543,13 +550,14 @@ function applyRecipeSearch() {
 }
 
 function delRecipe(r) {
-  openConfirm('Delete Recipe', 'Delete "<b>' + escapeHtml(r.name) + '</b>"?<br>This will only remove the recipe.<br>Your inventory stock will not be affected.', async () => {
+  openConfirm(r.kind === 'prep' ? 'Delete Prep' : 'Delete Recipe', r.kind === 'prep' ? 'Delete "<b>' + escapeHtml(r.name) + '</b>"?<br>Its stock item is removed too. A prep that is used in a recipe or has batches cannot be deleted.' : 'Delete "<b>' + escapeHtml(r.name) + '</b>"?<br>This will only remove the recipe.<br>Your inventory stock will not be affected.', async () => {
     try {
       await api.deleteRecipe(r.id);
       recipeState.recipes = recipeState.recipes.filter(x => x.id !== r.id);
       delete recipeState.costs[r.id];
       renderRecipes();
-      toast('Recipe deleted.');
+      toast(r.kind === 'prep' ? 'Prep deleted.' : 'Recipe deleted.');
+      if (r.kind === 'prep' && typeof window.refreshInventory === 'function') window.refreshInventory(false);
     } catch (e) {
       toast(e.message || 'Failed to delete recipe.', true);
     }
@@ -565,32 +573,26 @@ const rgr = document.getElementById('recipeGarnish');
 const ril = document.getElementById('recipeIngredientsList');
 const rmf = document.getElementById('recipeModalConfirm');
 
+function prepItemsList(excludeItemId) {
+  const out = [];
+  state.categories.forEach(c => c.items.forEach(it => {
+    if (it.prepRecipeId && it.id !== excludeItemId) out.push(it);
+  }));
+  return out;
+}
+
 function buildIngRow(ing = null) {
   const row = document.createElement('div');
   row.className = 'ingredient-editor-row';
   row.style.flexWrap = 'wrap';
   row.style.alignItems = 'flex-start';
 
-  const modeWrap = document.createElement('div');
-  modeWrap.style.display = 'flex';
-  modeWrap.style.gap = '4px';
-  modeWrap.style.flex = '1 1 100%';
-  const invBtn = document.createElement('button');
-  invBtn.type = 'button';
-  invBtn.className = 'ing-mode-btn btn btn-gold btn-small active';
-  invBtn.textContent = 'Inventory';
-  invBtn.style.flex = '1';
-  invBtn.style.fontSize = '0.7rem';
-  invBtn.style.minHeight = '30px';
-  const recBtn = document.createElement('button');
-  recBtn.type = 'button';
-  recBtn.className = 'ing-mode-btn btn btn-ghost btn-small';
-  recBtn.textContent = 'Recipe Ingredient';
-  recBtn.style.flex = '1';
-  recBtn.style.fontSize = '0.7rem';
-  recBtn.style.minHeight = '30px';
-  modeWrap.appendChild(invBtn);
-  modeWrap.appendChild(recBtn);
+  // ONE type dropdown replaces the old two buttons.
+  const typeSel = document.createElement('select');
+  typeSel.className = 'ing-type-select';
+  typeSel.setAttribute('aria-label', 'Ingredient type');
+  typeSel.style.flex = '1 1 100%';
+  typeSel.innerHTML = '<option value="inventory">Inventory item</option><option value="prep">House-made prep</option><option value="free">Free text</option>';
 
   const catSel = document.createElement('select');
   catSel.className = 'ing-cat-select';
@@ -598,6 +600,7 @@ function buildIngRow(ing = null) {
   catSel.style.flex = '1';
   catSel.innerHTML = '<option value="">-- Category --</option>';
   state.categories.forEach(c => {
+    if (!c.items.some(it => !it.prepRecipeId)) return;
     const o = document.createElement('option');
     o.value = c.id;
     o.textContent = c.name;
@@ -616,6 +619,7 @@ function buildIngRow(ing = null) {
     const cat = state.categories.find(c => c.id === catId);
     if (!cat) return;
     cat.items.forEach(it => {
+      if (it.prepRecipeId) return;
       const o = document.createElement('option');
       o.value = it.id;
       o.textContent = it.name;
@@ -625,16 +629,33 @@ function buildIngRow(ing = null) {
   }
   catSel.addEventListener('change', () => populateItemSel(catSel.value));
 
+  // Prep dropdown: existing preps only (never the prep being edited).
+  const prepSel = document.createElement('select');
+  prepSel.className = 'ing-prep-select';
+  prepSel.style.minWidth = '120px';
+  prepSel.style.flex = '3';
+  function populatePrepSel(selectedItemId) {
+    prepSel.innerHTML = '<option value="">-- Select prep --</option>';
+    prepItemsList(typeof editingPrepItemId !== 'undefined' ? editingPrepItemId : null).forEach(it => {
+      const o = document.createElement('option');
+      o.value = it.id;
+      o.textContent = it.name;
+      if (selectedItemId && it.id === selectedItemId) o.selected = true;
+      prepSel.appendChild(o);
+    });
+  }
+  populatePrepSel(null);
+
   const customInput = document.createElement('input');
   customInput.type = 'text';
   customInput.className = 'ing-custom-name';
   customInput.placeholder = 'Ingredient name';
   customInput.style.flex = '2';
-  customInput.style.display = 'none';
 
   const ai = document.createElement('input');
   ai.type = 'number';
   ai.min = '0';
+  ai.step = 'any';
   ai.placeholder = 'Amt';
   ai.className = 'ing-amount';
   ai.style.width = '65px';
@@ -652,6 +673,7 @@ function buildIngRow(ing = null) {
 
   const db = document.createElement('button');
   db.className = 'ingredient-delete-btn';
+  db.setAttribute('aria-label', 'Remove ingredient');
   db.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
   db.addEventListener('click', () => row.remove());
 
@@ -661,57 +683,46 @@ function buildIngRow(ing = null) {
   convertBtn.textContent = 'Convert to Inventory';
   convertBtn.style.display = 'none';
   convertBtn.style.fontSize = '0.7rem';
-  convertBtn.addEventListener('click', () => {
-    recBtn.classList.remove('active'); recBtn.classList.add('btn-ghost'); recBtn.classList.remove('btn-gold');
-    invBtn.classList.add('active'); invBtn.classList.add('btn-gold'); invBtn.classList.remove('btn-ghost');
-    catSel.style.display = 'inline-block';
-    itemSel.style.display = 'inline-block';
-    customInput.style.display = 'none';
-    convertBtn.style.display = 'none';
-  });
+  convertBtn.addEventListener('click', () => { typeSel.value = 'inventory'; applyType(); });
 
-  invBtn.addEventListener('click', () => {
-    invBtn.classList.add('active'); invBtn.classList.add('btn-gold'); invBtn.classList.remove('btn-ghost');
-    recBtn.classList.remove('active'); recBtn.classList.remove('btn-gold'); recBtn.classList.add('btn-ghost');
-    catSel.style.display = 'inline-block';
-    itemSel.style.display = 'inline-block';
-    customInput.style.display = 'none';
+  function applyType() {
+    const t = typeSel.value;
+    catSel.style.display = t === 'inventory' ? 'inline-block' : 'none';
+    itemSel.style.display = t === 'inventory' ? 'inline-block' : 'none';
+    prepSel.style.display = t === 'prep' ? 'inline-block' : 'none';
+    customInput.style.display = t === 'free' ? 'inline-block' : 'none';
     convertBtn.style.display = 'none';
-  });
-  recBtn.addEventListener('click', () => {
-    recBtn.classList.add('active'); recBtn.classList.add('btn-gold'); recBtn.classList.remove('btn-ghost');
-    invBtn.classList.remove('active'); invBtn.classList.remove('btn-gold'); invBtn.classList.add('btn-ghost');
-    catSel.style.display = 'none';
-    itemSel.style.display = 'none';
-    customInput.style.display = 'inline-block';
-    convertBtn.style.display = 'none';
-    catSel.value = '';
-    itemSel.innerHTML = '<option value="">-- Select item --</option>';
-  });
+  }
+  typeSel.addEventListener('change', applyType);
 
   if (ing) {
-    const hasInventory = ing.inventoryItemId && !ing.customName;
-    if (hasInventory) {
-      invBtn.click();
+    const found = ing.inventoryItemId ? findItemById(ing.inventoryItemId) : null;
+    if (found && found.prepRecipeId) {
+      typeSel.value = 'prep';
+      populatePrepSel(ing.inventoryItemId);
+    } else if (ing.inventoryItemId && !ing.customName) {
+      typeSel.value = 'inventory';
       const cat = state.categories.find(c => c.items.some(it => it.id === ing.inventoryItemId));
       if (cat) {
         catSel.value = cat.id;
         populateItemSel(cat.id, ing.inventoryItemId);
       }
     } else {
-      recBtn.click();
+      typeSel.value = 'free';
       customInput.value = ing.customName || '';
-      convertBtn.style.display = 'inline-block';
     }
+    applyType();
+    if (typeSel.value === 'free') convertBtn.style.display = 'inline-block';
     ai.value = ing.amount || '';
     us.value = ing.unit || 'ml';
   } else {
-    invBtn.click();
+    applyType();
   }
 
-  row.appendChild(modeWrap);
+  row.appendChild(typeSel);
   row.appendChild(catSel);
   row.appendChild(itemSel);
+  row.appendChild(prepSel);
   row.appendChild(customInput);
   row.appendChild(ai);
   row.appendChild(us);
@@ -728,15 +739,31 @@ function resetIngList(ings = []) {
 
 document.getElementById('addIngredientBtn').addEventListener('click', () => ril.appendChild(buildIngRow()));
 
+let editingPrepItemId = null;
+const rkSel = document.getElementById('recipeKindSelect');
+function applyKindUI() {
+  const prep = rkSel.value === 'prep';
+  document.getElementById('recipeDrinkOnlyTop').classList.toggle('hidden', prep);
+  document.getElementById('recipeDrinkOnlyBottom').classList.toggle('hidden', prep);
+  document.getElementById('recipePrepOnly').classList.toggle('hidden', !prep);
+  document.getElementById('recipeMethodLabel').textContent = prep ? 'Instructions' : 'Method';
+  rmt.textContent = (editingRecipeId ? 'Edit ' : 'Add ') + (prep ? 'prep' : 'recipe');
+}
+rkSel.addEventListener('change', applyKindUI);
+
 function openRecipeModal(recipe = null) {
   editingRecipeId = recipe ? recipe.id : null;
+  editingPrepItemId = recipe && recipe.kind === 'prep' ? (recipe.prepItemId || null) : null;
+  rkSel.value = recipe && recipe.kind === 'prep' ? 'prep' : 'drink';
+  document.getElementById('recipeYieldAmount').value = recipe && recipe.yieldAmount ? recipe.yieldAmount : '';
+  document.getElementById('recipeYieldUnit').value = (recipe && recipe.yieldUnit) || 'l';
   fillRecipeCategorySelect(recipe ? recipe.categoryId || '' : '');
-  rmt.textContent = recipe ? 'Edit Recipe' : 'Add Recipe';
   rn.value = recipe ? recipe.name || '' : '';
   rg.value = recipe ? recipe.glass || '' : '';
   rm.value = recipe ? recipe.method || '' : '';
   rgr.value = recipe ? recipe.garnish || '' : '';
   resetIngList(recipe ? recipe.ingredients || [] : []);
+  applyKindUI();
   openModal(rmo);
   setTimeout(() => rn.focus(), 250);
 }
@@ -751,38 +778,42 @@ rmf.addEventListener('click', async () => {
   if (!name) { rn.focus(); return; }
   const ings = [];
   ril.querySelectorAll('.ingredient-editor-row').forEach(row => {
-    const modeBtns = row.querySelectorAll('.ing-mode-btn');
-    const isInventory = modeBtns.length > 0 && modeBtns[0].classList.contains('active');
-    const catSel = row.querySelector('.ing-cat-select');
-    const itemSel = row.querySelector('.ing-item-select');
-    const customInput = row.querySelector('input.ing-custom-name');
+    const type = row.querySelector('.ing-type-select')?.value || 'inventory';
     const ai = row.querySelector('input.ing-amount');
     const us = row.querySelector('.unit-select');
     const amount = parseFloat(ai?.value) || 0;
     const unit = us?.value || 'ml';
-    if (isInventory) {
-      const iid = itemSel?.value || null;
+    if (type === 'inventory' || type === 'prep') {
+      const iid = (type === 'prep' ? row.querySelector('.ing-prep-select') : row.querySelector('.ing-item-select'))?.value || null;
       if (iid) ings.push({ inventoryItemId: iid, amount, unit });
     } else {
-      const cn = customInput?.value?.trim() || null;
+      const cn = row.querySelector('input.ing-custom-name')?.value?.trim() || null;
       if (cn) ings.push({ customName: cn, amount, unit });
     }
   });
   if (ings.length === 0) { toast('Add at least one ingredient.', true); return; }
-  const payload = { name, glass: rg.value.trim(), method: rm.value.trim(), garnish: rgr.value.trim(), ingredients: ings, categoryId: document.getElementById('recipeCategorySelect').value || null };
+  const isPrep = rkSel.value === 'prep';
+  const payload = { name, kind: rkSel.value, glass: isPrep ? '' : rg.value.trim(), method: rm.value.trim(), garnish: isPrep ? '' : rgr.value.trim(), ingredients: ings, categoryId: isPrep ? null : (document.getElementById('recipeCategorySelect').value || null) };
+  if (isPrep) {
+    const ya = parseFloat(document.getElementById('recipeYieldAmount').value);
+    if (!(ya > 0)) { toast('Enter how much this prep makes.', true); return; }
+    payload.yieldAmount = ya;
+    payload.yieldUnit = document.getElementById('recipeYieldUnit').value;
+  }
   rmf.disabled = true;
   rmf.textContent = 'Saving…';
   try {
     if (editingRecipeId) {
       await api.updateRecipe(editingRecipeId, payload);
-      toast('Recipe updated.');
+      toast(isPrep ? 'Prep updated.' : 'Recipe updated.');
     } else {
       await api.createRecipe(payload);
-      toast('Recipe created.');
+      toast(isPrep ? 'Prep created.' : 'Recipe created.');
     }
     closeModal(rmo);
     editingRecipeId = null;
     await loadRecipes();
+    if (typeof window.refreshInventory === 'function') window.refreshInventory(false);
   } catch (e) {
     toast(e.message || 'Failed to save recipe.', true);
   } finally {
@@ -794,6 +825,20 @@ rmf.addEventListener('click', async () => {
 // ---------------------------------------------------------------
 // Recipe categories (user-managed): filter chips, select, modals
 // ---------------------------------------------------------------
+function renderRecipeKindBar() {
+  const bar = document.getElementById('recipeKindBar');
+  if (!bar) return;
+  if (!recipeState.recipes.some(r => r.kind === 'prep')) { bar.innerHTML = ''; recipeState.kindFilter = 'all'; return; }
+  const cur = recipeState.kindFilter || 'all';
+  bar.innerHTML = [['all', 'All'], ['drinks', 'Drinks'], ['preps', 'Preps']].map(([k, l]) =>
+    `<button type="button" class="chip${cur === k ? ' active' : ''}" data-kind="${k}">${l}</button>`).join('');
+  bar.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    recipeState.kindFilter = b.dataset.kind;
+    renderRecipeKindBar();
+    applyRecipeSearch();
+  }));
+}
+
 function renderRecipeCategoryBar() {
   const bar = document.getElementById('recipeCategoryBar');
   if (!bar) return;

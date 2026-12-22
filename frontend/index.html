@@ -197,6 +197,7 @@
           <input type="text" class="search-input" id="recipeSearchInput" placeholder="Search recipes…"
             autocomplete="off">
         </div>
+        <div class="chip-row" id="recipeKindBar"></div>
         <div class="chip-row" id="recipeCategoryBar"></div>
         <div class="empty-hero" id="recipesEmptyHero">
           <div class="empty-hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -264,6 +265,7 @@
         <div class="item-page-title" id="itemPageTitle">New item</div>
       </div>
       <div class="container item-page-content">
+        <div class="warn-box hidden" id="itemPageHouseNote">Made in-house - edit in Recipes.</div>
 
         <details class="config-group" open id="itemPageBasicsGroup">
           <summary class="config-group-label" style="cursor:pointer;">Basics</summary>
@@ -448,8 +450,11 @@
   <div class="modal-overlay" id="recipeModalOverlay" data-no-dismiss>
     <div class="modal-card" style="max-width:500px">
       <div class="modal-title" id="recipeModalTitle">Add Recipe</div>
+      <label class="field-label" for="recipeKindSelect">What are you making?</label>
+      <select class="field-select" id="recipeKindSelect"><option value="drink">Drink for sale</option><option value="prep">House-made prep</option></select>
       <label class="field-label" for="recipeName">Recipe Name</label><input class="field-input" id="recipeName"
         type="text" maxlength="80" placeholder="e.g. Margarita">
+      <div id="recipeDrinkOnlyTop">
       <label class="field-label" for="recipeCategorySelect">Category</label>
       <div class="recipe-category-field">
         <select class="field-select" id="recipeCategorySelect"></select>
@@ -457,16 +462,40 @@
       </div>
       <label class="field-label" for="recipeGlass">Glass</label><input class="field-input" id="recipeGlass" type="text"
         maxlength="60" placeholder="e.g. Cocktail Glass">
-      <label class="field-label" for="recipeMethod">Method</label><textarea class="field-input" id="recipeMethod"
+      </div>
+      <div id="recipePrepOnly" class="hidden">
+        <label class="field-label" for="recipeYieldAmount">Makes (yield)</label>
+        <div style="display:flex;gap:var(--space-2);">
+          <input class="field-input" id="recipeYieldAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 1" style="flex:1;">
+          <select class="field-select" id="recipeYieldUnit" style="width:90px;"><option value="l">l</option><option value="dl">dl</option><option value="cl">cl</option><option value="ml">ml</option></select>
+        </div>
+      </div>
+      <label class="field-label" for="recipeMethod" id="recipeMethodLabel">Method</label><textarea class="field-input" id="recipeMethod"
         rows="5" placeholder="Describe the preparation steps, one per line..."></textarea>
-      <label class="field-label" for="recipeGarnish">Garnish</label><input class="field-input" id="recipeGarnish"
-        type="text" maxlength="60" placeholder="e.g. Salt Rim">
+      <div id="recipeDrinkOnlyBottom"><label class="field-label" for="recipeGarnish">Garnish</label><input class="field-input" id="recipeGarnish"
+        type="text" maxlength="60" placeholder="e.g. Salt Rim"></div>
       <label class="field-label">Ingredients</label>
       <div id="recipeIngredientsList"></div>
       <button class="add-ingredient-btn" id="addIngredientBtn">+ Add Ingredient</button>
       <div class="modal-actions" style="margin-top:var(--space-4)"><button class="btn btn-ghost"
           id="recipeModalCancel">Cancel</button><button class="btn btn-gold" id="recipeModalConfirm">Save
           Recipe</button></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="batchModalOverlay" data-no-dismiss>
+    <div class="modal-card">
+      <div class="modal-title" id="batchModalTitle">Make batch</div>
+      <div class="field-help" id="batchModalMethod" style="white-space:pre-wrap;margin-bottom:var(--space-2);"></div>
+      <label class="field-label" for="batchCount">Batches</label>
+      <input class="field-input" id="batchCount" type="number" min="0" step="any" inputmode="decimal" value="1">
+      <div class="field-help" id="batchPreview" style="margin:var(--space-2) 0;"></div>
+      <label class="field-label" for="batchMade">Made</label>
+      <div style="display:flex;gap:var(--space-2);align-items:center;">
+        <input class="field-input" id="batchMade" type="number" min="0" step="any" inputmode="decimal" style="flex:1;">
+        <span id="batchMadeUnit"></span>
+      </div>
+      <div class="modal-actions"><button class="btn btn-ghost" id="batchCancel">Cancel</button><button class="btn btn-gold" id="batchConfirm">Make</button></div>
     </div>
   </div>
 
@@ -623,23 +652,24 @@
 
   <script src="js/utils.js?v=11a5a356"></script>
   <script src="js/state.js?v=acd2425f"></script>
-  <script src="js/api.js?v=a23897a8"></script>
+  <script src="js/api.js?v=22517a46"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
-  <script src="js/modals.js?v=ea7d1d89"></script>
+  <script src="js/modals.js?v=0fd7e46e"></script>
   <script src="js/navigation.js?v=376d6356"></script>
-  <script src="js/inventory.js?v=8b2d4ef7"></script>
-  <script src="js/inventory-config.js?v=6fd6c061"></script>
+  <script src="js/inventory.js?v=92e63aa8"></script>
+  <script src="js/inventory-config.js?v=f4b985b8"></script>
   <script src="js/packages.js?v=dcf2cd2e"></script>
-  <script src="js/stock-intake.js?v=e8f2ba82"></script>
+  <script src="js/stock-intake.js?v=d3997b46"></script>
   <script src="js/adjustment-history.js?v=23cf3e8a"></script>
-  <script src="js/recipes.js?v=4cd26162"></script>
-  <script src="js/sales-import.js?v=4ac779bc"></script>
+  <script src="js/recipes.js?v=8ff94f92"></script>
+  <script src="js/preps.js?v=64e84533"></script>
+  <script src="js/sales-import.js?v=f53a6d79"></script>
   <script src="js/sales-records.js?v=ae537e00"></script>
   <script src="js/activity-log.js?v=caf6e0c8"></script>
   <script src="js/reports.js?v=e7a9c118"></script>
   <script src="js/roles.js?v=549646bc"></script>
   <script src="js/settings.js?v=00ee0c54"></script>
-  <script src="js/auth.js?v=35f70498"></script>
+  <script src="js/auth.js?v=dee66de1"></script>
   <script src="js/app.js?v=ee5c7e15"></script>
 </body>
 
