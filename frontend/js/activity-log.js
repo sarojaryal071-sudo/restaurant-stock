@@ -2,7 +2,8 @@
 
 // Settings > Activity Log: read-only, filtered, paged view of the logs table.
 
-const alState = { dateFrom: '', dateTo: '', userId: '', action: '', search: '', page: 1, pageSize: 25, total: 0 };
+const alPeriod = periodNewState();
+const alState = { userId: '', action: '', search: '', page: 1, pageSize: 25, total: 0 };
 let alTimer = null;
 let alSeq = 0;
 
@@ -40,10 +41,7 @@ function showActivityLogDetail() {
   if (!content) return;
   content.innerHTML = `
     <div class="filter-bar" id="alFilters">
-      <div class="filter-pair">
-        <div class="filter-field" data-empty="Any date"><label class="field-label" for="alDateFrom">From</label><input type="date" class="field-input" id="alDateFrom"></div>
-        <div class="filter-field" data-empty="Any date"><label class="field-label" for="alDateTo">To</label><input type="date" class="field-input" id="alDateTo"></div>
-      </div>
+      <div id="alPeriodBar"></div>
       <input type="text" class="field-input" id="alSearch" placeholder="Search details" aria-label="Search details" autocomplete="off">
       <div class="filter-pair stack-narrow">
         <div class="filter-field"><label class="field-label" for="alUser">Person</label><select class="field-select" id="alUser"><option value="">Everyone</option></select></div>
@@ -52,7 +50,7 @@ function showActivityLogDetail() {
       <div class="filter-actions"><button class="filter-clear" id="alClear" type="button">Clear filters</button></div>
     </div>
     <div class="sr-table-wrap" id="alTableWrap"></div>
-    <div class="sr-footer">
+    <div class="sr-footer" id="alFooter">
       <div class="sr-totals" id="alTotals"></div>
       <div class="sr-pager">
         <div class="sr-pager-nav">
@@ -69,9 +67,6 @@ function showActivityLogDetail() {
     </div>`;
   const $ = (id) => document.getElementById(id);
   const refresh = () => { alState.page = 1; loadActivityLog(); };
-  initFilterDates($('alFilters'));
-  $('alDateFrom').addEventListener('change', (e) => { alState.dateFrom = e.target.value; refresh(); });
-  $('alDateTo').addEventListener('change', (e) => { alState.dateTo = e.target.value; refresh(); });
   $('alUser').addEventListener('change', (e) => { alState.userId = e.target.value; refresh(); });
   $('alAction').addEventListener('change', (e) => { alState.action = e.target.value; refresh(); });
   $('alSearch').addEventListener('input', (e) => {
@@ -79,9 +74,8 @@ function showActivityLogDetail() {
     alTimer = setTimeout(() => { alState.search = e.target.value.trim(); refresh(); }, 300);
   });
   $('alClear').addEventListener('click', () => {
-    Object.assign(alState, { dateFrom: '', dateTo: '', userId: '', action: '', search: '' });
-    ['alDateFrom', 'alDateTo', 'alSearch', 'alUser', 'alAction'].forEach(id => { $(id).value = ''; });
-    $('alFilters').querySelectorAll('input[type="date"]').forEach(i => i.syncEmpty && i.syncEmpty());
+    Object.assign(alState, { userId: '', action: '', search: '' });
+    ['alSearch', 'alUser', 'alAction'].forEach(id => { $(id).value = ''; });
     refresh();
   });
   $('alPrev').addEventListener('click', () => { if (alState.page > 1) { alState.page--; loadActivityLog(); } });
@@ -115,37 +109,73 @@ const alShortFmt = () => new Intl.DateTimeFormat(undefined, { day: 'numeric', mo
 const alFullFmt = () => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'medium' });
 let alRows = [];
 
+function alRowsHtml(rows) {
+  const fmt = alShortFmt();
+  const chev = '<span class="al-chevron" aria-hidden="true">&rsaquo;</span>';
+  const items = rows.map((r, i) => ({ r, i }));
+  const day = (x) => x.r.day;
+  const sum = (g) => `${g.length} action${g.length === 1 ? '' : 's'}`;
+  return `<table class="sales-records-table al-table al-table-only"><thead><tr><th>Time</th><th>Person</th><th>Action</th><th>Details</th></tr></thead><tbody>
+    ${(() => { let last = null; return items.map(({ r, i }) => (r.day !== last ? (last = r.day, `<tr class="period-day-row"><td colspan="4"><div class="period-day"><span>${periodDayLabel(r.day)}</span><span>${sum(items.filter(x => x.r.day === r.day))}</span></div></td></tr>`) : '') +
+      `<tr data-i="${i}" tabindex="0" role="button"><td class="sr-nowrap">${escapeHtml(fmt.format(new Date(r.timestamp)))}</td><td>${escapeHtml(r.userName || '—')}</td><td>${escapeHtml(alActionName(r.action))}</td><td>${escapeHtml(alFixPlural(r.details))}</td></tr>`).join(''); })()}
+    </tbody></table>
+    <div class="al-list">${periodDayGroups(items, day, ({ r, i }) => `<div class="al-item" data-i="${i}" tabindex="0" role="button">
+      <div class="al-item-main">
+        <div class="al-item-top"><span class="al-item-action">${escapeHtml(alActionName(r.action))}</span><span class="al-item-time">${escapeHtml(fmt.format(new Date(r.timestamp)))}</span></div>
+        <div class="al-item-sub">${escapeHtml(r.userName || '—')} · ${escapeHtml(alFixPlural(r.details))}</div>
+      </div>${chev}</div>`, sum)}</div>`;
+}
+function alWire(root, rows) {
+  root.querySelectorAll('[data-i]').forEach(el => {
+    const open = () => openActivityDetail(rows[parseInt(el.dataset.i, 10)]);
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  });
+}
+function alFilterParams(p) {
+  ['userId', 'action', 'search'].forEach(k => { if (alState[k]) p.set(k, alState[k]); });
+  return p;
+}
+
 async function loadActivityLog() {
   const wrap = document.getElementById('alTableWrap');
   if (!wrap) return;
   const seq = ++alSeq;
-  const p = new URLSearchParams({ page: alState.page, pageSize: alState.pageSize });
-  ['dateFrom', 'dateTo', 'userId', 'action', 'search'].forEach(k => { if (alState[k]) p.set(k, alState[k]); });
+  const searching = !!alState.search;
+  const reload = () => { alState.page = 1; loadActivityLog(); };
+  renderPeriodBar(document.getElementById('alPeriodBar'), alPeriod, reload, { searching });
+  const monthList = periodIsMonthList(alPeriod, searching);
+  document.getElementById('alFooter').style.display = monthList ? 'none' : '';
   try {
+    if (monthList) {
+      const p = alFilterParams(periodParams(alPeriod, searching, new URLSearchParams({ summary: 'months' })));
+      const data = await apiCall('GET', '/audit/logs?' + p.toString());
+      if (seq !== alSeq) return;
+      renderMonthAccordion(wrap, data.months || [], alPeriod, {
+        empty: 'No activity matches these filters.',
+        summary: (m) => `<b>${m.actions}</b> action${m.actions === 1 ? '' : 's'}`,
+        loadBody: (month, el) => periodPagedBody(el, async (pg) => {
+          const q = alFilterParams(new URLSearchParams({ page: pg, pageSize: 50 }));
+          q.set('month', month);
+          const r = await apiCall('GET', '/audit/logs?' + q.toString());
+          return { rows: r.rows || [], total: r.total || 0 };
+        }, alRowsHtml, alWire)
+      });
+      return;
+    }
+    const p = alFilterParams(periodParams(alPeriod, searching, new URLSearchParams({ page: alState.page, pageSize: alState.pageSize })));
     const data = await apiCall('GET', '/audit/logs?' + p.toString());
     if (seq !== alSeq) return;
     alState.total = data.total || 0;
     const pages = Math.max(1, Math.ceil(alState.total / alState.pageSize));
     if (alState.page > pages) { alState.page = pages; return loadActivityLog(); }
-    const fmt = alShortFmt();
     alRows = data.rows || [];
     if (!alRows.length) {
-      wrap.innerHTML = '<div class="sales-state-box">No activity matches these filters.</div>';
+      wrap.innerHTML = periodEmptyHtml(alPeriod);
+      wirePeriodEmpty(wrap, alPeriod, reload);
     } else {
-      const chev = '<span class="al-chevron" aria-hidden="true">&rsaquo;</span>';
-      wrap.innerHTML = `<table class="sales-records-table al-table al-table-only"><thead><tr><th>Time</th><th>Person</th><th>Action</th><th>Details</th></tr></thead><tbody>
-        ${alRows.map((r, i) => `<tr data-i="${i}" tabindex="0" role="button"><td class="sr-nowrap">${escapeHtml(fmt.format(new Date(r.timestamp)))}</td><td>${escapeHtml(r.userName || '—')}</td><td>${escapeHtml(alActionName(r.action))}</td><td>${escapeHtml(alFixPlural(r.details))}</td></tr>`).join('')}
-        </tbody></table>
-        <div class="al-list">${alRows.map((r, i) => `<div class="al-item" data-i="${i}" tabindex="0" role="button">
-          <div class="al-item-main">
-            <div class="al-item-top"><span class="al-item-action">${escapeHtml(alActionName(r.action))}</span><span class="al-item-time">${escapeHtml(fmt.format(new Date(r.timestamp)))}</span></div>
-            <div class="al-item-sub">${escapeHtml(r.userName || '—')} · ${escapeHtml(alFixPlural(r.details))}</div>
-          </div>${chev}</div>`).join('')}</div>`;
-      wrap.querySelectorAll('[data-i]').forEach(el => {
-        const open = () => openActivityDetail(alRows[parseInt(el.dataset.i, 10)]);
-        el.addEventListener('click', open);
-        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
-      });
+      wrap.innerHTML = alRowsHtml(alRows);
+      alWire(wrap, alRows);
     }
     document.getElementById('alPageInfo').textContent = `Page ${alState.page} of ${pages}`;
     document.getElementById('alPrev').disabled = alState.page <= 1;

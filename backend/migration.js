@@ -145,6 +145,7 @@ async function runMigrations() {
       );
     `);
     await tx(`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp);`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_logs_restaurant_ts ON logs(restaurant_id, timestamp DESC);`);
 
     // --- Settings ---
     await tx(`
@@ -602,6 +603,7 @@ async function runMigrations() {
     await tx(`CREATE INDEX IF NOT EXISTS idx_recipes_restaurant_lname ON recipes(restaurant_id, lower(name));`);
     // Waiting sales: lines not set up yet are kept with no stock effect.
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_restaurant_created ON inventory_adjustments(restaurant_id, created_at DESC);`);
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_by UUID;`);
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversal_note TEXT;`);
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversal_of UUID REFERENCES inventory_adjustments(id);`);

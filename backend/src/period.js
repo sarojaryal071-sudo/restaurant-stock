@@ -34,7 +34,16 @@ function periodSql(dateExpr, p, params) {
   return sql;
 }
 
+// Same, for a timestamptz column, written so an index on the column can be used:
+// UTC midnight of `from` up to (not including) UTC midnight after `to`.
+function periodTsSql(tsCol, p, params) {
+  let sql = '';
+  if (p.from) sql += ` AND ${tsCol} >= ($${params.push(p.from)}::date)::timestamp AT TIME ZONE 'UTC'`;
+  if (p.to) sql += ` AND ${tsCol} < ($${params.push(p.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
+  return sql;
+}
+
 const monthKey = (dateExpr) => `to_char(${dateExpr}, 'YYYY-MM')`;
 const dayKey = (dateExpr) => `to_char(${dateExpr}, 'YYYY-MM-DD')`;
 
-module.exports = { parsePeriod, periodSql, monthKey, dayKey, monthRange, isYmd, isMonth, isYear };
+module.exports = { parsePeriod, periodSql, periodTsSql, monthKey, dayKey, monthRange, isYmd, isMonth, isYear };

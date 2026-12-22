@@ -1,6 +1,7 @@
 'use strict';
 
 const { query } = require('../../database');
+const { parsePeriod, periodTsSql } = require('../period');
 
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f-]{36}$/i.test(s);
@@ -10,26 +11,34 @@ async function list(req, res) {
   try {
     const { restaurantId } = req.auth;
     const q = req.query;
-    const pageSize = [25, 50].includes(parseInt(q.pageSize, 10)) ? parseInt(q.pageSize, 10) : 25;
+    const pageSize = [25, 50, 100].includes(parseInt(q.pageSize, 10)) ? parseInt(q.pageSize, 10) : 25;
     const page = Math.max(1, parseInt(q.page, 10) || 1);
 
     const where = ['l.restaurant_id = $1'];
     const params = [restaurantId];
     const add = (v) => `$${params.push(v)}`;
-    // Day boundaries are applied in UTC; the browser sends plain dates.
-    if (isDate(q.dateFrom)) where.push(`l.timestamp >= ${add(q.dateFrom)}::date`);
-    if (isDate(q.dateTo)) where.push(`l.timestamp < (${add(q.dateTo)}::date + 1)`);
     if (isUuid(q.userId)) where.push(`l.user_id = ${add(q.userId)}`);
     if (q.action) where.push(`l.action = ${add(String(q.action))}`);
     if (q.search && String(q.search).trim()) {
       const term = String(q.search).trim().replace(/[\\%_]/g, '\\$&');
       where.push(`l.details ILIKE ${add('%' + term + '%')}`);
     }
-    const w = where.join(' AND ');
+    // Period (UTC calendar days). A search text ignores the period (all time).
+    // (an explicit month, sent when a month row is opened, still scopes the search to that month)
+    const searching = !!(q.search && String(q.search).trim()) && !/^\d{4}-\d{2}$/.test(String(q.month || ''));
+    const period = parsePeriod(q, searching);
+    const w = where.join(' AND ') + periodTsSql('l.timestamp', period, params);
+
+    if (q.summary === 'months') {
+      const m = await query(
+        `SELECT to_char(l.timestamp AT TIME ZONE 'UTC', 'YYYY-MM') AS month, COUNT(*)::int AS actions
+         FROM logs l WHERE ${w} GROUP BY 1 ORDER BY 1 DESC`, params);
+      return res.json({ ok: true, months: m.rows });
+    }
 
     const total = await query(`SELECT COUNT(*)::int AS n FROM logs l WHERE ${w}`, params);
     const rows = await query(
-      `SELECT l.id, l.timestamp, u.name AS "userName", u.role AS "userRole", l.action, l.details, l.meta
+      `SELECT l.id, l.timestamp, to_char(l.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, u.name AS "userName", u.role AS "userRole", l.action, l.details, l.meta
        FROM logs l LEFT JOIN users u ON u.id = l.user_id
        WHERE ${w}
        ORDER BY l.timestamp DESC, l.id

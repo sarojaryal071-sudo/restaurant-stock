@@ -3,6 +3,7 @@
 // Stock adjustment history and reversal.
 const { query, transaction } = require('./database');
 const { logActivity } = require('./src/audit/audit.service');
+const { parsePeriod, periodTsSql } = require('./src/period');
 
 const num = (v) => Math.round(parseFloat(v) * 1e6) / 1e6;
 
@@ -12,9 +13,20 @@ async function list(req, res) {
     const { restaurantId } = req.auth;
     const pageSize = [10, 25, 50].includes(parseInt(req.query.pageSize, 10)) ? parseInt(req.query.pageSize, 10) : 25;
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const total = await query(`SELECT COUNT(*)::int AS n FROM inventory_adjustments WHERE restaurant_id = $1`, [restaurantId]);
+    const period = parsePeriod(req.query, false);
+    const params = [restaurantId];
+    const periodWhere = periodTsSql('a.created_at', period, params);
+    if (req.query.summary === 'months') {
+      const m = await query(
+        `SELECT to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS month, COUNT(*)::int AS changes,
+                COUNT(*) FILTER (WHERE a.reversal_of IS NOT NULL)::int AS reversals,
+                COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM inventory_adjustment_items x WHERE x.adjustment_id = a.id AND x.reason LIKE 'inventory_count_correction%'))::int AS corrections
+         FROM inventory_adjustments a WHERE a.restaurant_id = $1${periodWhere} GROUP BY 1 ORDER BY 1 DESC`, params);
+      return res.json({ ok: true, months: m.rows });
+    }
+    const total = await query(`SELECT COUNT(*)::int AS n FROM inventory_adjustments a WHERE a.restaurant_id = $1${periodWhere}`, params);
     const heads = await query(
-      `SELECT a.id, a.created_at AS "createdAt", u.name AS "userName", a.reversed_at AS "reversedAt", ru.name AS "reversedByName",
+      `SELECT a.id, a.created_at AS "createdAt", to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, u.name AS "userName", a.reversed_at AS "reversedAt", ru.name AS "reversedByName",
               a.reversal_note AS "reversalNote", a.reversal_of AS "reversalOf",
               o.created_at AS "originalCreatedAt", ou.name AS "originalUserName"
        FROM inventory_adjustments a
@@ -22,10 +34,10 @@ async function list(req, res) {
        LEFT JOIN users ru ON ru.id = a.reversed_by
        LEFT JOIN inventory_adjustments o ON o.id = a.reversal_of
        LEFT JOIN users ou ON ou.id = o.user_id
-       WHERE a.restaurant_id = $1
+       WHERE a.restaurant_id = $1${periodWhere}
        ORDER BY a.created_at DESC, a.id
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
-      [restaurantId]
+      params
     );
     const ids = heads.rows.map(h => h.id);
     const items = ids.length ? await query(

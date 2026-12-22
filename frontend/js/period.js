@@ -125,6 +125,28 @@ function renderMonthAccordion(host, months, state, cfg) {
   });
 }
 
+// Opened month in a month list: first page plus "Show more". fetchPage(page) =>
+// { rows, total }; renderRows(allRows) => html; wire(el, allRows) attaches handlers.
+async function periodPagedBody(el, fetchPage, renderRows, wire) {
+  let page = 1, all = [], total = 0;
+  const draw = () => {
+    el.innerHTML = (renderRows(all) || '<div class="sales-state-box">No records.</div>') +
+      (all.length < total ? '<div style="text-align:center;margin:var(--space-2) 0;"><button class="btn btn-ghost btn-small period-more" type="button">Show more</button></div>' : '');
+    wire(el, all);
+    const more = el.querySelector('.period-more');
+    if (more) more.addEventListener('click', async () => { more.disabled = true; page++; await load(); });
+  };
+  const load = async () => {
+    try {
+      const d = await fetchPage(page);
+      all = all.concat(d.rows || []); total = d.total || 0;
+      draw();
+    } catch (e) { el.innerHTML = `<div class="sales-state-box">Could not load. ${escapeHtml(e.message || '')}</div>`; }
+  };
+  el.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
+  await load();
+}
+
 // "No records in <Month Year>" with a Show all time link.
 function periodEmptyHtml(state) {
   const what = state.mode === 'month' ? periodMonthLabel(state.month) : periodLabel(state, false);
