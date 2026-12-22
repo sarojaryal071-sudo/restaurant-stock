@@ -77,34 +77,11 @@ function renderSalesRecordsBlock() {
     ${srBlockHeader('Sales records', 'Every imported sales line, filtered by date, product, category or person.', 'srBadge')}
     <div class="sales-block-body">
       ${typeof can === 'function' && can('reports', 'view') ? '<button class="btn btn-ghost btn-small" id="srReportsLink" type="button" style="margin-bottom:var(--space-2);">Open reports</button>' : ''}
-      <div class="filter-bar" id="srFilters">
-        <div id="srPeriodBar"></div>
-        <div class="filter-pair">
-          <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateFrom">From</label><input type="date" class="field-input" id="srDateFrom"></div>
-          <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateTo">To</label><input type="date" class="field-input" id="srDateTo"></div>
-        </div>
-        <input type="text" class="field-input" id="srSearch" placeholder="Search product name" aria-label="Search product" autocomplete="off">
-        <div class="filter-pair stack-narrow">
-          <div class="filter-field"><label class="field-label" for="srCategory">Category</label><select class="field-select" id="srCategory"><option value="">All categories</option></select></div>
-          <div class="filter-field"><label class="field-label" for="srStaff">Person</label><select class="field-select" id="srStaff"><option value="">Everyone</option></select></div>
-        </div>
-        <div class="filter-field"><label class="field-label" for="srStatus">Status</label><select class="field-select" id="srStatus">
-          <option value="">All</option><option value="applied">Applied</option><option value="waiting">Waiting</option><option value="skipped">Skipped</option></select></div>
-        <div class="filter-actions">
-          <div class="chip-row" id="srPresets">
-            <button class="chip" data-preset="today" type="button">Today</button>
-            <button class="chip" data-preset="yesterday" type="button">Yesterday</button>
-            <button class="chip" data-preset="7days" type="button">Last 7 days</button>
-            <button class="chip" data-preset="month" type="button">This month</button>
-          </div>
-          <button class="filter-clear" id="srClear" type="button">Clear filters</button>
-        </div>
-      </div>
+      <div id="srFilters"></div>
       <div class="chip-row" id="srView" role="group" aria-label="View">
         <button class="chip" data-view="grouped" type="button">By product</button>
         <button class="chip" data-view="detailed" type="button">Detailed lines</button>
       </div>
-      <div class="chip-row" id="srChips"></div>
       <div class="sr-table-wrap" id="srTableWrap"></div>
       <div class="sr-footer">
         <div class="sr-totals" id="srTotals"></div>
@@ -134,21 +111,12 @@ async function loadSalesRecordOptions() {
       apiCall('GET', '/pos/sales/records/categories'),
       apiCall('GET', '/pos/sales/records/staff')
     ]);
-    const opt = (v, n) => `<option value="${escapeHtml(v)}">${escapeHtml(n)}</option>`;
-    const sel = document.getElementById('srCategory');
-    if (sel) {
-      sel.innerHTML = '<option value="">All categories</option>' +
-        `<optgroup label="Inventory categories">${(cats.inventoryCategories || []).map(c => opt(c.id, c.name)).join('')}</optgroup>` +
-        `<optgroup label="Recipe categories">${(cats.recipeCategories || []).map(c => opt(c.id, c.name)).join('')}` +
-        `${opt('recipes-uncategorised', 'Uncategorised recipes')}</optgroup>` +
-        `<optgroup label="Other">${opt('unmapped', 'Unmapped products')}</optgroup>`;
-      sel.value = srState.category;
-    }
-    const st = document.getElementById('srStaff');
-    if (st) {
-      st.innerHTML = '<option value="">Everyone</option>' + (staff.staff || []).map(u => opt(u.id, u.name)).join('');
-      st.value = srState.staffId;
-    }
+    if (!srToolbar) return;
+    srToolbar.setOptions('category', [].concat(
+      (cats.inventoryCategories || []).map(c => ({ v: c.id, l: c.name })),
+      (cats.recipeCategories || []).map(c => ({ v: c.id, l: c.name })),
+      [{ v: 'recipes-uncategorised', l: 'Uncategorised recipes' }, { v: 'unmapped', l: 'Unmapped products' }]));
+    srToolbar.setOptions('staffId', (staff.staff || []).map(u => ({ v: u.id, l: u.name })));
   } catch (e) { /* filters still work without the option lists */ }
 }
 
@@ -156,10 +124,20 @@ function srSyncDates() {
   document.querySelectorAll('#srFilters input[type="date"]').forEach(i => i.syncEmpty && i.syncEmpty());
 }
 
+let srToolbar = null;
+
 function wireSalesRecords() {
   const $ = (id) => document.getElementById(id);
   const refresh = () => { srState.page = 1; reloadSalesRecords(); };
-  initFilterDates($('srFilters'));
+  const field = (key, label, allLabel) => ({ key, label, allLabel, options: [], get: () => srState[key], set: (v) => { srState[key] = v; } });
+  srToolbar = buildFilterToolbar($('srFilters'), {
+    onChange: refresh,
+    search: { placeholder: 'Search product name', get: () => srState.search, set: (v) => { srState.search = v; } },
+    inline: [field('category', 'Category', 'All categories'),
+      Object.assign(field('status', 'Status', 'All statuses'), { options: [{ v: 'applied', l: 'Applied' }, { v: 'waiting', l: 'Waiting' }, { v: 'skipped', l: 'Skipped' }] })],
+    more: [field('staffId', 'Person', 'Everyone')],
+    moreTitle: 'More filters'
+  });
   const rl = $('srReportsLink');
   if (rl) rl.addEventListener('click', () => { switchPage('settings'); showSettingsDetail('reports'); });
   $('srView').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
@@ -170,29 +148,6 @@ function wireSalesRecords() {
     srState.dir = 'desc';
     refresh();
   }));
-  $('srPresets').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
-    [srState.dateFrom, srState.dateTo] = srPresetRange(b.dataset.preset);
-    $('srDateFrom').value = srState.dateFrom;
-    $('srDateTo').value = srState.dateTo;
-    srSyncDates();
-    refresh();
-  }));
-  $('srDateFrom').addEventListener('change', (e) => { srState.dateFrom = e.target.value; refresh(); });
-  $('srDateTo').addEventListener('change', (e) => { srState.dateTo = e.target.value; refresh(); });
-  $('srSearch').addEventListener('input', (e) => {
-    clearTimeout(srSearchTimer);
-    srSearchTimer = setTimeout(() => { srState.search = e.target.value.trim(); refresh(); }, 300);
-  });
-  $('srCategory').addEventListener('change', (e) => { srState.category = e.target.value; refresh(); });
-  $('srStaff').addEventListener('change', (e) => { srState.staffId = e.target.value; refresh(); });
-  $('srStatus').addEventListener('change', (e) => { srState.status = e.target.value; refresh(); });
-  $('srClear').addEventListener('click', () => {
-    Object.assign(srState, { dateFrom: '', dateTo: '', search: '', category: '', staffId: '', status: '' });
-    $('srDateFrom').value = ''; $('srDateTo').value = ''; $('srSearch').value = '';
-    $('srCategory').value = ''; $('srStaff').value = ''; $('srStatus').value = '';
-    srSyncDates();
-    refresh();
-  });
   $('srPrev').addEventListener('click', () => { if (srState.page > 1) { srState.page--; reloadSalesRecords(); } });
   $('srNext').addEventListener('click', () => {
     if (srState.page < Math.max(1, Math.ceil(srState.totalRows / srState.pageSize))) { srState.page++; reloadSalesRecords(); }
@@ -213,32 +168,6 @@ function wireSalesRecords() {
       toast(e.message || 'Export failed', true);
     }
   });
-}
-
-function renderSalesRecordChips() {
-  const chips = document.getElementById('srChips');
-  if (!chips) return;
-  const list = [];
-  if (srState.dateFrom || srState.dateTo) list.push(['dates', `${srState.dateFrom ? formatSalesDate(srState.dateFrom) : '...'} - ${srState.dateTo ? formatSalesDate(srState.dateTo) : '...'}`]);
-  if (srState.search) list.push(['search', `"${srState.search}"`]);
-  if (srState.category) {
-    const sel = document.getElementById('srCategory');
-    list.push(['category', sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : 'Category']);
-  }
-  if (srState.staffId) {
-    const sel = document.getElementById('srStaff');
-    list.push(['staffId', sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : 'Person']);
-  }
-  if (srState.status) list.push(['status', { applied: 'Applied', waiting: 'Waiting', skipped: 'Skipped' }[srState.status]]);
-  chips.innerHTML = list.map(([k, label]) =>
-    `<button class="chip active" data-clear="${k}" type="button">${escapeHtml(label)} &times;</button>`).join('');
-  chips.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
-    const k = b.dataset.clear;
-    if (k === 'dates') { srState.dateFrom = ''; srState.dateTo = ''; document.getElementById('srDateFrom').value = ''; document.getElementById('srDateTo').value = ''; srSyncDates(); }
-    else { srState[k] = ''; const map = { search: 'srSearch', category: 'srCategory', staffId: 'srStaff', status: 'srStatus' }; document.getElementById(map[k]).value = ''; }
-    srState.page = 1;
-    reloadSalesRecords();
-  }));
 }
 
 function srSortHeader(key, label, plain) {
@@ -333,18 +262,10 @@ async function reloadSalesRecords() {
   const wrap = document.getElementById('srTableWrap');
   if (!wrap) return;
   const seq = ++srRequestSeq;
-  renderSalesRecordChips();
+  if (srToolbar) srToolbar.refresh();
   const searching = !!srState.search;
-  const hasDates = !searching && !!(srState.dateFrom || srState.dateTo);
-  const barState = hasDates ? { ...srPeriod, mode: 'range', from: srState.dateFrom, to: srState.dateTo } : srPeriod;
-  renderPeriodBar(document.getElementById('srPeriodBar'), barState, () => {
-    // choosing a period replaces any custom From/To dates
-    Object.assign(srState, { dateFrom: '', dateTo: '', page: 1 });
-    ['srDateFrom', 'srDateTo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-    srSyncDates();
-    Object.assign(srPeriod, barState === srPeriod ? {} : { mode: barState.mode, month: barState.month, year: barState.year });
-    reloadSalesRecords();
-  }, { searching, noRange: true });
+  const hasDates = false;
+  if (srToolbar) renderPeriodBar(srToolbar.periodHost, srPeriod, () => { srState.page = 1; reloadSalesRecords(); }, { searching });
   const monthList = !hasDates && periodIsMonthList(srPeriod, searching);
   const pagerBox = document.querySelector('#salesRecordsBlock .sr-footer');
   if (pagerBox) pagerBox.querySelector('.sr-pager').style.display = monthList ? 'none' : '';
