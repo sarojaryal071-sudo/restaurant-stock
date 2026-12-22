@@ -33,25 +33,22 @@ const salesReport = wrap(async (restaurantId, q) => {
   const params = [restaurantId, from, to];
   let catSql = '';
   if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND it.category_id = $${params.length}`; }
-  const base = `${sales.FROM_SQL} WHERE ps.restaurant_id = $1 AND (si.id IS NULL OR si.status = 'active') AND ps.status <> 'discarded'
-    AND ${sales.DATE_EXPR} BETWEEN $2::date AND $3::date${catSql}`;
-  const products = await query(
-    `SELECT ps.product_name AS "productName",
-            SUM(ps.quantity)::float AS quantity,
-            COUNT(*) FILTER (WHERE ps.status = 'applied')::int AS applied,
-            COUNT(*) FILTER (WHERE ps.status = 'waiting')::int AS waiting,
-            COUNT(*) FILTER (WHERE ps.status = 'skipped')::int AS skipped,
-            CASE WHEN BOOL_AND(ps.status = 'applied') THEN MAX(COALESCE(it.name, rc.name)) END AS "matchedName",
-            CASE WHEN BOOL_AND(ps.status = 'applied') THEN MAX(CASE WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
-                                   WHEN e.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe') END) END AS "categoryName"
-     ${base} GROUP BY ps.product_name ORDER BY lower(ps.product_name)`, params);
-  const rows = products.rows.map(r => ({ ...r, categoryName: r.categoryName || 'Unresolved', unresolved: !r.matchedName }));
+  // Same grouping and stock amounts as Sales records (one shared calculation).
+  const groups = await sales.groupSales(restaurantId, { dateFrom: from, dateTo: to, category: isUuid(q.categoryId) ? q.categoryId : '' });
+  groups.sort((x, y) => String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase()));
+  const rows = groups.map(g => ({
+    productName: g.name, matchedName: g.notMatched ? null : g.name, unresolved: g.notMatched, categoryName: g.categoryName,
+    quantity: g.qty, unit: g.unit, note: g.note || null, breakdown: g.breakdown || null,
+    applied: g.applied, waiting: g.waiting, skipped: g.skipped, lines: g.lines, total: g.total
+  }));
   const cat = new Map();
-  for (const r of rows) {
-    const c = cat.get(r.categoryName) || { categoryName: r.categoryName, quantity: 0, applied: 0, waiting: 0, skipped: 0 };
-    c.quantity += r.quantity; c.applied += r.applied; c.waiting += r.waiting; c.skipped += r.skipped;
-    cat.set(r.categoryName, c);
+  for (const g of groups) {
+    const c = cat.get(g.categoryName) || { categoryName: g.categoryName, applied: 0, waiting: 0, skipped: 0, lines: 0, rows: [] };
+    c.applied += g.applied; c.waiting += g.waiting; c.skipped += g.skipped; c.lines += g.lines; c.rows.push(g);
+    cat.set(g.categoryName, c);
   }
+  const categories = Array.from(cat.values()).map(c => ({ categoryName: c.categoryName, applied: c.applied, waiting: c.waiting, skipped: c.skipped,
+    lines: c.lines, byUnit: sales.unitTotals(c.rows) }));
   const used = await query(
     `SELECT i.name AS "itemName", i.unit, SUM(e.stock_reduction)::float AS "stockUsed"
      FROM sales_import_effects e
@@ -60,7 +57,7 @@ const salesReport = wrap(async (restaurantId, q) => {
      WHERE COALESCE(si.sales_date_to, (si.created_at AT TIME ZONE 'UTC')::date) BETWEEN $2::date AND $3::date
        ${isUuid(q.categoryId) ? 'AND i.category_id = $4' : ''}
      GROUP BY i.name, i.unit ORDER BY lower(i.name)`, params);
-  return { from, to, products: rows, categories: Array.from(cat.values()), stockUsed: used.rows };
+  return { from, to, products: rows, categories, byUnit: sales.unitTotals(groups), stockUsed: used.rows };
 });
 
 // 2) Stock decreases / increases by reason. Reversed originals, reversals and system reasons are left out.
