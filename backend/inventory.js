@@ -1015,14 +1015,16 @@ async function deleteCategory(req, res) {
     );
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Category not found' });
 
-    // Check if any items exist (including soft‑deleted)
+    // Same rule as the category card count: only live (not deleted/archived) items block deletion.
     const items = await query(
-      `SELECT id FROM items WHERE category_id = $1 AND restaurant_id = $2`,
+      `SELECT id FROM items WHERE category_id = $1 AND restaurant_id = $2 AND is_deleted = FALSE LIMIT 1`,
       [categoryId, restaurantId]
     );
     if (items.rows.length > 0) {
       return res.json({ ok: false, code: 'CATEGORY_NOT_EMPTY', error: 'Category still contains items. Delete or move them first.' });
     }
+    // Archived items keep their history (movements, sales, logs); they are only detached from the category.
+    await query(`UPDATE items SET category_id = NULL WHERE category_id = $1 AND restaurant_id = $2 AND is_deleted = TRUE`, [categoryId, restaurantId]);
 
     await query(`DELETE FROM categories WHERE id = $1 AND restaurant_id = $2`, [categoryId, restaurantId]);
 
