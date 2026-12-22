@@ -435,6 +435,18 @@ app.post('/api/pos/sales/import/:id/cancel', (req, res, next) => {
 
 // ---------------------------------------------------------------
 // Settings routes (manager only)
+// ---------- House-made preps: batches ----------
+const prepsActions = require('./src/preps/preps.actions');
+app.post('/api/recipes/:id/batch', (req, res) => {
+  requireAuth(req, res, () => requirePermission('recipes', 'batch')(req, res, () => prepsActions.makeBatch(req, res)));
+});
+app.get('/api/recipes/:id/batches', (req, res) => {
+  requireAuth(req, res, () => requirePermission('recipes', 'view')(req, res, () => prepsActions.listBatches(req, res)));
+});
+app.post('/api/prep-batches/:id/reverse', (req, res) => {
+  requireAuth(req, res, () => requirePermission('recipes', 'batch')(req, res, () => prepsActions.reverseBatch(req, res)));
+});
+
 // ---------------------------------------------------------------
 const auditActions = require('./src/audit/audit.actions');
 app.get('/api/audit/logs', (req, res) => {
