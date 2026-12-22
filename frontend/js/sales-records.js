@@ -251,7 +251,7 @@ function wireSrGroupRows(wrap, rows) {
       const r = rows[parseInt(tr.dataset.i, 10)];
       const row = document.createElement('tr');
       row.className = 'sr-lines';
-      row.innerHTML = '<td colspan="4"><div class="wait-sub">Loading lines…</div></td>';
+      row.innerHTML = '<td colspan="3"><div class="wait-sub">Loading lines…</div></td>';
       tr.after(row);
       try {
         const p = new URLSearchParams(srQueryString());
@@ -291,11 +291,10 @@ async function reloadSalesRecords() {
       html = '<div class="sales-state-box">No sales records match these filters.</div>';
     } else if (grouped) {
       html = `<table class="sales-records-table"><thead><tr>
-        ${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Unit</th><th>Lines</th>
+        ${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Lines</th>
       </tr></thead><tbody>${rows.map((r, i) => `<tr class="sr-group" data-i="${i}" tabindex="0" role="button" aria-expanded="false" style="cursor:pointer;min-height:var(--tap);">
         <td>${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.breakdown ? `<div class="wait-sub">${escapeHtml(r.breakdown)}</div>` : ''}${r.note ? `<div class="wait-sub">${escapeHtml(r.note)}</div>` : ''}</td>
-        <td>${escapeHtml(r.qty)}</td>
-        <td>${escapeHtml(r.unit || '')}</td>
+        <td class="sr-nowrap">${escapeHtml(r.qty)}${r.unit && r.unit !== '-' ? ' ' + escapeHtml(r.unit) : ''}${r.sub ? `<div class="wait-sub">${escapeHtml(r.sub)}</div>` : ''}</td>
         <td class="wait-sub">${r.lines}</td>
       </tr>`).join('')}</tbody></table>`;
     } else {
@@ -326,7 +325,7 @@ async function reloadSalesRecords() {
     document.getElementById('srNext').disabled = srState.page >= pages;
     const t = data.totals || {};
     if (grouped) {
-      const per = (t.byUnit || []).map(u => `${Math.round(u.amount * 100) / 100} ${u.unit}`).join(' - ');
+      const per = (t.byUnit || []).map(u => `${Math.round(u.amount * 10) / 10} ${u.unit}`).join(' - ');
       document.getElementById('srTotals').textContent = `${t.products || 0} product${t.products === 1 ? '' : 's'}${per ? ' · ' + per : ''}`;
       document.getElementById('srBadge').textContent = t.lines || 0;
     } else {

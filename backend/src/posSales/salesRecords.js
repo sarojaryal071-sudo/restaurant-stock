@@ -122,6 +122,17 @@ function orderBy(q) {
 const VOL_CL = { ml: 0.1, cl: 1, dl: 10, l: 100 };
 const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const fmt = (v) => String(Math.round(num(v) * 100) / 100);
+// The one amount formatter: trims trailing zeros, max 1 decimal (used for every volume/count shown or exported).
+const fmt1 = (v) => String(Math.round(num(v) * 10) / 10);
+const isVolUnit = (u) => !!VOL_CL[String(u || '').toLowerCase()];
+// Display unit of an item = the unit defined for sales (the same fields the importer uses:
+// the item's sales unit, or a Sales report name's unit), else its own volume unit.
+function displayUnitFor(row, volUnit) {
+  if (isVolUnit(row.itemSalesVolumeUnit)) return String(row.itemSalesVolumeUnit).toLowerCase();
+  if (row.mapSalesName && isVolUnit(row.mapSalesVolumeUnit)) return String(row.mapSalesVolumeUnit).toLowerCase();
+  return volUnit;
+}
+const toUnit = (amount, from, to) => amount * VOL_CL[from] / VOL_CL[to];
 
 // Stock amount of ONE resolved inventory line (or pre-summed group of lines),
 // using the importer's own computeInventoryLineReduction. Never reads the
@@ -149,7 +160,9 @@ function lineAmountText(row) {
   if (row.status !== 'applied') return '';
   if (row.itemId) {
     const st = lineStock(row, num(row.quantity));
-    return st.hasVol ? `${fmt(st.vol)} ${st.volUnit}` : `${fmt(row.quantity)} ${st.unit}`.trim();
+    if (!st.hasVol) return `${fmt1(row.quantity)} ${st.unit}`.trim();
+    const du = displayUnitFor(row, st.volUnit);
+    return `${fmt1(toUnit(st.vol, st.volUnit, du))} ${du}`;
   }
   return '';
 }
@@ -170,6 +183,15 @@ async function groupSales(restaurantId, q) {
      ${FROM_SQL} WHERE ${where}
      GROUP BY e.item_id, e.recipe_id, ps.product_name, ps.unit, ps.status, ps.sales_import_id, it.id, rc.id, ic.id, rcc.id,
               m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit`, params);
+  // One display unit per item, so an item never shows two volume units.
+  const itemDisp = new Map();
+  for (const r of pre.rows) {
+    if (!r.itemId || r.status !== 'applied') continue;
+    const vu = String(r.itemVolumeUnit || '').toLowerCase();
+    if (!(num(r.itemVolume) > 0) || !isVolUnit(vu)) continue;
+    if (isVolUnit(r.itemSalesVolumeUnit)) itemDisp.set(r.itemId, String(r.itemSalesVolumeUnit).toLowerCase());
+    else if (!itemDisp.has(r.itemId) && r.mapSalesName && isVolUnit(r.mapSalesVolumeUnit)) itemDisp.set(r.itemId, String(r.mapSalesVolumeUnit).toLowerCase());
+  }
   const groups = new Map();
   const get = (key, init) => { let g = groups.get(key); if (!g) { g = { key, lines: 0, applied: 0, waiting: 0, skipped: 0, ...init }; groups.set(key, g); } return g; };
   for (const r of pre.rows) {
@@ -184,11 +206,14 @@ async function groupSales(restaurantId, q) {
     } else {
       const st = lineStock(r, r.qty);
       if (st.hasVol) {
-        g = get('i:' + r.itemId, { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: true, vol: 0, units: 0, volUnit: st.volUnit, itemUnit: st.itemUnit, ways: new Map() });
-        g.vol += st.vol; g.units += st.units;
-        const label = st.whole ? 'whole' : fmt(st.perUnit) + ' ' + st.volUnit;
+        const du = itemDisp.get(r.itemId) || st.volUnit;
+        g = get('i:' + r.itemId, { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: true, vol: 0, units: 0, volUnit: du, itemUnit: st.itemUnit, serving: r.servingName || '', portions: 0, ways: new Map() });
+        const vol = toUnit(st.vol, st.volUnit, du);
+        g.vol += vol; g.units += st.units;
+        if (!st.whole) g.portions += r.qty;
+        const label = st.whole ? 'whole' : fmt1(toUnit(st.perUnit, st.volUnit, du)) + ' ' + du;
         const w = g.ways.get(label) || { whole: st.whole, count: 0, vol: 0, label };
-        w.count += r.qty; w.vol += st.vol; g.ways.set(label, w);
+        w.count += r.qty; w.vol += vol; g.ways.set(label, w);
       } else {
         g = get('i:' + r.itemId + ':' + st.unit.toLowerCase(), { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: false, qty: 0, countUnit: st.unit });
         g.qty += r.qty;
@@ -204,17 +229,18 @@ async function groupSales(restaurantId, q) {
     const o = { key: g.key, type: g.type, refId: g.refId, name: g.name, notMatched: !!g.notMatched, categoryName: g.categoryName,
                 lines: g.lines, applied: g.applied, waiting: g.waiting, skipped: g.skipped };
     if (g.type === 'item' && g.hasVol) {
-      o.qty = fmt(g.vol); o.unit = `${g.volUnit} (${fmt(g.units)} ${g.itemUnit})`;
-      o.sortValue = g.vol * VOL_CL[g.volUnit]; o.total = { unit: 'cl', amount: g.vol * VOL_CL[g.volUnit] };
+      o.qty = fmt1(g.vol); o.unit = g.volUnit;
+      o.sortValue = g.vol * VOL_CL[g.volUnit]; o.total = { unit: g.volUnit, amount: g.vol };
+      o.sub = `${fmt(g.units)} ${g.itemUnit}` + (g.portions > 0 ? ` - ${fmt1(g.portions)} ${g.serving ? g.serving.toLowerCase() : (num(g.portions) === 1 ? 'portion' : 'portions')}` : '');
       if (g.ways.size > 1) o.breakdown = Array.from(g.ways.values()).map(w =>
-        w.whole ? `${fmt(w.count)} whole ${g.itemUnit}${num(w.count) === 1 ? '' : 's'} - ${fmt(w.vol)} ${g.volUnit}` : `${fmt(w.count)} x ${w.label} - ${fmt(w.vol)} ${g.volUnit}`).join('   |   ');
+        w.whole ? `${fmt1(w.count)} x ${g.itemUnit}` : `${fmt1(w.count)} x ${w.label}`).join(' - ');
     } else if (g.type === 'item') {
-      o.qty = fmt(g.qty); o.unit = g.countUnit; o.sortValue = g.qty; o.total = g.countUnit ? { unit: g.countUnit, amount: g.qty } : null;
+      o.qty = fmt1(g.qty); o.unit = g.countUnit; o.sortValue = g.qty; o.total = g.countUnit ? { unit: g.countUnit, amount: g.qty } : null;
       if (unitsPerItem.get(g.refId) > 1) o.note = `Set the size on ${g.name} to combine`;
     } else if (g.type === 'recipe') {
-      o.qty = fmt(g.qty); o.unit = '-'; o.sortValue = g.qty; o.total = null;
+      o.qty = fmt1(g.qty); o.unit = '-'; o.sortValue = g.qty; o.total = null;
     } else {
-      o.qty = fmt(g.qty); o.unit = ''; o.sortValue = g.qty; o.total = null;
+      o.qty = fmt1(g.qty); o.unit = ''; o.sortValue = g.qty; o.total = null;
     }
     return o;
   });
@@ -304,6 +330,7 @@ async function exportCsv(req, res) {
     if (req.query.view === 'grouped') {
       const rows = sortGroups(await groupSales(restaurantId, req.query), req.query);
       lines.push(['Product', 'Qty', 'Unit', 'Lines', 'Matched', 'Breakdown'].join(','));
+      // Qty is a plain number and Unit is separate, so spreadsheets can sum it.
       for (const x of rows) {
         lines.push([x.name, x.qty, x.unit, x.lines, x.notMatched ? 'Not matched' : '', x.breakdown || x.note || ''].map(csvCell).join(','));
       }

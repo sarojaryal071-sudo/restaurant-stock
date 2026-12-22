@@ -139,11 +139,11 @@ async function rpLoad(key) {
     const sumOf = (rows, k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
     if (key === 'sales') {
       badge.textContent = d.products.length;
-      const unitsText = (bu) => (bu || []).map(u => `${rpNum(u.amount)} ${u.unit}`).join(' - ') || '-';
+      const unitsText = (bu) => (bu || []).map(u => `${Math.round(u.amount * 10) / 10} ${u.unit}`).join(' - ') || '-';
       html += `<div class="field-label">By product</div>` + rpTable('salesProducts', 'sales-by-product', [
         { h: 'Product', k: 'productName', show: r => r.productName + (r.unresolved ? ' (Not matched)' : '') },
         { h: 'Qty', k: 'quantity', num: true },
-        { h: 'Unit', k: 'unit', show: r => r.unit + (r.note ? ' - ' + r.note : '') },
+        { h: 'Unit', k: 'unit', show: r => (r.unit === '-' ? '' : r.unit) + (r.note ? ' - ' + r.note : '') },
         { h: 'Applied', k: 'applied', num: true }, { h: 'Waiting', k: 'waiting', num: true }, { h: 'Skipped', k: 'skipped', num: true }
       ], d.products, { totals: rows => ({ unit: unitsText(d.byUnit), applied: sumOf(rows, 'applied'), waiting: sumOf(rows, 'waiting'), skipped: sumOf(rows, 'skipped') }) });
       html += `<div class="field-label" style="margin-top:var(--space-3);">By category</div>` + rpTable('salesCats', 'sales-by-category', [
