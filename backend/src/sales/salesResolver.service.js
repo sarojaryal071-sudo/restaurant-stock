@@ -21,7 +21,7 @@ async function resolveSalesProduct(restaurantId, productName) {
   const recipeRes = await query(
     `SELECT id, name
      FROM recipes
-     WHERE restaurant_id = $1 AND LOWER(name) = $2
+     WHERE restaurant_id = $1 AND kind = 'drink' AND LOWER(name) = $2
      LIMIT 2`,
     [restaurantId, normalized]
   );

@@ -413,7 +413,8 @@ async function runMigrations() {
       ['intake','view','View Purchases','Ability to see the purchase register',24],
       ['intake','create','Add Purchase','Ability to record a purchase',25],
       ['intake','edit','Edit or Cancel Purchase','Ability to edit or cancel a purchase',26],
-      ['sales','view','View Sales','Ability to see sales records and imports',27]
+      ['sales','view','View Sales','Ability to see sales records and imports',27],
+      ['recipes','batch','Make batch','Ability to make and reverse house-made prep batches',28]
     ];
     for (const def of seedDefinitions) {
       await tx(
@@ -536,7 +537,7 @@ async function runMigrations() {
       await tx(
         `INSERT INTO role_permissions (restaurant_id, role, role_id, module, permission, allowed)
          SELECT $1, NULL, r.id, d.module, d.permission, FALSE
-         FROM roles r, (VALUES ('intake','view'),('intake','create'),('intake','edit'),('sales','view')) AS d(module, permission)
+         FROM roles r, (VALUES ('intake','view'),('intake','create'),('intake','edit'),('sales','view'),('recipes','batch')) AS d(module, permission)
          WHERE r.restaurant_id = $1 AND lower(r.name) = 'staff' AND r.is_system = FALSE
          ON CONFLICT (role_id, module, permission) WHERE role_id IS NOT NULL DO NOTHING`, [restId]);
       await tx(
@@ -609,6 +610,33 @@ async function runMigrations() {
     // out of the increase/decrease dropdowns and out of normal validation.
     await tx(`INSERT INTO inventory_adjustment_reasons (value, display_name, direction, sort_order, enabled, is_system)
               VALUES ('reversal', 'Reversal', 'both', 99, TRUE, TRUE) ON CONFLICT (value) DO NOTHING;`);
+
+    // --- House-made preps ---
+    await tx(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'drink'`);
+    await tx(`ALTER TABLE recipes DROP CONSTRAINT IF EXISTS recipes_kind_check`);
+    await tx(`ALTER TABLE recipes ADD CONSTRAINT recipes_kind_check CHECK (kind IN ('drink','prep'))`);
+    await tx(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS yield_amount NUMERIC`);
+    await tx(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS yield_unit TEXT`);
+    await tx(`ALTER TABLE items ADD COLUMN IF NOT EXISTS prep_recipe_id UUID REFERENCES recipes(id)`);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS items_prep_recipe_uq ON items(prep_recipe_id) WHERE prep_recipe_id IS NOT NULL`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS prep_batches (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        recipe_id UUID NOT NULL REFERENCES recipes(id),
+        batches NUMERIC NOT NULL,
+        made_amount NUMERIC NOT NULL,
+        made_unit TEXT NOT NULL,
+        user_id UUID REFERENCES users(id),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        reversed_at TIMESTAMPTZ,
+        reversed_by UUID REFERENCES users(id)
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_prep_batches_recipe ON prep_batches(recipe_id, created_at DESC)`);
+    await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS prep_batch_id UUID REFERENCES prep_batches(id)`);
+    await tx(`INSERT INTO inventory_adjustment_reasons (value, display_name, direction, sort_order, enabled, is_system)
+              VALUES ('batch', 'House-made batch', 'both', 98, TRUE, TRUE) ON CONFLICT (value) DO NOTHING;`);
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'applied';`)
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS waiting_reason TEXT;`);
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS stock_applied_at TIMESTAMPTZ;`);

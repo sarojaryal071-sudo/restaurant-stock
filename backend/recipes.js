@@ -2,6 +2,10 @@ const { v4: uuidv4 } = require('uuid');
 const { query, transaction } = require('./database');
 const { writeLog } = require('./inventory');
 const recipeCategories = require('./src/recipeCategories/recipeCategories.actions');
+const preps = require('./src/preps/preps.service');
+
+const VOLUME_UNITS = ['ml', 'cl', 'dl', 'l'];
+function normKind(k) { return k === 'prep' ? 'prep' : 'drink'; }
 
 // -------------------------------------------------------------------
 // Volume conversion helpers
@@ -119,9 +123,15 @@ async function categoryNameOf(categoryId) {
 async function createRecipe(req, res) {
   const { restaurantId, userId } = req.auth;
   const { name, description, glass, method, garnish, ingredients, categoryId } = req.body;
+  const kind = normKind(req.body.kind);
+  const yieldAmount = req.body.yieldAmount !== undefined && req.body.yieldAmount !== '' ? parseFloat(req.body.yieldAmount) : null;
+  const yieldUnit = req.body.yieldUnit ? String(req.body.yieldUnit).toLowerCase() : null;
 
   if (!name || !String(name).trim()) {
     return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe name is required' });
+  }
+  if (kind === 'prep' && !(yieldAmount > 0 && VOLUME_UNITS.includes(yieldUnit))) {
+    return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'A prep needs a yield amount and a unit (ml, cl, dl or l).' });
   }
   if (!(await recipeCategories.categoryBelongsToRestaurant(categoryId, restaurantId))) {
     return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe category not found' });
@@ -132,10 +142,15 @@ async function createRecipe(req, res) {
   try {
     await transaction(async (tx) => {
       await tx(
-        `INSERT INTO recipes (id, restaurant_id, name, description, glass, method, garnish, is_active, created_at, updated_at, category_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, NOW(), NOW(), $8)`,
-        [recipeId, restaurantId, String(name).trim(), description || '', glass || '', method || '', garnish || '', categoryId || null]
+        `INSERT INTO recipes (id, restaurant_id, name, description, glass, method, garnish, is_active, created_at, updated_at, category_id, kind, yield_amount, yield_unit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, NOW(), NOW(), $8, $9, $10, $11)`,
+        [recipeId, restaurantId, String(name).trim(), description || '', glass || '', method || '', garnish || '', categoryId || null,
+         kind, kind === 'prep' ? yieldAmount : null, kind === 'prep' ? yieldUnit : null]
       );
+      if (kind === 'prep') {
+        await preps.ensurePrepItem(tx, restaurantId, recipeId, String(name).trim());
+        await preps.assertNoCycle(tx, recipeId, (ingredients || []).map(i => i.inventoryItemId).filter(Boolean), String(name).trim());
+      }
 
       if (Array.isArray(ingredients)) {
         for (const ing of ingredients) {
@@ -167,8 +182,8 @@ async function createRecipe(req, res) {
       }
     });
 
-    await writeLog('CREATE_RECIPE', `Recipe "${name}" created`, restaurantId, userId);
-    res.json({ ok: true, recipe: { id: recipeId, name: String(name).trim() } });
+    await writeLog(kind === 'prep' ? 'PREP_CREATED' : 'CREATE_RECIPE', kind === 'prep' ? `Prep "${name}" created` : `Recipe "${name}" created`, restaurantId, userId);
+    res.json({ ok: true, recipe: { id: recipeId, name: String(name).trim(), kind } });
   } catch (err) {
     console.error('createRecipe error:', err);
     if (err.code) {
@@ -188,13 +203,35 @@ async function updateRecipe(req, res) {
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
 
   try {
-    const existing = await query(`SELECT id, name, category_id FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    const existing = await query(`SELECT id, name, category_id, kind, yield_amount, yield_unit FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Recipe not found' });
     if (!(await recipeCategories.categoryBelongsToRestaurant(categoryId, restaurantId))) {
       return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Recipe category not found' });
     }
 
+    const oldKind = existing.rows[0].kind || 'drink';
+    const newKind = req.body.kind === undefined ? oldKind : normKind(req.body.kind);
+    const yieldAmount = req.body.yieldAmount === undefined ? existing.rows[0].yield_amount : (req.body.yieldAmount === '' ? null : parseFloat(req.body.yieldAmount));
+    const yieldUnit = req.body.yieldUnit === undefined ? existing.rows[0].yield_unit : (req.body.yieldUnit ? String(req.body.yieldUnit).toLowerCase() : null);
+    if (newKind === 'prep' && !(parseFloat(yieldAmount) > 0 && VOLUME_UNITS.includes(String(yieldUnit)))) {
+      return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'A prep needs a yield amount and a unit (ml, cl, dl or l).' });
+    }
+    const finalName = name ? String(name).trim() : existing.rows[0].name;
+
     await transaction(async (tx) => {
+      if (newKind !== oldKind) {
+        await preps.assertTypeChangeAllowed(tx, restaurantId, { id: recipeId, name: existing.rows[0].name, kind: oldKind }, newKind);
+        if (newKind === 'drink') await preps.removePrepItem(tx, recipeId);
+      }
+      await tx(`UPDATE recipes SET kind = $1, yield_amount = $2, yield_unit = $3 WHERE id = $4`,
+        [newKind, newKind === 'prep' ? yieldAmount : null, newKind === 'prep' ? yieldUnit : null, recipeId]);
+      if (newKind === 'prep') {
+        await preps.ensurePrepItem(tx, restaurantId, recipeId, finalName);
+        const ids = Array.isArray(ingredients)
+          ? ingredients.map(i => i.inventoryItemId).filter(Boolean)
+          : (await tx(`SELECT inventory_item_id FROM recipe_ingredients WHERE recipe_id = $1 AND inventory_item_id IS NOT NULL`, [recipeId])).rows.map(r => r.inventory_item_id);
+        await preps.assertNoCycle(tx, recipeId, ids, finalName);
+      }
       await tx(
         `UPDATE recipes SET
            category_id = CASE WHEN $9::boolean THEN $10::uuid ELSE category_id END,
@@ -251,7 +288,11 @@ async function updateRecipe(req, res) {
       }
     });
 
-    await writeLog('UPDATE_RECIPE', `Recipe "${name || existing.rows[0].name}" updated`, restaurantId, userId,
+    if (newKind !== oldKind) {
+      await writeLog('RECIPE_TYPE_CHANGED', `"${finalName}": ${oldKind} -> ${newKind}`, restaurantId, userId,
+        { entity: 'recipe', entityId: recipeId, changes: [{ field: 'type', from: oldKind, to: newKind }] });
+    }
+    await writeLog(newKind === 'prep' ? 'PREP_UPDATED' : 'UPDATE_RECIPE', `${newKind === 'prep' ? 'Prep' : 'Recipe'} "${name || existing.rows[0].name}" updated`, restaurantId, userId,
       { entity: 'recipe', entityId: recipeId, changes: (name && name !== existing.rows[0].name) ? [{ field: 'name', from: existing.rows[0].name, to: name }] : [] });
     if (categoryId !== undefined && (categoryId || null) !== (existing.rows[0].category_id || null)) {
       await writeLog('RECIPE_CATEGORY_CHANGED', `Recipe "${name || existing.rows[0].name}": category ${(await categoryNameOf(existing.rows[0].category_id)) || '(none)'} -> ${(await categoryNameOf(categoryId)) || '(none)'}`, restaurantId, userId,
@@ -277,14 +318,28 @@ async function deleteRecipe(req, res) {
   if (!recipeId) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing recipeId' });
 
   try {
-    const existing = await query(`SELECT id, name FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    const existing = await query(`SELECT id, name, kind FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
     if (existing.rows.length === 0) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Recipe not found' });
+    const isPrep = existing.rows[0].kind === 'prep';
 
-    await query(`DELETE FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    await transaction(async (tx) => {
+      if (isPrep) {
+        const item = await tx(`SELECT id FROM items WHERE prep_recipe_id = $1`, [recipeId]);
+        if (item.rows.length) {
+          const used = await preps.recipesUsingItem(tx, item.rows[0].id, recipeId);
+          if (used.length) throw { code: 'PREP_IN_USE', error: `"${existing.rows[0].name}" is used in ${used.join(', ')}. Remove it from those first.` };
+        }
+        const b = await tx(`SELECT 1 FROM prep_batches WHERE recipe_id = $1 LIMIT 1`, [recipeId]);
+        if (b.rows.length) throw { code: 'PREP_HAS_BATCHES', error: `Batches of "${existing.rows[0].name}" were made, so it can't be deleted.` };
+        await preps.removePrepItem(tx, recipeId);
+      }
+      await tx(`DELETE FROM recipes WHERE id = $1 AND restaurant_id = $2`, [recipeId, restaurantId]);
+    });
 
-    await writeLog('DELETE_RECIPE', `Recipe "${existing.rows[0].name}" deleted`, restaurantId, userId);
+    await writeLog(isPrep ? 'PREP_DELETED' : 'DELETE_RECIPE', `${isPrep ? 'Prep' : 'Recipe'} "${existing.rows[0].name}" deleted`, restaurantId, userId);
     res.json({ ok: true });
   } catch (err) {
+    if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
     console.error('deleteRecipe error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
   }
@@ -323,6 +378,9 @@ async function getRecipe(req, res) {
         isActive: recipe.rows[0].is_active,
         categoryId: recipe.rows[0].category_id || null,
         categoryName: await categoryNameOf(recipe.rows[0].category_id),
+        kind: recipe.rows[0].kind || 'drink',
+        yieldAmount: recipe.rows[0].yield_amount !== null ? parseFloat(recipe.rows[0].yield_amount) : null,
+        yieldUnit: recipe.rows[0].yield_unit || null,
         createdAt: recipe.rows[0].created_at,
         updatedAt: recipe.rows[0].updated_at,
         ingredients
@@ -344,7 +402,10 @@ async function listRecipes(req, res) {
     const recipeRows = await query(
       `SELECT r.id, r.name, r.description, r.glass, r.method, r.garnish, r.is_active AS "isActive",
               r.created_at AS "createdAt", r.updated_at AS "updatedAt",
-              r.category_id AS "categoryId", rc.name AS "categoryName"
+              r.category_id AS "categoryId", rc.name AS "categoryName",
+              r.kind, r.yield_amount AS "yieldAmount", r.yield_unit AS "yieldUnit",
+              (SELECT i.id FROM items i WHERE i.prep_recipe_id = r.id) AS "prepItemId",
+              (SELECT COALESCE(s.quantity, 0) FROM items i LEFT JOIN stocks s ON s.item_id = i.id WHERE i.prep_recipe_id = r.id) AS "prepStock"
        FROM recipes r LEFT JOIN recipe_categories rc ON rc.id = r.category_id
        WHERE r.restaurant_id = $1 ORDER BY r.name ASC`,
       [restaurantId]
@@ -388,12 +449,15 @@ async function applyRecipeSaleTx(tx, restaurantId, userId, recipeId, quantity, l
   }
 
   const recipe = await tx(
-    `SELECT id, name FROM recipes WHERE id = $1 AND restaurant_id = $2`,
+    `SELECT id, name, kind FROM recipes WHERE id = $1 AND restaurant_id = $2`,
     [recipeId, restaurantId]
   );
 
   if (recipe.rows.length === 0) {
     throw { code: 'NOT_FOUND', error: 'Recipe not found' };
+  }
+  if (recipe.rows[0].kind === 'prep') {
+    throw { code: 'NOT_SELLABLE', error: `"${recipe.rows[0].name}" is a house-made prep and cannot be sold.` };
   }
 
   const ingredients = await tx(

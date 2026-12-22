@@ -56,7 +56,7 @@ async function loadStock(req, res) {
     for (const cat of catRes.rows) {
       // Items in this category (active)
       const itemRes = await query(
-        `SELECT i.id, i.name, i.unit, i.volume, i.volume_unit,
+        `SELECT i.id, i.name, i.unit, i.volume, i.volume_unit, i.prep_recipe_id,
                 i.sales_volume, i.sales_volume_unit, i.serving_name,
                 COALESCE(s.quantity, 0) AS qty
          FROM items i
@@ -94,6 +94,7 @@ async function loadStock(req, res) {
             : null,
           salesVolumeUnit: item.sales_volume_unit || null,
           servingName: item.serving_name || null,
+          prepRecipeId: item.prep_recipe_id || null,
           salesNames: (salesNamesByItemId.get(item.id) || []).map(sn => ({
             id: sn.id,
             sourceProductName: sn.sourceProductName,
@@ -709,6 +710,10 @@ async function updateItem(req, res) {
 // a mock transaction in tests, without a live database connection.
 // -------------------------------------------------------------------
 async function deleteItemTx(tx, itemId, restaurantId) {
+  const prepCheck = await tx(`SELECT prep_recipe_id FROM items WHERE id = $1 AND restaurant_id = $2`, [itemId, restaurantId]);
+  if (prepCheck.rows[0] && prepCheck.rows[0].prep_recipe_id) {
+    throw { code: 'PREP_ITEM', error: 'This item is made in-house. Delete the prep in Recipes instead.' };
+  }
   // Check if item is referenced in any recipe; if so, block deletion.
   const refCheck = await tx(
     `SELECT id FROM recipe_ingredients WHERE inventory_item_id = $1 LIMIT 1`,

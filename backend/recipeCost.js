@@ -180,7 +180,7 @@ async function getRecipeCost(req, res) {
     const ingRows = await query(
       `SELECT ri.id, ri.inventory_item_id, ri.ingredient_name, ri.amount, ri.unit, ri.manual_cost,
               i.name AS item_name, i.unit AS item_unit, i.volume, i.volume_unit, i.purchase_cost,
-              c.name AS category_name, tr.percent AS tax_rate_percent, tr.name AS tax_rate_name
+              i.prep_recipe_id, c.name AS category_name, tr.percent AS tax_rate_percent, tr.name AS tax_rate_name
        FROM recipe_ingredients ri
        LEFT JOIN items i ON i.id = ri.inventory_item_id
        LEFT JOIN categories c ON c.id = i.category_id
@@ -188,6 +188,16 @@ async function getRecipeCost(req, res) {
        WHERE ri.recipe_id = $1`,
       [recipeId]
     );
+
+    // A house-made prep costs through its own ingredients; its tax comes from them too (transitive).
+    const prepTaxRows = [];
+    for (const row of ingRows.rows) {
+      if (!row.prep_recipe_id) continue;
+      const info = await require('./src/preps/preps.service').prepCostInfo(restaurantId, row.prep_recipe_id);
+      row.purchase_cost = info.unitCost;
+      row._isPrep = true;
+      prepTaxRows.push(...info.taxRows);
+    }
 
     let ingredientCost = 0;
     const ingredients = ingRows.rows.map(row => {
@@ -234,12 +244,13 @@ async function getRecipeCost(req, res) {
     const sellingPrice = cfg && cfg.selling_price !== null ? parseFloat(cfg.selling_price) : null;
     const storedVatPercent = cfg ? parseFloat(cfg.vat_percent) : 0;
 
-    const vatRows = ingRows.rows.map(row => ({
+    const vatRows = ingRows.rows.filter(row => !row._isPrep).map(row => ({
       inventoryItemId: row.inventory_item_id,
       categoryName: row.category_name,
       taxRatePercent: row.tax_rate_percent !== null && row.tax_rate_percent !== undefined ? parseFloat(row.tax_rate_percent) : null,
       taxRateName: row.tax_rate_name
     }));
+    vatRows.push(...prepTaxRows);
     const vatResult = computeEffectiveVat(vatRows, storedVatPercent);
     const vatPercent = vatResult.vatPercent;
 

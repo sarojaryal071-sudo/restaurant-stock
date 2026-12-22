@@ -289,7 +289,7 @@ async function getRecipeDetails(restaurantId, recipeId) {
   const res = await query(
     `SELECT id, name
      FROM recipes
-     WHERE id = $1 AND restaurant_id = $2`,
+     WHERE id = $1 AND restaurant_id = $2 AND kind = 'drink'`,
     [recipeId, restaurantId]
   );
 
@@ -365,7 +365,7 @@ async function bulkResolveSalesProducts(restaurantId, mappings, productNames) {
 
     const recipeRes = await query(
       `SELECT id, name FROM recipes
-       WHERE restaurant_id = $1 AND LOWER(name) = ANY($2::text[])`,
+       WHERE restaurant_id = $1 AND kind = 'drink' AND LOWER(name) = ANY($2::text[])`,
       [restaurantId, names]
     );
     for (const row of recipeRes.rows) {

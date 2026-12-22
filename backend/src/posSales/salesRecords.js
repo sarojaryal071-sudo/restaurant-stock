@@ -28,9 +28,9 @@ const FROM_SQL = `
          AND ${NORM('x.name')} = ${NORM('ps.product_name')}) AS ic,
       (SELECT x.id FROM items x WHERE x.restaurant_id = ps.restaurant_id AND x.is_deleted = FALSE
          AND ${NORM('x.name')} = ${NORM('ps.product_name')} LIMIT 1) AS iid,
-      (SELECT COUNT(*) FROM recipes x WHERE x.restaurant_id = ps.restaurant_id
+      (SELECT COUNT(*) FROM recipes x WHERE x.restaurant_id = ps.restaurant_id AND x.kind = 'drink'
          AND ${NORM('x.name')} = ${NORM('ps.product_name')}) AS rc,
-      (SELECT x.id FROM recipes x WHERE x.restaurant_id = ps.restaurant_id
+      (SELECT x.id FROM recipes x WHERE x.restaurant_id = ps.restaurant_id AND x.kind = 'drink'
          AND ${NORM('x.name')} = ${NORM('ps.product_name')} LIMIT 1) AS rid
     WHERE m.item_id IS NULL AND m.recipe_id IS NULL
   ) n ON TRUE
