@@ -85,7 +85,9 @@ async function loadActivityLogOptions() {
     ]);
     if (!alToolbar) return;
     alToolbar.setOptions('userId', (staff.staff || []).map(u => ({ v: u.id, l: u.name })));
-    alToolbar.setOptions('action', (actions.actions || []).map(a => ({ v: a, l: alActionName(a) })));
+    const known = ['CREATE_PURCHASE', 'EDIT_PURCHASE', 'CANCEL_PURCHASE'];
+    const list = Array.from(new Set((actions.actions || []).concat(known))).sort();
+    alToolbar.setOptions('action', list.map(a => ({ v: a, l: alActionName(a) })));
   } catch (e) { /* filters still work by period and search */ }
 }
 

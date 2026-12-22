@@ -115,6 +115,18 @@ async function getNegativeStockAllowed(db, restaurantId) {
   return !!(value && value.negativeStockAllowed);
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// 'YYYY-MM-DD' -> '19 Dec 2026' (no timezone shifting).
+function readableDay(ymd, withYear = true) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+  if (!m) return 'unknown date';
+  return `${parseInt(m[3], 10)} ${MONTHS[parseInt(m[2], 10) - 1]}${withYear ? ' ' + m[1] : ''}`;
+}
+const shortNo = (id) => '#' + String(id).slice(0, 8);
+const itemsText = (n) => `${n} item${n === 1 ? '' : 's'}`;
+// The purchase number and its date come FIRST so they survive the row preview.
+const purchaseHead = (id, ymd) => `${shortNo(id)} · dated ${readableDay(ymd)}`;
+
 async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   validateItems(items);
   purchaseDate = validatePurchaseDate(purchaseDate);
@@ -138,9 +150,10 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   }
 
   const created = await repository.createIntake(restaurantId, userId, intakeItems, purchaseDate);
+  const dated = purchaseDate || new Date().toISOString().slice(0, 10);
   await require('../audit/audit.service').logActivity(restaurantId, userId, 'CREATE_PURCHASE',
-    `Purchase recorded: ${intakeItems.length} item${intakeItems.length === 1 ? '' : 's'}${purchaseDate ? ', dated ' + purchaseDate : ''}`,
-    { entity: 'purchase', extra: { purchaseDate: purchaseDate || null }, items: intakeItems.map(i => ({ itemId: i.itemId, delta: i.quantityAdded, purchased: i.quantityPurchased })) });
+    `${purchaseHead(created, dated)} · Purchase recorded, ${itemsText(intakeItems.length)}`,
+    { entity: 'purchase', entityId: created, extra: { purchaseDate: purchaseDate || null }, items: intakeItems.map(i => ({ itemId: i.itemId, delta: i.quantityAdded, purchased: i.quantityPurchased })) });
   return created;
 }
 
@@ -171,7 +184,7 @@ async function updateIntake(restaurantId, userId, intakeId, purchaseDate, items)
   return transaction(async tx => {
     // Lock the purchase row.
     const intakeRes = await tx(
-      `SELECT id, status
+      `SELECT id, status, to_char(COALESCE(purchase_date, (created_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS day
        FROM stock_intakes
        WHERE id = $1 AND restaurant_id = $2
        FOR UPDATE`,
@@ -286,10 +299,21 @@ async function updateIntake(restaurantId, userId, intakeId, purchaseDate, items)
     }
 
     // Audit log.
+    const oldDay = intakeRes.rows[0].day;
+    const newDay = purchaseDate || oldDay;
+    const changes = [];
+    if (newDay !== oldDay) changes.push(`date ${readableDay(oldDay, oldDay.slice(0, 4) !== newDay.slice(0, 4))} -> ${readableDay(newDay)}`);
+    if (oldRows.rows.length !== resolvedItems.length) changes.push(`items ${oldRows.rows.length} -> ${resolvedItems.length}`);
+    const oldQty = new Map(oldRows.rows.map(r => [r.item_id, parseFloat(r.quantity_added)]));
+    const qtyChanges = resolvedItems.filter(i => oldQty.has(i.itemId) && Math.abs(oldQty.get(i.itemId) - i.quantityAdded) > 1e-9)
+      .slice(0, 5).map(i => `${i.itemName} ${oldQty.get(i.itemId)} -> ${i.quantityAdded}`);
+    if (qtyChanges.length) changes.push('quantities: ' + qtyChanges.join(', '));
     await tx(
-      `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-       VALUES (gen_random_uuid(), 'EDIT_PURCHASE', $1, $2, $3, NOW())`,
-      [`Purchase ${intakeId} edited`, userId, restaurantId]
+      `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp, meta)
+       VALUES (gen_random_uuid(), 'EDIT_PURCHASE', $1, $2, $3, NOW(), $4::jsonb)`,
+      [`${purchaseHead(intakeId, newDay)} · Purchase edited, ${itemsText(resolvedItems.length)}${changes.length ? ': ' + changes.join('; ') : ' (no changes)'}`,
+        userId, restaurantId,
+        JSON.stringify({ entity: 'purchase', entityId: intakeId, changes: changes.map(c => ({ field: 'Change', from: null, to: c })) })]
     );
 
     const resultIntake = {
@@ -315,7 +339,7 @@ async function updateIntake(restaurantId, userId, intakeId, purchaseDate, items)
 async function cancelIntake(restaurantId, userId, intakeId) {
   return transaction(async tx => {
     const intakeRes = await tx(
-      `SELECT id, status
+      `SELECT id, status, to_char(COALESCE(purchase_date, (created_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS day
        FROM stock_intakes
        WHERE id = $1 AND restaurant_id = $2
        FOR UPDATE`,
@@ -386,9 +410,10 @@ async function cancelIntake(restaurantId, userId, intakeId) {
     );
 
     await tx(
-      `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
-       VALUES (gen_random_uuid(), 'CANCEL_PURCHASE', $1, $2, $3, NOW())`,
-      [`Purchase ${intakeId} cancelled`, userId, restaurantId]
+      `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp, meta)
+       VALUES (gen_random_uuid(), 'CANCEL_PURCHASE', $1, $2, $3, NOW(), $4::jsonb)`,
+      [`${purchaseHead(intakeId, intakeRes.rows[0].day)} · Purchase cancelled, ${itemsText(lines.rows.length)}, stock reversed`,
+        userId, restaurantId, JSON.stringify({ entity: 'purchase', entityId: intakeId })]
     );
 
     return {
