@@ -4,7 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
-const { login, logout, requireAuth, validateSession, getRestaurant, resolvePermissions } = require('./auth');
+const { login, logout, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
 const requirePermission = require('./src/middleware/requirePermission');
 const inventory = require('./inventory');
 const recipes = require('./recipes');
@@ -44,7 +44,7 @@ app.use(cors({
     callback(new Error('Not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Background'],
   credentials: true
 }));
 
@@ -161,6 +161,11 @@ app.get('/api/config', async (req, res) => {
   }
 });
 app.post('/api/logout', logout);
+// Keep-alive: requireAuth refreshes the session; force the write so it always lands.
+app.post('/api/session/touch', requireAuth, (req, res) => {
+  if (req.sessionToken) touchSession(req.sessionToken, 0, true);
+  res.json({ ok: true, idleMinutes: sessionIdleMinutes });
+});
 
 // ---------------------------------------------------------------
 // Main API router – matches old frontend ?action=... or body.action

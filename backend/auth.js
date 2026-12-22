@@ -40,6 +40,25 @@ function hashPin(pin) {
 // this codebase changes a user's role after creation.
 // -------------------------------------------------------------------
 const CACHE_TTL_MS = 30 * 1000;
+
+// -------------------------------------------------------------------
+// Idle expiry. One setting for the whole app (override with the
+// SESSION_IDLE_MINUTES environment variable). A session is expired when
+// now - last_activity_at > sessionIdleMinutes. Only user-driven requests
+// refresh it; requests sent with X-Background: 1 never do. The write is
+// throttled to once per TOUCH_WRITE_MS per session.
+// -------------------------------------------------------------------
+const sessionIdleMinutes = Number(process.env.SESSION_IDLE_MINUTES) > 0 ? Number(process.env.SESSION_IDLE_MINUTES) : 15;
+const TOUCH_WRITE_MS = 60 * 1000;
+const EXPIRED_KEEP_DAYS = 7;
+
+function isIdleExpired(lastActivityMs, nowMs, idleMinutes = sessionIdleMinutes) {
+  return nowMs - lastActivityMs > idleMinutes * 60 * 1000;
+}
+function shouldWriteTouch(lastWriteMs, nowMs) {
+  return nowMs - lastWriteMs >= TOUCH_WRITE_MS;
+}
+const isBackgroundRequest = (req) => String(req.headers['x-background'] || '') === '1';
 const sessionCache = new Map();
 let settingCache = { value: null, cachedAt: 0 };
 
@@ -87,26 +106,43 @@ async function createSession(userId, restaurantId) {
   const token = uuidv4();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   await query(
-    `INSERT INTO sessions (id, user_id, restaurant_id, token, created_at, expires_at)
-     VALUES ($1, $2, $3, $4, NOW(), $5)`,
+    `INSERT INTO sessions (id, user_id, restaurant_id, token, created_at, expires_at, last_activity_at)
+     VALUES ($1, $2, $3, $4, NOW(), $5, NOW())`,
     [uuidv4(), userId, restaurantId, token, expiresAt]
   );
   return token;
 }
 
-async function validateSession(token) {
+// Refresh last_activity_at (at most once a minute unless forced). Fire and forget.
+const lastWrite = new Map();   // token -> ms of the last write by this process
+function touchSession(token, knownLastMs, force = false) {
+  const now = Date.now();
+  const seen = Math.max(lastWrite.get(token) || 0, knownLastMs || 0);
+  if (!force && !shouldWriteTouch(seen, now)) return false;
+  lastWrite.set(token, now);
+  const c = sessionCache.get(token);
+  if (c) c.lastActivityMs = now;
+  query(`UPDATE sessions SET last_activity_at = NOW() WHERE token = $1`, [token]).catch(() => {});
+  return true;
+}
+
+async function validateSession(token, background = false) {
   const res = await query(
-    `SELECT user_id, restaurant_id, expires_at FROM sessions WHERE token = $1`,
+    `SELECT user_id, restaurant_id, expires_at, last_activity_at FROM sessions WHERE token = $1`,
     [token]
   );
   if (res.rows.length === 0) return null;
   const session = res.rows[0];
   if (new Date(session.expires_at) < new Date()) return null;
+  const last = session.last_activity_at ? new Date(session.last_activity_at).getTime() : Date.now();
+  if (isIdleExpired(last, Date.now())) return null;
+  if (!background) touchSession(token, last);
   return { userId: session.user_id, restaurantId: session.restaurant_id };
 }
 
 async function deleteSession(token) {
   await query(`DELETE FROM sessions WHERE token = $1`, [token]);
+  lastWrite.delete(token);
   clearSessionCache(token);
 }
 
@@ -162,6 +198,10 @@ async function login(req, res) {
     createSession(user.id, user.restaurant_id)
   ]);
   if (!restaurant) return res.json({ ok: false, code: 'SERVER_ERROR', error: 'Restaurant not found.' });
+
+  // Housekeeping without cron: drop sessions expired for more than a week.
+  query(`DELETE FROM sessions WHERE last_activity_at < NOW() - make_interval(mins => $1)`,
+    [sessionIdleMinutes + EXPIRED_KEEP_DAYS * 24 * 60]).catch(() => {});
 
   // The LOGIN log entry is a record of what happened, not something
   // the login response depends on - don't make the user wait on it.
@@ -232,7 +272,12 @@ async function requireAuth(req, res, next) {
   }
 
   const now = Date.now();
+  const expired = (res) => res.status(401).json({ ok: false, code: 'SESSION_EXPIRED', error: 'Signed out after ' + sessionIdleMinutes + ' minutes of inactivity.' });
   let session = sessionCache.get(token);
+
+  // A cached entry that looks idle-expired may just be stale (another
+  // instance refreshed it): re-read the database before deciding.
+  if (session && isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); session = null; }
 
   if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
     const liveRes = await query(`SELECT is_active, role_id FROM users WHERE id = $1`, [session.userId]);
@@ -248,7 +293,7 @@ async function requireAuth(req, res, next) {
   }
   if (!session || (now - session.cachedAt) >= CACHE_TTL_MS) {
     const result = await query(
-      `SELECT s.user_id, s.restaurant_id, s.expires_at, u.role, u.is_active, u.role_id,
+      `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -264,15 +309,22 @@ async function requireAuth(req, res, next) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
+    const lastMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : now;
+    if (isIdleExpired(lastMs, now)) { sessionCache.delete(token); return expired(res); }
     const isMgr = row.role_id ? row.role_is_system === true : row.role === 'manager';
     session = {
       userId: row.user_id, restaurantId: row.restaurant_id,
       role: isMgr ? 'manager' : 'staff',
       roleId: row.role_id || null, roleName: row.role_name || (isMgr ? 'Manager' : 'Staff'),
-      roleIsSystem: isMgr, cachedAt: now
+      roleIsSystem: isMgr, cachedAt: now, lastActivityMs: lastMs
     };
     sessionCache.set(token, session);
   }
+  if (isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); return expired(res); }
+
+  // The single place a session is refreshed: user-driven requests only.
+  if (!isBackgroundRequest(req)) touchSession(token, session.lastActivityMs);
+  req.sessionToken = token;
 
   const permissions = await resolvePermissions(session.restaurantId, session.roleId, session.roleIsSystem, session.role);
   req.auth = {
@@ -287,6 +339,10 @@ async function requireAuth(req, res, next) {
 }
 
 module.exports = {
+  sessionIdleMinutes,
+  isIdleExpired,
+  shouldWriteTouch,
+  touchSession,
   hashPin,
   createSession,
   validateSession,

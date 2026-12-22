@@ -47,6 +47,8 @@ async function runMigrations() {
       );
     `);
     await tx(`CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);`);
+    // Idle expiry: the last user-driven request on this session.
+    await tx(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ DEFAULT NOW();`);
 
     // --- Categories ---
     await tx(`
