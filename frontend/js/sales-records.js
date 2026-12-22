@@ -7,6 +7,7 @@ const srState = {
   dateFrom: '', dateTo: '', search: '', category: '', staffId: '', status: '',
   view: 'grouped', sort: 'quantity', dir: 'desc', page: 1, pageSize: 25, totalRows: 0
 };
+const srPeriod = periodNewState();
 let srLoaded = false;
 let srSearchTimer = null;
 let srRequestSeq = 0;
@@ -27,11 +28,16 @@ function srPresetRange(key) {
 
 function srQueryString(extra) {
   const p = new URLSearchParams();
-  ['dateFrom', 'dateTo', 'search', 'category', 'staffId', 'status'].forEach(k => { if (srState[k]) p.set(k, srState[k]); });
+  const searching = !!srState.search;
+  const hasDates = !searching && !!(srState.dateFrom || srState.dateTo);
+  ['search', 'category', 'staffId', 'status'].forEach(k => { if (srState[k]) p.set(k, srState[k]); });
+  if (hasDates) { ['dateFrom', 'dateTo'].forEach(k => { if (srState[k]) p.set(k, srState[k]); }); }
+  else periodParams(srPeriod, searching, p);
   p.set('view', srState.view);
   p.set('sort', srState.sort);
   p.set('dir', srState.dir);
   Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+  if (extra && extra.month) { p.delete('period'); p.delete('year'); p.delete('dateFrom'); p.delete('dateTo'); }
   return p.toString();
 }
 
@@ -72,6 +78,7 @@ function renderSalesRecordsBlock() {
     <div class="sales-block-body">
       ${typeof can === 'function' && can('reports', 'view') ? '<button class="btn btn-ghost btn-small" id="srReportsLink" type="button" style="margin-bottom:var(--space-2);">Open reports</button>' : ''}
       <div class="filter-bar" id="srFilters">
+        <div id="srPeriodBar"></div>
         <div class="filter-pair">
           <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateFrom">From</label><input type="date" class="field-input" id="srDateFrom"></div>
           <div class="filter-field" data-empty="Any date"><label class="field-label" for="srDateTo">To</label><input type="date" class="field-input" id="srDateTo"></div>
@@ -234,13 +241,14 @@ function renderSalesRecordChips() {
   }));
 }
 
-function srSortHeader(key, label) {
+function srSortHeader(key, label, plain) {
+  if (plain) return `<th>${label}</th>`;
   const arrow = srState.sort === key ? (srState.dir === 'asc' ? ' ▲' : ' ▼') : '';
   return `<th class="sr-sortable" data-sort="${key}" tabindex="0" role="button">${label}${arrow}</th>`;
 }
 
 // Tap a grouped row to see the lines behind it (date, Flatpay name, qty, status).
-function wireSrGroupRows(wrap, rows) {
+function wireSrGroupRows(wrap, rows, month) {
   wrap.querySelectorAll('tr.sr-group').forEach(tr => {
     const toggle = async () => {
       const open = tr.getAttribute('aria-expanded') === 'true';
@@ -254,7 +262,7 @@ function wireSrGroupRows(wrap, rows) {
       row.innerHTML = '<td colspan="3"><div class="wait-sub">Loading lines…</div></td>';
       tr.after(row);
       try {
-        const p = new URLSearchParams(srQueryString());
+        const p = new URLSearchParams(srQueryString(month ? { month } : {}));
         p.set('groupType', r.type);
         if (r.refId) p.set('groupId', r.refId); else p.set('groupName', r.name);
         const d = await apiCall('GET', '/pos/sales/records/group-lines?' + p.toString());
@@ -269,12 +277,79 @@ function wireSrGroupRows(wrap, rows) {
   });
 }
 
+function srGroupedHtml(rows, plain) {
+  return `<table class="sales-records-table"><thead><tr>
+    ${srSortHeader('product', 'Product', plain)}${srSortHeader('quantity', 'Qty', plain)}<th>Lines</th>
+  </tr></thead><tbody>${rows.map((r, i) => `<tr class="sr-group" data-i="${i}" tabindex="0" role="button" aria-expanded="false" style="cursor:pointer;min-height:var(--tap);">
+    <td>${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.breakdown ? `<div class="wait-sub">${escapeHtml(r.breakdown)}</div>` : ''}${r.note ? `<div class="wait-sub">${escapeHtml(r.note)}</div>` : ''}</td>
+    <td class="sr-nowrap">${escapeHtml(r.qty)}${r.unit && r.unit !== '-' ? ' ' + escapeHtml(r.unit) : ''}${r.sub ? `<div class="wait-sub">${escapeHtml(r.sub)}</div>` : ''}</td>
+    <td class="wait-sub">${r.lines}</td>
+  </tr>`).join('')}</tbody></table>`;
+}
+
+// Detailed lines; day header rows when the list is sorted by date.
+function srDetailHtml(rows, plain, byDay) {
+  let last = null;
+  const dayRow = (r) => {
+    if (!byDay || r.salesDate === last) return '';
+    last = r.salesDate;
+    const n = rows.filter(x => x.salesDate === r.salesDate).length;
+    return `<tr class="period-day-row"><td colspan="4"><div class="period-day"><span>${periodDayLabel(r.salesDate)}</span><span>${n} line${n === 1 ? '' : 's'}</span></div></td></tr>`;
+  };
+  return `<table class="sales-records-table"><thead><tr>
+    ${srSortHeader('date', 'Date', plain)}${srSortHeader('product', 'Product', plain)}${srSortHeader('quantity', 'Qty', plain)}<th>Stock amount</th>
+  </tr></thead><tbody>${rows.map(r => `${dayRow(r)}<tr>
+    <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
+    <td>${escapeHtml(r.matchedName || r.productName)}${srStatusChip(r)}${r.matchedName && r.matchedName !== r.productName ? `<div class="wait-sub">${escapeHtml(r.productName)}</div>` : ''}</td>
+    <td>${r.quantity}</td>
+    <td>${escapeHtml(r.amountText || '—')}</td>
+  </tr>`).join('')}</tbody></table>`;
+}
+
+function srUnitsText(byUnit) {
+  return (byUnit || []).map(u => `${Math.round(u.amount * 10) / 10} ${u.unit}`).join(' - ');
+}
+
+// Year / All time / search: one collapsed row per month.
+async function srLoadMonthList(wrap, seq, searching) {
+  const data = await apiCall('GET', '/pos/sales/records?' + srQueryString({ summary: 'months' }));
+  if (seq !== srRequestSeq) return;
+  const months = data.months || [];
+  const total = months.reduce((n, m) => n + m.lines, 0);
+  document.getElementById('srBadge').textContent = total;
+  document.getElementById('srTotals').textContent = '';
+  const grouped = srState.view === 'grouped';
+  renderMonthAccordion(wrap, months, srPeriod, {
+    empty: 'No sales records match these filters.',
+    summary: (m) => `<b>${m.lines}</b> line${m.lines === 1 ? '' : 's'}${srUnitsText(m.byUnit) ? ' · ' + escapeHtml(srUnitsText(m.byUnit)) : ''}`,
+    loadBody: (month, el) => periodPagedBody(el,
+      async (pg) => { const r = await apiCall('GET', '/pos/sales/records?' + srQueryString({ month, page: pg, pageSize: 25 })); return { rows: r.rows || [], total: r.totalRows || 0 }; },
+      (rows) => (rows.length ? (grouped ? srGroupedHtml(rows, true) : srDetailHtml(rows, true, false)) : ''),
+      (el2, rows) => { if (grouped) wireSrGroupRows(el2, rows, month); })
+  });
+}
+
 async function reloadSalesRecords() {
   const wrap = document.getElementById('srTableWrap');
   if (!wrap) return;
   const seq = ++srRequestSeq;
   renderSalesRecordChips();
+  const searching = !!srState.search;
+  const hasDates = !searching && !!(srState.dateFrom || srState.dateTo);
+  const barState = hasDates ? { ...srPeriod, mode: 'range', from: srState.dateFrom, to: srState.dateTo } : srPeriod;
+  renderPeriodBar(document.getElementById('srPeriodBar'), barState, () => {
+    // choosing a period replaces any custom From/To dates
+    Object.assign(srState, { dateFrom: '', dateTo: '', page: 1 });
+    ['srDateFrom', 'srDateTo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    srSyncDates();
+    Object.assign(srPeriod, barState === srPeriod ? {} : { mode: barState.mode, month: barState.month, year: barState.year });
+    reloadSalesRecords();
+  }, { searching, noRange: true });
+  const monthList = !hasDates && periodIsMonthList(srPeriod, searching);
+  const pagerBox = document.querySelector('#salesRecordsBlock .sr-footer');
+  if (pagerBox) pagerBox.querySelector('.sr-pager').style.display = monthList ? 'none' : '';
   try {
+    if (monthList) { await srLoadMonthList(wrap, seq, searching); srLoaded = true; return; }
     const data = await apiCall('GET', '/pos/sales/records?' + srQueryString({ page: srState.page, pageSize: srState.pageSize }));
     if (seq !== srRequestSeq) return;
     srState.totalRows = data.totalRows || 0;
@@ -288,26 +363,14 @@ async function reloadSalesRecords() {
       c.setAttribute('aria-pressed', c.dataset.view === srState.view ? 'true' : 'false');
     });
     if (!rows.length) {
-      html = '<div class="sales-state-box">No sales records match these filters.</div>';
+      html = periodEmptyHtml(srPeriod);
     } else if (grouped) {
-      html = `<table class="sales-records-table"><thead><tr>
-        ${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Lines</th>
-      </tr></thead><tbody>${rows.map((r, i) => `<tr class="sr-group" data-i="${i}" tabindex="0" role="button" aria-expanded="false" style="cursor:pointer;min-height:var(--tap);">
-        <td>${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.breakdown ? `<div class="wait-sub">${escapeHtml(r.breakdown)}</div>` : ''}${r.note ? `<div class="wait-sub">${escapeHtml(r.note)}</div>` : ''}</td>
-        <td class="sr-nowrap">${escapeHtml(r.qty)}${r.unit && r.unit !== '-' ? ' ' + escapeHtml(r.unit) : ''}${r.sub ? `<div class="wait-sub">${escapeHtml(r.sub)}</div>` : ''}</td>
-        <td class="wait-sub">${r.lines}</td>
-      </tr>`).join('')}</tbody></table>`;
+      html = srGroupedHtml(rows, false);
     } else {
-      html = `<table class="sales-records-table"><thead><tr>
-        ${srSortHeader('date', 'Date')}${srSortHeader('product', 'Product')}${srSortHeader('quantity', 'Qty')}<th>Stock amount</th>
-      </tr></thead><tbody>${rows.map(r => `<tr>
-        <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
-        <td>${escapeHtml(r.matchedName || r.productName)}${srStatusChip(r)}${r.matchedName && r.matchedName !== r.productName ? `<div class="wait-sub">${escapeHtml(r.productName)}</div>` : ''}</td>
-        <td>${r.quantity}</td>
-        <td>${escapeHtml(r.amountText || '—')}</td>
-      </tr>`).join('')}</tbody></table>`;
+      html = srDetailHtml(rows, false, srState.sort === 'date');
     }
     wrap.innerHTML = html;
+    if (!rows.length) wirePeriodEmpty(wrap, srPeriod, () => { Object.assign(srState, { dateFrom: '', dateTo: '', page: 1 }); reloadSalesRecords(); });
     if (grouped) wireSrGroupRows(wrap, rows);
     wrap.querySelectorAll('.sr-sortable').forEach(th => {
       const go = () => {

@@ -828,8 +828,12 @@ async function cancelSalesImport(restaurantId, userId, importId) {
 /**
  * List sales import history for the authenticated restaurant.
  */
-async function listSalesImports(restaurantId, start, end) {
-  return repository.listImports(restaurantId, start, end);
+async function listSalesImports(restaurantId, start, end, period) {
+  return repository.listImports(restaurantId, start, end, period);
+}
+
+async function summariseSalesImports(restaurantId, period) {
+  return repository.summariseImports(restaurantId, period);
 }
 
 module.exports = {
@@ -838,6 +842,7 @@ module.exports = {
   applySalesImport,
   cancelSalesImport,
   listSalesImports,
+  summariseSalesImports,
   findOverlaps,
   updateImportPeriod,
   saveProductMapping,

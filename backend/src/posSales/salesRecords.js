@@ -1,6 +1,7 @@
 'use strict';
 
 const { query } = require('../../database');
+const { parsePeriod, periodSql } = require('../period');
 
 // Mirrors normalizeSalesName() in posSalesImport.repository.js so a sales
 // line finds the same mapping the importer would.
@@ -60,8 +61,16 @@ async function buildWhere(restaurantId, q) {
   const params = [restaurantId];
   const add = (v) => `$${params.push(v)}`;
 
-  if (isDate(q.dateFrom)) where.push(`${DATE_EXPR} >= ${add(q.dateFrom)}::date`);
-  if (isDate(q.dateTo)) where.push(`${DATE_EXPR} <= ${add(q.dateTo)}::date`);
+  // Period: a search text ignores it (all time) unless a month row was opened (explicit month).
+  // Explicit dateFrom/dateTo (custom range, also used by Reports) win over the default month.
+  const monthGiven = /^\d{4}-\d{2}$/.test(String(q.month || ''));
+  const searching = !!(q.search && String(q.search).trim()) && !monthGiven;
+  const hasRange = isDate(q.dateFrom) || isDate(q.dateTo);
+  const period = searching ? { mode: 'all' }
+    : (hasRange && !monthGiven) ? { mode: 'range', from: isDate(q.dateFrom) ? q.dateFrom : null, to: isDate(q.dateTo) ? q.dateTo : null }
+    : parsePeriod(q, false);
+  const pw = periodSql(DATE_EXPR, period, params);
+  if (pw) where.push(pw.replace(/^ AND /, ''));
   if (q.search && String(q.search).trim()) {
     const term = String(q.search).trim().replace(/[\\%_]/g, '\\$&');
     where.push(`ps.product_name ILIKE ${add('%' + term + '%')}`);
@@ -167,12 +176,13 @@ function lineAmountText(row) {
   return '';
 }
 
-async function groupSales(restaurantId, q) {
+async function groupSales(restaurantId, q, opts = {}) {
   const { sql: where, params } = await buildWhere(restaurantId, q);
   const pre = await query(
     `SELECT e.item_id AS "itemId", e.recipe_id AS "recipeId", ps.product_name AS "productName", ps.unit, ps.status,
             SUM(ps.quantity)::float AS qty, COUNT(*)::int AS n,
             to_char(MIN(${DATE_EXPR}), 'YYYY-MM-DD') AS "firstDate",
+            ${opts.byMonth ? `to_char(${DATE_EXPR}, 'YYYY-MM') AS month,` : ''}
             it.name AS "itemName", it.unit AS "itemUnit", it.volume::float AS "itemVolume", it.volume_unit AS "itemVolumeUnit",
             it.sales_volume::float AS "itemSalesVolume", it.sales_volume_unit AS "itemSalesVolumeUnit", it.serving_name AS "servingName",
             (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) AS "mapSalesName",
@@ -182,7 +192,20 @@ async function groupSales(restaurantId, q) {
             (SELECT COUNT(*)::int FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effN"
      ${FROM_SQL} WHERE ${where}
      GROUP BY e.item_id, e.recipe_id, ps.product_name, ps.unit, ps.status, ps.sales_import_id, it.id, rc.id, ic.id, rcc.id,
-              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit`, params);
+              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit${opts.byMonth ? `, to_char(${DATE_EXPR}, 'YYYY-MM')` : ''}`, params);
+  if (opts.byMonth) {
+    const by = new Map();
+    pre.rows.forEach(r => { if (!by.has(r.month)) by.set(r.month, []); by.get(r.month).push(r); });
+    return Array.from(by.entries()).sort((x, y) => y[0].localeCompare(x[0])).map(([month, rs]) => {
+      const g = aggregateGroups(rs);
+      return { month, lines: rs.reduce((n, r) => n + r.n, 0), products: g.length, byUnit: unitTotals(g) };
+    });
+  }
+  return aggregateGroups(pre.rows);
+}
+
+function aggregateGroups(preRows) {
+  const pre = { rows: preRows };
   // One display unit per item, so an item never shows two volume units.
   const itemDisp = new Map();
   for (const r of pre.rows) {
@@ -291,6 +314,9 @@ async function list(req, res) {
     const q = req.query;
     const pageSize = [10, 25, 50].includes(parseInt(q.pageSize, 10)) ? parseInt(q.pageSize, 10) : 25;
     const page = Math.max(1, parseInt(q.page, 10) || 1);
+    if (q.summary === 'months') {
+      return res.json({ ok: true, months: await groupSales(restaurantId, q, { byMonth: true }) });
+    }
     if (q.view === 'grouped') {
       const all = sortGroups(await groupSales(restaurantId, q), q);
       const start = (page - 1) * pageSize;
@@ -388,7 +414,7 @@ async function categories(req, res) {
 // Distinct sold product names that match no item or recipe mapping.
 async function unmapped(req, res) {
   try {
-    const { sql: where, params } = await buildWhere(req.auth.restaurantId, { category: 'unmapped' });
+    const { sql: where, params } = await buildWhere(req.auth.restaurantId, { category: 'unmapped', period: 'all' });
     const r = await query(
       `SELECT ps.product_name AS "productName", COUNT(*)::int AS lines, SUM(ps.quantity)::float AS quantity,
               to_char(MAX(${DATE_EXPR}), 'YYYY-MM-DD') AS "lastSalesDate"

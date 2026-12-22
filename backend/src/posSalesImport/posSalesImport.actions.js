@@ -113,7 +113,9 @@ async function history(req, res) {
     const { restaurantId } = req.auth;
     const { start, end } = req.query;
 
-    const imports = await service.listSalesImports(restaurantId, start, end);
+    const period = require('../period').parsePeriod(req.query, false);
+    if (req.query.summary === 'months') return res.json({ ok: true, months: await service.summariseSalesImports(restaurantId, period) });
+    const imports = await service.listSalesImports(restaurantId, start, end, period);
     res.json({ ok: true, imports });
   } catch (err) {
     console.error('sales import history error:', err);

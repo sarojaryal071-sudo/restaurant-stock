@@ -596,33 +596,53 @@ function renderSalesOverview(summary) {
   `;
 }
 
+const importPeriod = periodNewState();
+
 async function loadSalesImportHistory() {
   const container = document.getElementById('salesImportBatchesContent');
   if (!container) return;
-
-  const cached = getSessionCache(CACHE_KEYS.salesImports);
-  if (cached) {
-    renderSalesImportHistory(cached);
-    return;
-  }
-
-  container.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
+  const reload = () => loadSalesImportHistory();
   try {
-    const data = await api.getSalesImportHistory();
+    let bar = document.getElementById('impPeriodBar');
+    if (!bar) {
+      container.innerHTML = '<div id="impPeriodBar"></div><div id="impList"><div class="loading-spinner" style="margin:1rem auto;"></div></div>';
+      bar = document.getElementById('impPeriodBar');
+    }
+    renderPeriodBar(bar, importPeriod, reload, { noRange: true });
+    const list = document.getElementById('impList');
+    if (periodIsMonthList(importPeriod, false)) {
+      const d = await apiCall('GET', '/pos/sales/import/history?' + periodParams(importPeriod, false, new URLSearchParams({ summary: 'months' })));
+      const months = d.months || [];
+      const badge = document.getElementById('importHistoryBadge');
+      if (badge) badge.textContent = months.reduce((n, m) => n + m.imports, 0);
+      renderMonthAccordion(list, months, importPeriod, {
+        empty: 'No sales imports recorded yet.',
+        summary: (m) => `<b>${m.imports}</b> import${m.imports === 1 ? '' : 's'}${m.cancelled ? ` · ${m.cancelled} cancelled` : ''}`,
+        loadBody: async (month, el) => {
+          el.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
+          try {
+            const r = await apiCall('GET', '/pos/sales/import/history?month=' + month);
+            renderSalesImportHistory(r.imports || [], el);
+          } catch (e) { el.innerHTML = `<div class="sales-state-box">Could not load. ${escapeHtml(e.message)}</div>`; }
+        }
+      });
+      return;
+    }
+    const data = await apiCall('GET', '/pos/sales/import/history?' + periodParams(importPeriod, false));
     const imports = (data && Array.isArray(data.imports)) ? data.imports : [];
-    setSessionCache(CACHE_KEYS.salesImports, imports);
-    renderSalesImportHistory(imports);
+    renderSalesImportHistory(imports, list);
+    if (!imports.length) { list.innerHTML = periodEmptyHtml(importPeriod); wirePeriodEmpty(list, importPeriod, reload); }
   } catch (err) {
     container.innerHTML = `<div class="sales-state-box">Could not load sales import history. ${escapeHtml(err.message)}</div>`;
   }
 }
 
-function renderSalesImportHistory(imports) {
-  const container = document.getElementById('salesImportBatchesContent');
+function renderSalesImportHistory(imports, target) {
+  const container = target || document.getElementById('salesImportBatchesContent');
   if (!container) return;
 
   const badge = document.getElementById('importHistoryBadge');
-  if (badge) badge.textContent = imports.length;
+  if (badge && !(target && target.closest('.cat-card'))) badge.textContent = imports.length;
   if (!imports.length) {
     container.innerHTML = '<div class="sales-state-box">No sales imports recorded yet.</div>';
     return;

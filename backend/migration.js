@@ -597,6 +597,7 @@ async function runMigrations() {
     await tx(`UPDATE sales_imports SET sales_date_from = (created_at AT TIME ZONE 'UTC')::date, sales_date_to = (created_at AT TIME ZONE 'UTC')::date WHERE sales_date_from IS NULL;`);
     await tx(`UPDATE pos_sales SET sales_date = (sold_at AT TIME ZONE 'UTC')::date WHERE sales_date IS NULL AND sold_at IS NOT NULL;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_sales_date ON pos_sales(sales_date);`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_pos_sales_restaurant_date ON pos_sales(restaurant_id, sales_date);`);
     await tx(`ALTER TABLE logs ADD COLUMN IF NOT EXISTS meta JSONB;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_sales_imports_period ON sales_imports(restaurant_id, status, sales_date_from, sales_date_to);`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_items_restaurant_lname ON items(restaurant_id, lower(name));`);

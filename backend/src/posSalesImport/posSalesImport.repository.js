@@ -563,7 +563,21 @@ async function updateImportPeriod(restaurantId, importId, from, to) {
   });
 }
 
-async function listImports(restaurantId, start, end) {
+// An import belongs to the day its sales started (sales_date_from), else the day it was entered (UTC).
+const IMPORT_DAY = `COALESCE(si.sales_date_from, (si.created_at AT TIME ZONE 'UTC')::date)`;
+
+async function summariseImports(restaurantId, period) {
+  const { periodSql } = require('../period');
+  const params = [restaurantId];
+  const r = await query(
+    `SELECT to_char(${IMPORT_DAY}, 'YYYY-MM') AS month, COUNT(*)::int AS imports,
+            COUNT(*) FILTER (WHERE si.status = 'cancelled')::int AS cancelled
+     FROM sales_imports si WHERE si.restaurant_id = $1${periodSql(IMPORT_DAY, period, params)}
+     GROUP BY 1 ORDER BY 1 DESC`, params);
+  return r.rows;
+}
+
+async function listImports(restaurantId, start, end, period) {
   let sql = `
     SELECT si.id,
            si.created_at,
@@ -583,6 +597,7 @@ async function listImports(restaurantId, start, end) {
   `;
 
   const params = [restaurantId];
+  if (period) sql += require('../period').periodSql(IMPORT_DAY, period, params);
 
   if (start) {
     sql += ` AND si.created_at >= $${params.push(start)}`;
@@ -641,5 +656,6 @@ module.exports = {
   findOverlappingImports,
   updateImportPeriod,
   ymd,
-  listImports
+  listImports,
+  summariseImports
 };
