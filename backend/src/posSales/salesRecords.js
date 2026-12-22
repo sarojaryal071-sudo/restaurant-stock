@@ -169,6 +169,8 @@ function lineAmountText(row) {
   if (row.status !== 'applied') return '';
   if (row.itemId) {
     const st = lineStock(row, num(row.quantity));
+    const sold = row.unit && String(row.unit).trim();
+    if (sold && !isVolUnit(sold) && !(row.mapSalesName && isVolUnit(row.mapSalesVolumeUnit))) return `${fmt1(row.quantity)} ${sold}`;
     if (!st.hasVol) return `${fmt1(row.quantity)} ${st.unit}`.trim();
     const du = displayUnitFor(row, st.volUnit);
     return `${fmt1(toUnit(st.vol, st.volUnit, du))} ${du}`;
@@ -205,19 +207,28 @@ async function groupSales(restaurantId, q, opts = {}) {
 }
 
 function aggregateGroups(preRows) {
-  const pre = { rows: preRows };
-  // One display unit per item, so an item never shows two volume units.
+  // The unit a product is SOLD in is the unit stored on its sales lines (ps.unit, what the import
+  // preview shows), or the unit of its "Sales report name" size. An item with a volume that has any
+  // volume-sold lines (cl/ml/dl/l) is shown as ONE volume row in its most used selling unit;
+  // otherwise each counted selling unit (glass, can, bottle ...) gets its own row, unconverted.
+  const lineVolUnit = (r) => (isVolUnit(r.unit) ? String(r.unit).toLowerCase()
+    : (r.mapSalesName && isVolUnit(r.mapSalesVolumeUnit) ? String(r.mapSalesVolumeUnit).toLowerCase() : null));
   const itemDisp = new Map();
-  for (const r of pre.rows) {
+  const usage = new Map();
+  for (const r of preRows) {
     if (!r.itemId || r.status !== 'applied') continue;
-    const vu = String(r.itemVolumeUnit || '').toLowerCase();
-    if (!(num(r.itemVolume) > 0) || !isVolUnit(vu)) continue;
-    if (isVolUnit(r.itemSalesVolumeUnit)) itemDisp.set(r.itemId, String(r.itemSalesVolumeUnit).toLowerCase());
-    else if (!itemDisp.has(r.itemId) && r.mapSalesName && isVolUnit(r.mapSalesVolumeUnit)) itemDisp.set(r.itemId, String(r.mapSalesVolumeUnit).toLowerCase());
+    const iv = String(r.itemVolumeUnit || '').toLowerCase();
+    if (!(num(r.itemVolume) > 0) || !isVolUnit(iv)) continue;
+    const u = lineVolUnit(r);
+    if (!u) continue;
+    const m = usage.get(r.itemId) || new Map();
+    m.set(u, (m.get(u) || 0) + num(r.qty));
+    usage.set(r.itemId, m);
   }
+  usage.forEach((m, id) => { itemDisp.set(id, Array.from(m.entries()).sort((x, y) => y[1] - x[1])[0][0]); });
   const groups = new Map();
   const get = (key, init) => { let g = groups.get(key); if (!g) { g = { key, lines: 0, applied: 0, waiting: 0, skipped: 0, ...init }; groups.set(key, g); } return g; };
-  for (const r of pre.rows) {
+  for (const r of preRows) {
     const resolved = r.status === 'applied' && (r.itemId || r.recipeId);
     let g;
     if (!resolved) {
@@ -228,17 +239,22 @@ function aggregateGroups(preRows) {
       g.qty += r.qty;
     } else {
       const st = lineStock(r, r.qty);
-      if (st.hasVol) {
-        const du = itemDisp.get(r.itemId) || st.volUnit;
+      if (st.hasVol && itemDisp.has(r.itemId)) {
+        const du = itemDisp.get(r.itemId);
         g = get('i:' + r.itemId, { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: true, vol: 0, units: 0, volUnit: du, itemUnit: st.itemUnit, serving: r.servingName || '', portions: 0, ways: new Map() });
         const vol = toUnit(st.vol, st.volUnit, du);
         g.vol += vol; g.units += st.units;
         if (!st.whole) g.portions += r.qty;
-        const label = st.whole ? 'whole' : fmt1(toUnit(st.perUnit, st.volUnit, du)) + ' ' + du;
+        const wholeUnit = r.unit && !isVolUnit(r.unit) ? r.unit : st.itemUnit;
+        const label = st.whole ? wholeUnit : fmt1(toUnit(st.perUnit, st.volUnit, du)) + ' ' + du;
         const w = g.ways.get(label) || { whole: st.whole, count: 0, vol: 0, label };
         w.count += r.qty; w.vol += vol; g.ways.set(label, w);
       } else {
-        g = get('i:' + r.itemId + ':' + st.unit.toLowerCase(), { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: false, qty: 0, countUnit: st.unit });
+        // Counted selling unit: the line's own unit, no ml/cl conversion. The item's stock unit is
+        // only a last fallback when the line carries no selling unit at all.
+        const own = r.unit && String(r.unit).trim() ? String(r.unit).trim() : '';
+        const unit = own || r.itemUnit || '';
+        g = get('i:' + r.itemId + ':' + unit.toLowerCase(), { type: 'item', refId: r.itemId, name: r.itemName, categoryName: r.itemCategory, hasVol: false, noVolume: !st.hasVol, qty: 0, countUnit: unit, fallback: !own });
         g.qty += r.qty;
       }
     }
@@ -247,7 +263,7 @@ function aggregateGroups(preRows) {
   }
   // Items that appear in several non-convertible units get a "set the size" note.
   const unitsPerItem = new Map();
-  groups.forEach(g => { if (g.type === 'item' && !g.hasVol) unitsPerItem.set(g.refId, (unitsPerItem.get(g.refId) || 0) + 1); });
+  groups.forEach(g => { if (g.type === 'item' && !g.hasVol && g.noVolume) unitsPerItem.set(g.refId, (unitsPerItem.get(g.refId) || 0) + 1); });
   const rows = Array.from(groups.values()).map(g => {
     const o = { key: g.key, type: g.type, refId: g.refId, name: g.name, notMatched: !!g.notMatched, categoryName: g.categoryName,
                 lines: g.lines, applied: g.applied, waiting: g.waiting, skipped: g.skipped };
@@ -256,7 +272,7 @@ function aggregateGroups(preRows) {
       o.sortValue = g.vol * VOL_CL[g.volUnit]; o.total = { unit: g.volUnit, amount: g.vol };
       o.sub = `${fmt(g.units)} ${g.itemUnit}` + (g.portions > 0 ? ` - ${fmt1(g.portions)} ${g.serving ? g.serving.toLowerCase() : (num(g.portions) === 1 ? 'portion' : 'portions')}` : '');
       if (g.ways.size > 1) o.breakdown = Array.from(g.ways.values()).map(w =>
-        w.whole ? `${fmt1(w.count)} x ${g.itemUnit}` : `${fmt1(w.count)} x ${w.label}`).join(' - ');
+        `${fmt1(w.count)} x ${w.label}`).join(' - ');
     } else if (g.type === 'item') {
       o.qty = fmt1(g.qty); o.unit = g.countUnit; o.sortValue = g.qty; o.total = g.countUnit ? { unit: g.countUnit, amount: g.qty } : null;
       if (unitsPerItem.get(g.refId) > 1) o.note = `Set the size on ${g.name} to combine`;
@@ -429,4 +445,4 @@ async function unmapped(req, res) {
   }
 }
 
-module.exports = { list, exportCsv, groupLines, staff, categories, unmapped, FROM_SQL, DATE_EXPR, groupSales, unitTotals, lineStock };
+module.exports = { list, exportCsv, groupLines, staff, categories, unmapped, FROM_SQL, DATE_EXPR, groupSales, unitTotals, lineStock, aggregateGroups };

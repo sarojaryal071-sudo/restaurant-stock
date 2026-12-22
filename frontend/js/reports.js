@@ -145,7 +145,7 @@ async function rpLoad(key) {
         { h: 'Qty', k: 'quantity', num: true },
         { h: 'Unit', k: 'unit', show: r => (r.unit === '-' ? '' : r.unit) + (r.note ? ' - ' + r.note : '') },
         { h: 'Applied', k: 'applied', num: true }, { h: 'Waiting', k: 'waiting', num: true }, { h: 'Skipped', k: 'skipped', num: true }
-      ], d.products, { totals: rows => ({ unit: unitsText(d.byUnit), applied: sumOf(rows, 'applied'), waiting: sumOf(rows, 'waiting'), skipped: sumOf(rows, 'skipped') }) });
+      ], d.products, { totals: rows => ({ applied: sumOf(rows, 'applied'), waiting: sumOf(rows, 'waiting'), skipped: sumOf(rows, 'skipped') }) });
       html += `<div class="field-label" style="margin-top:var(--space-3);">By category</div>` + rpTable('salesCats', 'sales-by-category', [
         { h: 'Category', k: 'categoryName' }, { h: 'Qty per unit', k: 'byUnit', show: r => unitsText(r.byUnit), csv: r => unitsText(r.byUnit) },
         { h: 'Applied', k: 'applied', num: true }, { h: 'Waiting', k: 'waiting', num: true }, { h: 'Skipped', k: 'skipped', num: true }

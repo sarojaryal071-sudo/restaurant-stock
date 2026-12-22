@@ -388,11 +388,10 @@ async function reloadSalesRecords() {
     document.getElementById('srNext').disabled = srState.page >= pages;
     const t = data.totals || {};
     if (grouped) {
-      const per = (t.byUnit || []).map(u => `${Math.round(u.amount * 10) / 10} ${u.unit}`).join(' - ');
-      document.getElementById('srTotals').textContent = `${t.products || 0} product${t.products === 1 ? '' : 's'}${per ? ' · ' + per : ''}`;
+      document.getElementById('srTotals').textContent = `${t.products || 0} product${t.products === 1 ? '' : 's'}`;
       document.getElementById('srBadge').textContent = t.lines || 0;
     } else {
-      document.getElementById('srTotals').textContent = `${t.rows || 0} line${t.rows === 1 ? '' : 's'} · total quantity ${Math.round((t.quantity || 0) * 100) / 100}`;
+      document.getElementById('srTotals').textContent = `${t.rows || 0} line${t.rows === 1 ? '' : 's'}`;
       document.getElementById('srBadge').textContent = t.rows || 0;
     }
     srLoaded = true;
