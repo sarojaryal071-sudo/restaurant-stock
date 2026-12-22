@@ -1,5 +1,6 @@
 const { query, transaction } = require('../../database');
 const { v4: uuidv4 } = require('uuid');
+const { periodSql } = require('../period');
 
 async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   const intakeId = uuidv4();
@@ -24,7 +25,21 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   return intakeId;
 }
 
-async function listIntakes(restaurantId, start, end) {
+// A purchase belongs to the day it was made (purchase_date), else the day it was entered (UTC).
+const INTAKE_DAY = `COALESCE(si.purchase_date, (si.created_at AT TIME ZONE 'UTC')::date)`;
+
+// One row per month: number of purchases (cancelled ones counted separately).
+async function summariseIntakes(restaurantId, period) {
+  const params = [restaurantId];
+  const r = await query(
+    `SELECT to_char(${INTAKE_DAY}, 'YYYY-MM') AS month, COUNT(*)::int AS purchases,
+            COUNT(*) FILTER (WHERE si.status = 'cancelled')::int AS cancelled
+     FROM stock_intakes si WHERE si.restaurant_id = $1${periodSql(INTAKE_DAY, period, params)}
+     GROUP BY 1 ORDER BY 1 DESC`, params);
+  return r.rows;
+}
+
+async function listIntakes(restaurantId, start, end, period) {
   let sql =     `SELECT si.id, si.intake_type, si.created_at, to_char(si.purchase_date, 'YYYY-MM-DD') AS purchase_date,
             si.status, si.cancelled_at,
             sii.item_id, i.name AS item_name, sii.quantity_added,
@@ -36,6 +51,7 @@ async function listIntakes(restaurantId, start, end) {
      LEFT JOIN item_packages ip ON sii.package_id = ip.id
      WHERE si.restaurant_id = $1`;
   const params = [restaurantId];
+  if (period) sql += periodSql(INTAKE_DAY, period, params);
   if (start) { sql += ` AND si.created_at >= $${params.push(start)}`; }
   if (end)   { sql += ` AND si.created_at <= $${params.push(end)}`; }
   sql += ` ORDER BY si.created_at DESC`;
@@ -67,4 +83,4 @@ async function listIntakes(restaurantId, start, end) {
   return Array.from(map.values());
 }
 
-module.exports = { createIntake, listIntakes };
+module.exports = { createIntake, listIntakes, summariseIntakes };

@@ -244,33 +244,38 @@ function toDateOnly(v) {
   return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '';
 }
 
+const purchasePeriod = periodNewState();
+let purchaseView = null; // { intakes } for month/range, { months } for year/all
+const purchaseIndex = new Map();
+
+function purchaseQs(extra) {
+  const p = periodParams(purchasePeriod, false);
+  Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+  return p.toString();
+}
+
 async function loadPurchaseRegister() {
   const container = document.getElementById('stockIntakeContainer');
   if (!container) return;
-
-  const cached = getSessionCache(CACHE_KEYS.purchases);
-  if (cached) {
-    cachedStockIntakeData = cached;
-    renderPurchaseRegister(cached);
-    return;
-  }
-
-  container.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
+  if (!purchaseView) container.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
   try {
     await loadPackagesIfNeeded();
-    const data = await api.getStockIntake();
-    const intakes = (data && Array.isArray(data.intakes)) ? data.intakes : [];
-    cachedStockIntakeData = intakes;
-    setSessionCache(CACHE_KEYS.purchases, intakes);
-    renderPurchaseRegister(intakes);
+    if (periodIsMonthList(purchasePeriod, false)) {
+      const d = await apiCall('GET', '/stock-intake?' + purchaseQs({ summary: 'months' }));
+      purchaseView = { months: d.months || [] };
+    } else {
+      const d = await apiCall('GET', '/stock-intake?' + purchaseQs());
+      const intakes = (d && Array.isArray(d.intakes)) ? d.intakes : [];
+      cachedStockIntakeData = intakes;
+      purchaseView = { intakes };
+    }
+    renderPurchaseRegister();
   } catch (e) {
     container.innerHTML = `<div class="empty-state show"><div>Could not load purchase history. ${escapeHtml(e.message)}</div></div>`;
   }
 }
 
-function renderPurchaseRegister(intakes) {
-  const container = document.getElementById('stockIntakeContainer');
-  if (!container) return;
+function purchaseGroupsHtml(intakes) {
   const sorted = [...intakes].sort((a, b) => {
     const ad = toDateOnly(a.purchaseDate) || (a.createdAt ? a.createdAt.slice(0, 10) : '');
     const bd = toDateOnly(b.purchaseDate) || (b.createdAt ? b.createdAt.slice(0, 10) : '');
@@ -286,23 +291,12 @@ function renderPurchaseRegister(intakes) {
     grouped[key].push(intake);
   });
 
-  let html = `
-    <div class="purchase-register-toolbar">
-      <div>
-        <div class="purchase-register-title">Purchase Register</div>
-        <div class="purchase-register-subtitle">Received inventory and stock purchases</div>
-      </div>
-      ${can('intake', 'create') ? '<button class="btn btn-gold btn-small" id="addPurchaseBtn">+ Add Purchase</button>' : ''}
-    </div>
-  `;
-
-  if (!sorted.length) {
-    html += '<div class="empty-state show"><div>No purchases recorded yet.</div></div>';
-  } else {
-    order.forEach(key => {
+  sorted.forEach(i => purchaseIndex.set(i.id, i));
+  let html = '';
+  order.forEach(key => {
       const dateObj = key && key !== 'unknown' ? new Date(key + 'T00:00:00') : null;
       const groupLabel = dateObj && !isNaN(dateObj) ? fmtDate(dateObj).toUpperCase() : 'UNDATED';
-      html += `<div class="purchase-group-title">${escapeHtml(groupLabel)}</div>`;
+      html += `<div class="purchase-group-title">${escapeHtml(groupLabel)} <span class="wait-sub">· ${grouped[key].length} purchase${grouped[key].length === 1 ? '' : 's'}</span></div>`;
       grouped[key].forEach(intake => {
         const enteredDt = intake.createdAt ? new Date(intake.createdAt) : null;
         const enteredTime = enteredDt ? fmtTime(enteredDt) : '';
@@ -353,16 +347,16 @@ function renderPurchaseRegister(intakes) {
         </div>`;
       });
     });
-  }
+  return html;
+}
 
-  container.innerHTML = html;
+function wirePurchaseCards(container) {
 
-  const addPurchaseBtn = document.getElementById('addPurchaseBtn');
-  if (addPurchaseBtn) addPurchaseBtn.addEventListener('click', openAddPurchaseModal);
+
 
   container.querySelectorAll('.purchase-card').forEach(card => {
     card.addEventListener('click', () => {
-      const intake = sorted.find(i => i.id === card.dataset.intakeId);
+      const intake = purchaseIndex.get(card.dataset.intakeId);
       if (intake) openPurchaseDetails(intake);
     });
   });
@@ -370,7 +364,7 @@ function renderPurchaseRegister(intakes) {
   container.querySelectorAll('.purchase-edit-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const intake = sorted.find(i => i.id === btn.dataset.intakeId);
+      const intake = purchaseIndex.get(btn.dataset.intakeId);
       if (intake) openEditPurchaseModal(intake);
     });
   });
@@ -378,10 +372,49 @@ function renderPurchaseRegister(intakes) {
   container.querySelectorAll('.purchase-cancel-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const intake = sorted.find(i => i.id === btn.dataset.intakeId);
+      const intake = purchaseIndex.get(btn.dataset.intakeId);
       if (intake) confirmCancelPurchase(intake);
     });
   });
+}
+
+function renderPurchaseRegister() {
+  const container = document.getElementById('stockIntakeContainer');
+  if (!container || !purchaseView) return;
+  container.innerHTML = `
+    <div class="purchase-register-toolbar">
+      <div>
+        <div class="purchase-register-title">Purchase Register</div>
+        <div class="purchase-register-subtitle">Received inventory and stock purchases</div>
+      </div>
+      ${can('intake', 'create') ? '<button class="btn btn-gold btn-small" id="addPurchaseBtn">+ Add Purchase</button>' : ''}
+    </div>
+    <div id="purchasePeriodBar"></div><div id="purchaseList"></div>`;
+  const addPurchaseBtn = document.getElementById('addPurchaseBtn');
+  if (addPurchaseBtn) addPurchaseBtn.addEventListener('click', openAddPurchaseModal);
+  renderPeriodBar(document.getElementById('purchasePeriodBar'), purchasePeriod, () => { purchaseView = null; loadPurchaseRegister(); });
+  const list = document.getElementById('purchaseList');
+  const dayOf = (i) => toDateOnly(i.purchaseDate) || (i.createdAt ? i.createdAt.slice(0, 10) : '');
+  if (purchaseView.months) {
+    renderMonthAccordion(list, purchaseView.months, purchasePeriod, {
+      empty: 'No purchases recorded yet.',
+      summary: (m) => `<b>${m.purchases}</b> purchase${m.purchases === 1 ? '' : 's'}${m.cancelled ? ` · ${m.cancelled} cancelled` : ''}`,
+      loadBody: async (month, el) => {
+        el.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
+        try {
+          const d = await apiCall('GET', '/stock-intake?month=' + month);
+          el.innerHTML = purchaseGroupsHtml(d.intakes || []) || '<div class="sales-state-box">No purchases.</div>';
+          wirePurchaseCards(el);
+        } catch (e) { el.innerHTML = `<div class="sales-state-box">Could not load. ${escapeHtml(e.message)}</div>`; }
+      }
+    });
+  } else if (!purchaseView.intakes.length) {
+    list.innerHTML = periodEmptyHtml(purchasePeriod);
+    wirePeriodEmpty(list, purchasePeriod, () => { purchaseView = null; loadPurchaseRegister(); });
+  } else {
+    list.innerHTML = purchaseGroupsHtml(purchaseView.intakes);
+    wirePurchaseCards(list);
+  }
 }
 
 function openPurchaseDetails(intake) {
@@ -463,8 +496,9 @@ function confirmCancelPurchase(intake) {
 }
 
 function showStockIntakePage() {
-  if (cachedStockIntakeData) {
-    renderPurchaseRegister(cachedStockIntakeData);
+  if (purchaseView) {
+    renderPurchaseRegister();
+    loadPurchaseRegister();
   } else {
     loadPurchaseRegister();
   }

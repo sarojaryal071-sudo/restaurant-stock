@@ -58,12 +58,18 @@ async function cancel(req, res) {
   }
 }
 
+const { parsePeriod } = require('../period');
+
 async function list(req, res) {
   try {
     const { restaurantId } = req.auth;
     const { start, end } = req.query;
-    const intakes = await service.listIntakes(restaurantId, start, end);
-    res.json({ ok: true, intakes });
+    const period = parsePeriod(req.query, false);
+    if (req.query.summary === 'months') {
+      return res.json({ ok: true, months: await service.summariseIntakes(restaurantId, period) });
+    }
+    const intakes = await service.listIntakes(restaurantId, start, end, period);
+    res.json({ ok: true, intakes, period: { mode: period.mode, from: period.from, to: period.to } });
   } catch (err) {
     console.error('stockIntake list error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });

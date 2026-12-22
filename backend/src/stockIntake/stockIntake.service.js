@@ -402,8 +402,12 @@ async function cancelIntake(restaurantId, userId, intakeId) {
   });
 }
 
-async function listIntakes(restaurantId, start, end) {
-  return repository.listIntakes(restaurantId, start, end);
+async function listIntakes(restaurantId, start, end, period) {
+  return repository.listIntakes(restaurantId, start, end, period);
+}
+
+async function summariseIntakes(restaurantId, period) {
+  return repository.summariseIntakes(restaurantId, period);
 }
 
 module.exports = {
@@ -411,5 +415,6 @@ module.exports = {
   previewIntake,
   updateIntake,
   cancelIntake,
-  listIntakes
+  listIntakes,
+  summariseIntakes
 };

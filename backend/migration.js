@@ -704,6 +704,8 @@ async function runMigrations() {
     await tx(`ALTER TABLE stock_intakes ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;`);
     await tx(`ALTER TABLE stock_intakes ADD COLUMN IF NOT EXISTS cancelled_by UUID REFERENCES users(id);`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_stock_intakes_restaurant ON stock_intakes(restaurant_id);`);
+    // Period browsing of the purchase register groups by purchase day (or entry day, UTC).
+    await tx(`CREATE INDEX IF NOT EXISTS idx_stock_intakes_restaurant_day ON stock_intakes(restaurant_id, (COALESCE(purchase_date, (created_at AT TIME ZONE 'UTC')::date)));`);
 
     await tx(`
       CREATE TABLE IF NOT EXISTS stock_intake_items (
