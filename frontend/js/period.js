@@ -27,8 +27,22 @@ function periodLabel(state, searching) {
   if (searching) return 'All time';
   if (state.mode === 'month') return periodMonthLabel(state.month);
   if (state.mode === 'year') return state.year;
-  if (state.mode === 'range') return (state.from || state.to) ? `${state.from || '...'} - ${state.to || '...'}` : 'Custom';
+  if (state.mode === 'range') return periodRangeLabel(state.from, state.to);
   return 'All time';
+}
+// "22 Dec 2026" for one day, "18 Dec - 22 Dec 2026" for a range (years shown when they differ).
+function periodDayShort(ymd, withYear) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+function periodRangeLabel(from, to) {
+  if (!from && !to) return 'Custom';
+  if (from && to && from === to) return periodDayShort(from, true);
+  if (from && to) {
+    const same = from.slice(0, 4) === to.slice(0, 4);
+    return `${periodDayShort(from, !same)} - ${periodDayShort(to, true)}`;
+  }
+  return from ? `From ${periodDayShort(from, true)}` : `Until ${periodDayShort(to, true)}`;
 }
 // Query params for the selected period. `searching` => all time.
 function periodParams(state, searching, p) {
@@ -46,9 +60,11 @@ function periodIsMonthList(state, searching) { return searching || state.mode ==
 const periodYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function periodActiveChip(state, thisYm, searching) {
   if (searching) return 'all';
+  if (state.customOpen) return 'custom';
   if (state.mode === 'month') return state.month === thisYm ? 'this' : (state.month === periodAddMonth(thisYm, -1) ? 'last' : '');
   if (state.mode === 'year') return 'year';
   if (state.mode === 'all') return 'all';
+  if (state.customOpen) return 'custom';
   return ['today', 'yesterday', '7days'].includes(state.preset) ? state.preset : 'custom';
 }
 
@@ -62,28 +78,30 @@ function renderPeriodBar(host, state, onChange, opts) {
   const thisYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   const active = periodActiveChip(state, thisYm, searching);
   const stepOff = state.mode !== 'month' || searching;
+  const atNow = state.mode === 'month' && state.month >= thisYm;   // never step into the future
   const chip = (k, label) => `<button class="chip${active === k ? ' active' : ''}" data-p="${k}" type="button" aria-pressed="${active === k}">${label}</button>`;
   host.innerHTML = `<div class="ft-stepper">
       <button class="btn btn-ghost period-prev" type="button" aria-label="Previous month"${stepOff ? ' disabled' : ''}>&lsaquo;</button>
       ${!stepOff
-        ? `<input type="month" class="field-input period-month" value="${state.month}" aria-label="Month and year">`
+        ? `<input type="month" class="field-input period-month" value="${state.month}" max="${thisYm}" aria-label="Month and year">`
         : `<span class="period-label">${periodLabel(state, searching)}</span>`}
-      <button class="btn btn-ghost period-next" type="button" aria-label="Next month"${stepOff ? ' disabled' : ''}>&rsaquo;</button>
+      <button class="btn btn-ghost period-next" type="button" aria-label="Next month"${stepOff || atNow ? ' disabled' : ''}>&rsaquo;</button>
     </div>
     <div class="chip-row ft-chips" role="group" aria-label="Period">
       ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('7days', 'Last 7 days')}${chip('this', 'This month')}${chip('last', 'Last month')}${chip('year', 'This year')}${chip('all', 'All time')}${chip('custom', 'Custom')}
     </div>
-    ${active === 'custom' && !searching ? `<div class="filter-pair ft-custom">
-      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-from" value="${state.from}" aria-label="From date"></div>
-      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-to" value="${state.to}" aria-label="To date"></div>
-    </div>` : ''}
+    ${active === 'custom' && !searching ? `<div class="ft-custom-wrap"><div class="filter-pair ft-custom">
+      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-from" value="${state.customOpen ? '' : state.from}" max="${periodYmd(d)}" aria-label="From date"></div>
+      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-to" value="${state.customOpen ? '' : state.to}" max="${periodYmd(d)}" aria-label="To date"></div>
+      <button class="btn btn-gold period-apply" type="button" disabled>Apply</button>
+    </div><div class="field-help ft-hint" aria-live="polite"></div></div>` : ''}
     ${searching ? '<div class="field-help">Searching all time</div>' : ''}`;
-  const set = (patch) => { Object.assign(state, { preset: '', openMonth: '' }, patch); onChange(); };
+  const set = (patch) => { Object.assign(state, { preset: '', openMonth: '', customOpen: false }, patch); onChange(); };
   const q = (s2) => host.querySelector(s2);
   q('.period-prev').addEventListener('click', () => set({ month: periodAddMonth(state.month, -1) }));
-  q('.period-next').addEventListener('click', () => set({ month: periodAddMonth(state.month, 1) }));
+  q('.period-next').addEventListener('click', () => { if (!atNow) set({ month: periodAddMonth(state.month, 1) }); });
   const mi = q('.period-month');
-  if (mi) mi.addEventListener('change', () => { if (/^\d{4}-\d{2}$/.test(mi.value)) set({ mode: 'month', month: mi.value, from: '', to: '' }); });
+  if (mi) mi.addEventListener('change', () => { if (/^\d{4}-\d{2}$/.test(mi.value)) set({ mode: 'month', month: mi.value > thisYm ? thisYm : mi.value, from: '', to: '' }); });
   host.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.p;
     const day = (off) => periodYmd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + off));
@@ -94,102 +112,25 @@ function renderPeriodBar(host, state, onChange, opts) {
     else if (k === 'last') set({ mode: 'month', month: periodAddMonth(thisYm, -1), from: '', to: '' });
     else if (k === 'year') set({ mode: 'year', year: String(d.getFullYear()), from: '', to: '' });
     else if (k === 'all') set({ mode: 'all', from: '', to: '' });
-    else if (active !== 'custom') set({ mode: 'range', preset: 'custom' });
+    else if (active !== 'custom') { state.customOpen = true; renderPeriodBar(host, state, onChange, opts); }   // opens empty; nothing is filtered until Apply
   }));
   const f = q('.period-from'), t = q('.period-to');
   if (f) {
     initFilterDates(host);
-    const range = () => set({ mode: 'range', preset: 'custom', from: f.value, to: t.value });
-    f.addEventListener('change', range); t.addEventListener('change', range);
-  }
-}
-
-// The whole filter toolbar, built ONCE per page (so typing in search keeps focus):
-//   row 1-2 period stepper + chips (re-rendered by the page through api.periodHost),
-//   row 3 search, row 4 inline dropdowns + "More (n)" sheet, then active-filter chips.
-// cfg: { onChange(), search?:{placeholder,get(),set(v)}, inline:[field], more:[field], moreTitle }
-// field: { key, label, options:[{v,l}], get(), set(v) }  (set only stores; the toolbar calls onChange)
-function buildFilterToolbar(host, cfg) {
-  host.classList.add('filter-bar', 'ft');
-  const inline = cfg.inline || [], more = cfg.more || [];
-  const all = inline.concat(more);
-  host.innerHTML = `<div class="ft-period"></div>
-    ${cfg.search ? `<input type="search" class="field-input ft-search" placeholder="${escapeHtml(cfg.search.placeholder || 'Search')}" aria-label="${escapeHtml(cfg.search.placeholder || 'Search')}" autocomplete="off">` : ''}
-    ${inline.length || more.length ? '<div class="ft-row"></div>' : ''}
-    <div class="chip-row ft-active"></div>`;
-  const periodHost = host.querySelector('.ft-period');
-  const row = host.querySelector('.ft-row');
-  const activeHost = host.querySelector('.ft-active');
-  const optHtml = (f) => `<option value="">${escapeHtml(f.allLabel || 'All')}</option>` + (f.options || []).map(o => `<option value="${escapeHtml(o.v)}">${escapeHtml(o.l)}</option>`).join('');
-  let timer = null;
-  const change = () => { cfg.onChange(); };
-  const fireSoon = () => { clearTimeout(timer); timer = setTimeout(change, 300); };
-
-  const si = host.querySelector('.ft-search');
-  if (si) si.addEventListener('input', () => { cfg.search.set(si.value.trim()); fireSoon(); });
-
-  const moreBtn = document.createElement('button');
-  moreBtn.type = 'button';
-  moreBtn.className = 'btn btn-ghost ft-more';
-  const selects = {};
-  if (row) {
-    inline.forEach(f => {
-      const sel = document.createElement('select');
-      sel.className = 'field-select';
-      sel.setAttribute('aria-label', f.label);
-      sel.addEventListener('change', () => { f.set(sel.value); change(); });
-      selects[f.key] = sel;
-      row.appendChild(sel);
-    });
-    if (more.length) row.appendChild(moreBtn);
-  }
-
-  const labelOf = (f, v) => { const o = (f.options || []).find(x => String(x.v) === String(v)); return o ? o.l : v; };
-  const moreCount = () => more.filter(f => f.get()).length;
-
-  function refresh() {
-    inline.forEach(f => { const sel = selects[f.key]; sel.innerHTML = optHtml(f); sel.value = f.get() || ''; });
-    moreBtn.textContent = more.length ? `More${moreCount() ? ` (${moreCount()})` : ''}` : '';
-    if (si && document.activeElement !== si) si.value = cfg.search.get() || '';
-    const chips = all.filter(f => f.get()).map(f => ({ label: `${f.label}: ${labelOf(f, f.get())}`, clear: () => f.set('') }));
-    activeHost.innerHTML = chips.map((c, i) => `<button class="chip active" data-i="${i}" type="button">${escapeHtml(c.label)} &times;</button>`).join('') +
-      (chips.length || (cfg.search && cfg.search.get()) ? '<button class="filter-clear" type="button" data-all>Clear filters</button>' : '');
-    activeHost.style.display = activeHost.innerHTML ? '' : 'none';
-    activeHost.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { chips[parseInt(b.dataset.i, 10)].clear(); change(); }));
-    const ca = activeHost.querySelector('[data-all]');
-    if (ca) ca.addEventListener('click', () => { all.forEach(f => f.set('')); if (cfg.search) { cfg.search.set(''); if (si) si.value = ''; } change(); });
-  }
-
-  // "More" sheet: the app's centred modal pattern with the back-button guard.
-  function openSheet() {
-    let ov = document.getElementById('ftSheetOverlay');
-    if (!ov) {
-      ov = document.createElement('div');
-      ov.className = 'modal-overlay ft-sheet-overlay';
-      ov.id = 'ftSheetOverlay';
-      ov.setAttribute('data-no-dismiss', '');
-      document.body.appendChild(ov);
-    }
-    ov.innerHTML = `<div class="modal-card ft-sheet filter-bar" style="max-width:420px;">
-      <div class="modal-title">${escapeHtml(cfg.moreTitle || 'More filters')}</div>
-      ${more.map((f, i) => `<div class="filter-field"><label class="field-label" for="ftm_${i}">${escapeHtml(f.label)}</label>
-        <select class="field-select" id="ftm_${i}">${optHtml(f)}</select></div>`).join('')}
-      <div class="modal-actions"><button class="btn btn-ghost" id="ftClear" type="button">Clear</button><button class="btn btn-gold" id="ftApply" type="button">Apply</button></div></div>`;
-    more.forEach((f, i) => { ov.querySelector('#ftm_' + i).value = f.get() || ''; });
-    pushBackGuard({ isDirty: () => false, onLeave: () => closeModal(ov) });
-    openModal(ov);
-    const done = (clear) => {
-      more.forEach((f, i) => f.set(clear ? '' : ov.querySelector('#ftm_' + i).value));
-      leaveBackGuardSilently();
-      closeModal(ov);
-      change();
+    const apply = q('.period-apply'), hint = q('.ft-hint');
+    // Pending values only: nothing is applied on focus, input, change or blur.
+    const check = () => {
+      const ok = !!f.value && !!t.value && f.value <= t.value;
+      apply.disabled = !ok;
+      hint.textContent = (f.value && t.value && f.value > t.value) ? 'From must be on or before To.'
+        : (!f.value || !t.value) ? 'Pick both dates, then press Apply.' : '';
     };
-    ov.querySelector('#ftApply').onclick = () => done(false);
-    ov.querySelector('#ftClear').onclick = () => done(true);
+    f.addEventListener('input', check); t.addEventListener('input', check);
+    f.addEventListener('change', check); t.addEventListener('change', check);
+    apply.addEventListener('click', () => { if (!apply.disabled) set({ mode: 'range', preset: 'custom', from: f.value, to: t.value }); });
+    check();
+    if (!state.customOpen) { f.value = state.from; t.value = state.to; f.syncEmpty && f.syncEmpty(); t.syncEmpty && t.syncEmpty(); check(); }
   }
-  moreBtn.addEventListener('click', openSheet);
-  refresh();
-  return { periodHost, refresh, setOptions: (key, options) => { const f = all.find(x => x.key === key); if (f) { f.options = options; refresh(); } } };
 }
 
 // rows -> day-grouped html. getDay(row) => 'YYYY-MM-DD'; rowHtml(row) => html;
@@ -256,13 +197,9 @@ async function periodPagedBody(el, fetchPage, renderRows, wire) {
 
 // "No records in <Month Year>" with a Show all time link.
 function periodEmptyHtml(state) {
-  const what = state.mode === 'month' ? periodMonthLabel(state.month) : periodLabel(state, false);
-  return `<div class="sales-state-box">No records in ${what}. <button class="btn btn-ghost btn-small period-all-link" type="button">Show all time</button></div>`;
+  return `<div class="sales-state-box">No records in ${periodLabel(state, false)}.</div>`;
 }
-function wirePeriodEmpty(root, state, onChange) {
-  const b = root.querySelector('.period-all-link');
-  if (b) b.addEventListener('click', () => { Object.assign(state, { mode: 'all', from: '', to: '', openMonth: '' }); onChange(); });
-}
+function wirePeriodEmpty() { /* empty states are text only; the period changes through the stepper and pills */ }
 
 // Toolbar with only the period part (pages with no search or other filters).
 function renderSimpleToolbar(host, state, onChange, opts) {

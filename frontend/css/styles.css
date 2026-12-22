@@ -4835,3 +4835,10 @@ details[open] > .config-group-label::after {
   .ft-sheet-overlay { align-items: flex-end; }
   .ft-sheet-overlay .ft-sheet { width: 100%; max-width: none !important; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 }
+
+/* Custom range row: From / To side by side, Apply underneath */
+.ft-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ft-custom .period-apply { grid-column: 1 / -1; min-height: var(--control-h); border-radius: var(--radius-field); }
+.ft-custom-wrap { display: grid; gap: var(--space-1); min-width: 0; }
+.ft-hint:empty { display: none; }
+.ft-stepper .btn:disabled { opacity: 0.4; cursor: default; }
