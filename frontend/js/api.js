@@ -3,7 +3,17 @@
 // Uploads and imports can wait for a sleeping server: a longer, separate limit.
 const UPLOAD_TIMEOUT_MS = 60000;
 
-async function apiCall(method, path, body = null, responseType = 'json', timeoutMs = REQUEST_TIMEOUT_MS) {
+// 401: SESSION_EXPIRED signs out with the inactivity message; anything else is the usual logout.
+async function apiHandleUnauthorized(res) {
+  let code = null;
+  try { const d = await res.json(); code = d && d.code; } catch (e) { /* no body */ }
+  if (!authToken) return;   // already signed out: no loop
+  if (code === 'SESSION_EXPIRED' && typeof handleSessionExpired === 'function') { handleSessionExpired(); return; }
+  clearAuth();
+  showLogin();
+}
+
+async function apiCall(method, path, body = null, responseType = 'json', timeoutMs = REQUEST_TIMEOUT_MS, background = false) {
   if (!API_BASE) throw new Error('API_BASE is not configured.');
   let url = API_BASE + path;
   if (authToken) {
@@ -12,6 +22,8 @@ async function apiCall(method, path, body = null, responseType = 'json', timeout
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   const opts = { method, signal: ctrl.signal, headers: {} };
+  // Timer-driven polls say so, and the server then does not extend the session.
+  if (background) opts.headers['X-Background'] = '1';
   if (body) {
     opts.headers['Content-Type'] = 'application/json';
     if (authToken) body.token = authToken;
@@ -30,8 +42,7 @@ async function apiCall(method, path, body = null, responseType = 'json', timeout
   }
   clearTimeout(t);
   if (res.status === 401 || res.status === 403) {
-    clearAuth();
-    showLogin();
+    await apiHandleUnauthorized(res);
     throw new Error('Session expired. Please log in again.');
   }
   if (!res.ok) {
@@ -94,8 +105,7 @@ async function apiUploadOnce(path, formData) {
     }
     clearTimeout(t);
     if (res.status === 401 || res.status === 403) {
-      clearAuth();
-      showLogin();
+      await apiHandleUnauthorized(res);
       throw new Error('Session expired. Please log in again.');
     }
     if (!res.ok) throw new Error('Server error (HTTP ' + res.status + ')');
@@ -122,6 +132,7 @@ const api = {
   login: (username, pin) => apiCall('POST', '/login', { username, pin }),
   logout: () => apiCall('POST', '/logout', {}),
   loadStock: () => apiCall('GET', '/?action=loadStock'),
+  loadStockBackground: () => apiCall('GET', '/?action=loadStock', null, 'json', REQUEST_TIMEOUT_MS, true),
   saveStock: (updates) => apiCall('POST', '/', { action: 'saveStock', updates }),
   addCustomItem: (categoryId, name, quantity, extra) => apiCall('POST', '/', { action: 'addCustomItem', categoryId, name, quantity, ...(extra || {}) }),
   updateItem: (itemId, data) => apiCall('POST', '/', { action: 'updateItem', itemId, ...data }),

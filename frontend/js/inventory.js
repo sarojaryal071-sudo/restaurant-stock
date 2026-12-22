@@ -11,7 +11,7 @@ const rootEl = document.getElementById('categoriesRoot');
 // -------------------------------------------------------------------
 let draftUserId = null;
 let draftRestaurantId = null;
-const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;   // unsaved counts are kept for at most 24 hours
 
 function setDraftIdentity(userId, restaurantId) {
   draftUserId = userId || null;
@@ -81,6 +81,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 // silently skipped (never found below), and the draft is rewritten
 // right after so a stale entry for a deleted item does not linger.
 function restoreDraftOnto(categories) {
+  // After a forced sign-out the user is asked first (session.js); nothing is restored silently.
+  if (typeof sessionDraftIsPending === 'function' && sessionDraftIsPending()) return 0;
   const draft = readDraft();
   if (!draft) return 0;
   let restored = 0;
@@ -1266,11 +1268,12 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
         dataGeneration++;
       }
 
-      async function refreshInventoryFromServer(isInitial) {
+      async function refreshInventoryFromServer(isInitial, background = false) {
+        if (!authToken) return;
         const prevStructure = state.categories.map(c => ({ id: c.id, items: c.items.map(it => ({ id: it.id })) }));
         const myGeneration = dataGeneration;
         try {
-          const normalized = normalizeServerCategories(await api.loadStock());
+          const normalized = normalizeServerCategories(await (background ? api.loadStockBackground() : api.loadStock()));
           if (myGeneration !== dataGeneration) return;
           const matches = structureMatches(prevStructure, normalized);
           mergeServerInventory(normalized);
@@ -1305,16 +1308,33 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
         if (isInitial) document.getElementById('loadingScreen').classList.add('fade-out');
       }
 
-      function startInventoryPolling() {
-        if (inventoryPollTimer) return;
-        inventoryPollTimer = setInterval(() => {
-          if (document.hidden || isSaving) return;
-          refreshInventoryFromServer(false);
-        }, 60000);
+      // Background refresh: every 120 s, only while the page is visible AND the
+      // user was active in the last 5 minutes. Otherwise it stops; when the user
+      // comes back (activity / page visible again) it refreshes once and resumes.
+      let inventoryPollPaused = false;
+      function stopInventoryPolling() {
+        if (inventoryPollTimer) { clearInterval(inventoryPollTimer); inventoryPollTimer = null; }
       }
-
+      function startInventoryPolling() {
+        if (inventoryPollTimer || !authToken) return;
+        inventoryPollPaused = false;
+        inventoryPollTimer = setInterval(() => {
+          if (!authToken) { stopInventoryPolling(); return; }
+          if (document.hidden || typeof sessionActiveWithin !== 'function' || !sessionActiveWithin(5 * 60 * 1000)) {
+            stopInventoryPolling(); inventoryPollPaused = true; return;
+          }
+          if (isSaving) return;
+          refreshInventoryFromServer(false, true);
+        }, 120000);
+      }
+      window.resumeInventoryPolling = function () {
+        if (!inventoryPollPaused || !authToken || document.hidden || isSaving) return;
+        inventoryPollPaused = false;
+        refreshInventoryFromServer(false);
+        startInventoryPolling();
+      };
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && !isSaving) refreshInventoryFromServer(false);
+        if (!document.hidden && authToken && !isSaving && !inventoryPollPaused) refreshInventoryFromServer(false);
       });
 
       async function loadInventory() {

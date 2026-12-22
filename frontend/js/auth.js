@@ -22,6 +22,7 @@ function showLogin() {
 }
 
 function showApp() {
+  if (typeof sessionStart === 'function') sessionStart();
   authSc.classList.add('hidden');
   appEl.classList.remove('hidden');
   document.getElementById('loadingScreen').classList.add('fade-out');
@@ -131,12 +132,15 @@ async function preloadWorkspace() {
   // page's first real server response, since this path never goes
   // through mergeServerInventory to set that itself.
   markSessionBaselineEstablished();
+  // After an inactivity sign-out the user is asked before anything is restored.
+  sessionRestorePending();
   const restoredCount = restoreDraftOnto(state.categories);
 
   render();
   setOnline(true);
   hideAuthLoading();
   if (restoredCount > 0) toast(`Restored ${restoredCount} unsaved count${restoredCount === 1 ? '' : 's'}.`);
+  sessionPromptDraft();
 }
 
 loginBtn.addEventListener('click', async () => {
