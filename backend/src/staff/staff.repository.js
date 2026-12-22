@@ -5,7 +5,7 @@ async function listStaff(restaurantId) {
     `SELECT u.id, u.name, u.username, u.role, u.role_id, r.name AS role_name,
             COALESCE(r.is_system, FALSE) AS role_is_system, u.is_active, u.created_at
      FROM users u LEFT JOIN roles r ON r.id = u.role_id
-     WHERE u.restaurant_id = $1
+     WHERE u.restaurant_id = $1 AND u.is_deleted = FALSE
      ORDER BY u.name ASC`,
     [restaurantId]
   );
@@ -73,4 +73,25 @@ async function countOtherActiveManagers(restaurantId, excludeUserId) {
   return res.rows[0].n;
 }
 
-module.exports = { countOtherActiveManagers, listStaff, getStaffById, createStaff, updateStaff };
+// Every (table, column) that references users, except sessions (those are just removed).
+async function userReferenceColumns(tx) {
+  const res = await tx(
+    `SELECT kcu.table_name AS t, kcu.column_name AS c
+     FROM information_schema.table_constraints tc
+     JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+     JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+     WHERE tc.constraint_type = 'FOREIGN KEY' AND ccu.table_name = 'users' AND kcu.table_name <> 'sessions'`
+  );
+  return res.rows;
+}
+
+async function hasHistory(tx, userId) {
+  for (const { t, c } of await userReferenceColumns(tx)) {
+    // identifiers come from the catalog, never from user input
+    const r = await tx(`SELECT 1 FROM "${t}" WHERE "${c}" = $1 LIMIT 1`, [userId]);
+    if (r.rows.length) return true;
+  }
+  return false;
+}
+
+module.exports = { hasHistory, countOtherActiveManagers, listStaff, getStaffById, createStaff, updateStaff };

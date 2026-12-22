@@ -162,7 +162,15 @@ async function exportCsv(req, res) {
 
 async function staff(req, res) {
   try {
-    const r = await query(`SELECT id, name FROM users WHERE restaurant_id = $1 ORDER BY lower(name)`, [req.auth.restaurantId]);
+    // Archived people stay selectable (labelled) only if they still appear in history.
+    const r = await query(
+      `SELECT id, CASE WHEN is_deleted THEN name || ' (removed)' ELSE name END AS name
+       FROM users u
+       WHERE restaurant_id = $1
+         AND (is_deleted = FALSE
+              OR EXISTS (SELECT 1 FROM logs l WHERE l.user_id = u.id)
+              OR EXISTS (SELECT 1 FROM sales_imports si WHERE si.imported_by = u.id))
+       ORDER BY lower(name)`, [req.auth.restaurantId]);
     res.json({ ok: true, staff: r.rows });
   } catch (e) {
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: e.message });

@@ -592,6 +592,18 @@ const rolesActions = require('./src/roles/roles.actions');
   });
 });
 
+app.delete('/api/staff/:id', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('staff', 'edit')(req, res, () => staffActions.remove(req, res));
+  });
+});
+
+app.get('/api/staff/:id/history', (req, res, next) => {
+  requireAuth(req, res, () => {
+    requirePermission('staff', 'edit')(req, res, () => staffActions.historyCheck(req, res));
+  });
+});
+
 app.patch('/api/staff/:id', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('staff', 'edit')(req, res, () => staffActions.update(req, res));

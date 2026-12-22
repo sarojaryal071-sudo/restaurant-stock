@@ -59,6 +59,9 @@ async function createStaff(restaurantId, name, pin, roleId) {
   const cleanedName = validateName(name);
   const cleanedPin = validatePin(pin);
   const hash = hashPin(cleanedPin);
+  if (await archivedUsernameClash(restaurantId, cleanedName)) {
+    throw { code: 'ARCHIVED_LOGIN', error: 'That login belongs to a removed person. Use a different name.' };
+  }
   const username = await generateUsername(cleanedName, restaurantId);
   return repository.createStaff(restaurantId, cleanedName, hash, username, role);
 }
@@ -110,4 +113,45 @@ async function updateStaff(restaurantId, userId, updates, currentUserId) {
   return user;
 }
 
-module.exports = { listStaff, createStaff, updateStaff, previewUsername };
+async function deleteStaff(restaurantId, userId, currentUserId) {
+  const { transaction } = require('../../database');
+  return transaction(async (tx) => {
+    const found = await tx(
+      `SELECT u.id, u.name, u.is_active, u.is_deleted, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+       WHERE u.id = $1 AND u.restaurant_id = $2 FOR UPDATE OF u`,
+      [userId, restaurantId]
+    );
+    const u = found.rows[0];
+    if (!u || u.is_deleted) throw { code: 'NOT_FOUND', error: 'Staff member not found.' };
+    if (userId === currentUserId) throw { code: 'FORBIDDEN', error: 'You cannot delete your own account.' };
+    if (u.role_is_system && u.is_active) {
+      const others = await tx(
+        `SELECT COUNT(*)::int AS n FROM users x JOIN roles r ON r.id = x.role_id
+         WHERE x.restaurant_id = $1 AND r.is_system = TRUE AND x.is_active = TRUE AND x.id <> $2`,
+        [restaurantId, userId]
+      );
+      if (others.rows[0].n === 0) throw { code: 'LAST_MANAGER', error: 'This is the last active Manager and cannot be deleted.' };
+    }
+    const history = await repository.hasHistory(tx, userId);
+    await tx(`DELETE FROM sessions WHERE user_id = $1`, [userId]);
+    if (history) {
+      await tx(`UPDATE users SET is_active = FALSE, is_deleted = TRUE, deleted_at = NOW() WHERE id = $1`, [userId]);
+    } else {
+      await tx(`DELETE FROM users WHERE id = $1`, [userId]);
+    }
+    return { id: userId, name: u.name, roleName: u.role_name, archived: history };
+  }).then((r) => { clearSessionsForUser(userId); return r; });
+}
+
+// Does this name's username belong to a removed (archived) person?
+async function archivedUsernameClash(restaurantId, name) {
+  const base = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'user';
+  const res = await query(
+    `SELECT 1 FROM users WHERE restaurant_id = $1 AND is_deleted = TRUE AND username LIKE $2 LIMIT 1`,
+    [restaurantId, base + '@%']
+  );
+  return res.rows.length > 0;
+}
+
+module.exports = { listStaff, createStaff, updateStaff, previewUsername, deleteStaff, archivedUsernameClash };

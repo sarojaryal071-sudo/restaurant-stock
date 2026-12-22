@@ -27,7 +27,7 @@ async function requireRole(restaurantId, roleId) {
 async function listRoles(restaurantId) {
   const res = await query(
     `SELECT r.id, r.name, r.description, r.is_system AS "isSystem",
-            (SELECT COUNT(*)::int FROM users u WHERE u.role_id = r.id) AS "memberCount"
+            (SELECT COUNT(*)::int FROM users u WHERE u.role_id = r.id AND u.is_deleted = FALSE) AS "memberCount"
      FROM roles r WHERE r.restaurant_id = $1
      ORDER BY r.is_system DESC, lower(r.name) ASC`,
     [restaurantId]
@@ -76,7 +76,7 @@ async function renameRole(restaurantId, roleId, name) {
 async function deleteRole(restaurantId, roleId) {
   const role = await requireRole(restaurantId, roleId);
   if (role.is_system) fail('FORBIDDEN', 'The Manager role cannot be deleted.');
-  const cnt = await query(`SELECT COUNT(*)::int AS n FROM users WHERE role_id = $1`, [role.id]);
+  const cnt = await query(`SELECT COUNT(*)::int AS n FROM users WHERE role_id = $1 AND is_deleted = FALSE`, [role.id]);
   if (cnt.rows[0].n > 0) {
     fail('ROLE_IN_USE', `${cnt.rows[0].n} staff ${cnt.rows[0].n === 1 ? 'member has' : 'members have'} this role. Move them to another role first.`);
   }

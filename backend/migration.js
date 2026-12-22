@@ -513,6 +513,8 @@ async function runMigrations() {
     await tx(`ALTER TABLE role_permissions ALTER COLUMN role DROP NOT NULL`);
     await tx(`CREATE UNIQUE INDEX IF NOT EXISTS role_permissions_roleid_uq ON role_permissions (role_id, module, permission) WHERE role_id IS NOT NULL`);
     await tx(`CREATE INDEX IF NOT EXISTS users_role_id_idx ON users (role_id)`);
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE`);
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
 
     for (const rest of restaurants.rows) {
       const restId = rest.id;

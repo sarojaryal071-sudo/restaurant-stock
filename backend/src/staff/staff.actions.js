@@ -50,11 +50,42 @@ async function update(req, res) {
 async function usernamePreview(req, res) {
   try {
     const username = await service.previewUsername(req.auth.restaurantId, req.query.name);
-    res.json({ ok: true, username });
+    const archivedClash = await service.archivedUsernameClash(req.auth.restaurantId, req.query.name);
+    res.json({ ok: true, username, archivedClash });
   } catch (err) {
     console.error('username preview error:', err);
     res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
   }
 }
 
-module.exports = { list, create, update, usernamePreview };
+async function remove(req, res) {
+  try {
+    const r = await service.deleteStaff(req.auth.restaurantId, req.params.id, req.auth.userId);
+    await logActivity(req.auth.restaurantId, req.auth.userId, r.archived ? 'STAFF_ARCHIVED' : 'STAFF_DELETED',
+      `Staff ${r.archived ? 'archived' : 'deleted'}: "${r.name}" (${r.roleName || 'no role'}), ${r.archived ? 'had recorded history' : 'no history'}`,
+      { entity: 'user', entityId: r.id, changes: [{ field: 'status', from: 'active', to: r.archived ? 'archived' : 'deleted' }] });
+    res.json({ ok: true, archived: r.archived });
+  } catch (err) {
+    if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
+    console.error('staff delete error:', err);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
+// Does this staff member have recorded history? (decides the confirm wording)
+async function historyCheck(req, res) {
+  try {
+    const { query } = require('../../database');
+    const r = await query(`SELECT id FROM users WHERE id = $1 AND restaurant_id = $2 AND is_deleted = FALSE`, [req.params.id, req.auth.restaurantId]);
+    if (!r.rows.length) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Staff member not found.' });
+    const repo = require('./staff.repository');
+    const { transaction } = require('../../database');
+    const has = await transaction((tx) => repo.hasHistory(tx, req.params.id));
+    res.json({ ok: true, hasHistory: has });
+  } catch (err) {
+    console.error('staff history error:', err);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
+module.exports = { list, create, update, usernamePreview, remove, historyCheck };

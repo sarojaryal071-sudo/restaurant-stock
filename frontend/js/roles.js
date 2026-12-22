@@ -258,6 +258,7 @@ async function openStaffEditModal(id, name, active, roleId) {
   document.getElementById('staffEditName').value = name;
   document.getElementById('staffEditPin').value = '';
   document.getElementById('staffEditActive').checked = active;
+  document.getElementById('staffEditDelete').classList.toggle('hidden', !can('staff', 'edit'));
   const sel = document.getElementById('staffEditRole');
   sel.innerHTML = roleOptionsHtml(roleId);
   openCentredModal(document.getElementById('staffEditModalOverlay'));
@@ -332,6 +333,28 @@ document.getElementById('staffEditConfirm').addEventListener('click', async () =
   } else {
     send();
   }
+});
+
+document.getElementById('staffEditDelete').addEventListener('click', async () => {
+  const id = editingStaffId;
+  if (!id) return;
+  const name = document.getElementById('staffEditName').value.trim() || 'this person';
+  let has = false;
+  try { has = (await api.staffHistory(id)).hasHistory; } catch (e) { toast(e.message, true); return; }
+  const note = has ? '<div class="field-help" style="margin-top:var(--space-2);">They have recorded activity, so they will be archived: they can no longer log in and disappear from this list, but their name stays in history, reports and the Activity Log.</div>' : '';
+  openConfirm('Delete staff?', `Delete <strong>${escapeHtml(name)}</strong>? This cannot be undone.${note}`, async () => {
+    try {
+      await api.deleteStaff(id);
+      toast('Staff deleted.');
+      clearSessionCache(CACHE_KEYS.staff);
+      cachedStaffData = null;
+      closeCentredModal(document.getElementById('staffEditModalOverlay'));
+      editingStaffId = null;
+      showStaffManagementDetail();
+    } catch (e) {
+      toast(e.message || 'Could not delete staff.', true);
+    }
+  }, 'Delete');
 });
 
 window.showPermissionsDetail = showPermissionsDetail;

@@ -187,6 +187,8 @@ const api = {
   listStaff: () => apiCall('GET', '/staff'),
   createStaff: (name, pin, roleId) => apiCall('POST', '/staff', { name, pin, roleId }),
   staffUsernamePreview: (name) => apiCall('GET', '/staff/username-preview?name=' + encodeURIComponent(name)),
+  deleteStaff: (id) => apiCall('DELETE', `/staff/${id}`),
+  staffHistory: (id) => apiCall('GET', `/staff/${id}/history`),
   listRoles: () => apiCall('GET', '/roles'),
   createRole: (name, copyFromRoleId) => apiCall('POST', '/roles', { name, copyFromRoleId }),
   renameRole: (id, name) => apiCall('PATCH', `/roles/${id}`, { name }),
