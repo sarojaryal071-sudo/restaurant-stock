@@ -52,7 +52,6 @@ function renderRecipes() {
     card.dataset.categoryId = r.categoryId || '';
     root.appendChild(card);
   });
-  renderRecipeKindBar();
   renderRecipeCategoryBar();
   document.getElementById('recipesEmptyHero').classList.toggle('show', recipeState.recipes.length === 0);
   applyRecipeSearch();
@@ -539,10 +538,9 @@ function applyRecipeSearch() {
   root.querySelectorAll('.cat-card').forEach(card => {
     const nm = card.dataset.recipeName || '';
     const cid = card.dataset.categoryId || '';
-    const inCat = f === 'all' || (f === 'none' ? !cid : cid === f);
-    const kf = recipeState.kindFilter || 'all';
-    const inKind = kf === 'all' || card.dataset.kind === (kf === 'preps' ? 'prep' : 'drink');
-    const m = inCat && inKind && (!q || nm.includes(q));
+    const isPrep = card.dataset.kind === 'prep';
+    const inCat = f === 'all' || (f === 'preps' ? isPrep : (!isPrep && (f === 'none' ? !cid : cid === f)));
+    const m = inCat && (!q || nm.includes(q));
     card.classList.toggle('is-empty-search', !m);
     if (m) any = true;
   });
@@ -825,34 +823,23 @@ rmf.addEventListener('click', async () => {
 // ---------------------------------------------------------------
 // Recipe categories (user-managed): filter chips, select, modals
 // ---------------------------------------------------------------
-function renderRecipeKindBar() {
-  const bar = document.getElementById('recipeKindBar');
-  if (!bar) return;
-  if (!recipeState.recipes.some(r => r.kind === 'prep')) { bar.innerHTML = ''; recipeState.kindFilter = 'all'; return; }
-  const cur = recipeState.kindFilter || 'all';
-  bar.innerHTML = [['all', 'All'], ['drinks', 'Drinks'], ['preps', 'Preps']].map(([k, l]) =>
-    `<button type="button" class="chip${cur === k ? ' active' : ''}" data-kind="${k}">${l}</button>`).join('');
-  bar.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
-    recipeState.kindFilter = b.dataset.kind;
-    renderRecipeKindBar();
-    applyRecipeSearch();
-  }));
-}
-
 function renderRecipeCategoryBar() {
   const bar = document.getElementById('recipeCategoryBar');
   if (!bar) return;
   const cats = recipeState.categories;
-  const uncategorised = recipeState.recipes.filter(r => !r.categoryId).length;
-  if (!cats.length && !can('recipes', 'create')) { bar.innerHTML = ''; return; }
-  if (recipeState.filter !== 'all' && recipeState.filter !== 'none' && !cats.some(c => c.id === recipeState.filter)) {
+  const drinks = recipeState.recipes.filter(r => r.kind !== 'prep');
+  const prepCount = recipeState.recipes.length - drinks.length;
+  const uncategorised = drinks.filter(r => !r.categoryId).length;
+  if (!cats.length && !prepCount && !can('recipes', 'create')) { bar.innerHTML = ''; return; }
+  if (recipeState.filter !== 'all' && recipeState.filter !== 'none' && !(recipeState.filter === 'preps' && prepCount) && !cats.some(c => c.id === recipeState.filter)) {
     recipeState.filter = 'all';
   }
   const chip = (key, label, n) =>
     `<button class="chip${recipeState.filter === key ? ' active' : ''}" data-filter="${escapeHtml(key)}" type="button">${escapeHtml(label)} <span class="chip-count">${n}</span></button>`;
   let html = chip('all', 'All', recipeState.recipes.length);
-  cats.forEach(c => { html += chip(c.id, c.name, recipeState.recipes.filter(r => r.categoryId === c.id).length); });
+  cats.forEach(c => { html += chip(c.id, c.name, drinks.filter(r => r.categoryId === c.id).length); });
   if (cats.length && uncategorised) html += chip('none', 'Uncategorised', uncategorised);
+  if (prepCount) html += chip('preps', 'Preps', prepCount);
   if (can('recipes', 'edit') || can('recipes', 'create')) {
     html += '<button class="btn btn-ghost btn-small" id="recipeManageCategoriesBtn" type="button">Manage categories</button>';
   }
