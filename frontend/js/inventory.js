@@ -300,7 +300,8 @@ function renderItemRowOrig(c, it) {
         remaining.className = 'qty-remaining';
         remaining.classList.add('hidden');
         qtyWrap.appendChild(qe);
-        qtyWrap.appendChild(remaining);
+        // The breakdown lives under the item name so it can never change the controls' width.
+        ne.insertBefore(remaining, ne.querySelector('.was-link'));
   const pb = document.createElement('button');
   pb.className = 'qty-btn plus';
   pb.setAttribute('aria-label', 'Increase');
@@ -348,6 +349,7 @@ function renderItemRowOrig(c, it) {
   row.appendChild(ne);
   row.appendChild(ctrls);
   if (mnb) row.appendChild(mnb);
+  else { const sp = document.createElement('span'); sp.className = 'item-menu-spacer'; sp.setAttribute('aria-hidden', 'true'); row.appendChild(sp); }
   renderElsewhereBadge(row, it);
   return row;
 }

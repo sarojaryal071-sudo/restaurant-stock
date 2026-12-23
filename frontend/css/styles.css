@@ -4842,3 +4842,15 @@ details[open] > .config-group-label::after {
 .ft-custom-wrap { display: grid; gap: var(--space-1); min-width: 0; }
 .ft-hint:empty { display: none; }
 .ft-stepper .btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Counting rows: [-] value [+] and the menu column sit at the same x on every row.
+   Name column flexes (min-width 0); the breakdown line lives under the name. */
+.item-row .item-name { overflow-wrap: anywhere; }
+.qty-controls { flex: 0 0 auto; }
+.qty-wrap { width: clamp(72px, 20vw, 110px); min-width: 0; flex: 0 0 auto; }
+.qty-wrap .qty-value.qty-input {
+  width: 100%; min-width: 0; box-sizing: border-box; min-height: var(--tap);
+  font-size: max(16px, clamp(1rem, 3.2vw, 1.2rem)); font-variant-numeric: tabular-nums; text-align: center;
+}
+.item-name .qty-remaining:not(.hidden) { display: block; margin-top: 2px; text-align: left; white-space: normal; }
+.item-menu-spacer { width: 28px; height: 28px; flex: 0 0 auto; }
