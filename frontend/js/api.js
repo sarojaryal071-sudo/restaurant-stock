@@ -217,9 +217,9 @@ const api = {
           if (recipeId) payload.recipeId = recipeId;
           return apiCall('POST', '/pos/sales/mappings', payload);
         },
-        applySalesImport: (fileHash, periodStart, periodEnd, items) => apiCall('POST', '/pos/sales/import/apply', { fileHash, periodStart, periodEnd, items }, 'json', UPLOAD_TIMEOUT_MS),
+        applySalesImport: (fileHash, periodStart, periodEnd, items, confirmDuplicate) => apiCall('POST', '/pos/sales/import/apply', { fileHash, periodStart, periodEnd, items, confirmDuplicate: confirmDuplicate === true }, 'json', UPLOAD_TIMEOUT_MS),
         getSalesImportHistory: () => apiCall('GET', '/pos/sales/import/history'),
-        getSalesImportOverlaps: (from, to) => apiCall('GET', `/pos/sales/import/overlaps?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+        getSalesImportOverlaps: (from, to, probe) => apiCall('GET', `/pos/sales/import/overlaps?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` + (probe ? `&lineHash=${encodeURIComponent(probe.lineHash)}&fileHash=${encodeURIComponent(probe.fileHash || '')}&count=${probe.count}&totalQty=${probe.totalQty}` : '')),
         updateSalesImportPeriod: (id, from, to) => apiCall('POST', `/pos/sales/import/${id}/period`, { from, to }),
         cancelSalesImport: (id) => apiCall('POST', `/pos/sales/import/${id}/cancel`, {})};
 

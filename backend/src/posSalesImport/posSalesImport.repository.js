@@ -289,11 +289,11 @@ async function importExists(restaurantId, fileHash) {
  *   3. otherwise - normal stock-unit sale; quantitySold is deducted
  *      directly against the item's stock unit.
  */
-async function applyImport(tx, importId, restaurantId, userId, items, fileHash, periodStart, periodEnd) {
+async function applyImport(tx, importId, restaurantId, userId, items, fileHash, periodStart, periodEnd, fingerprint = null) {
   await tx(
-    `INSERT INTO sales_imports (id, restaurant_id, imported_by, source, period_start, period_end, file_hash, sales_date_from, sales_date_to)
-     VALUES ($1, $2, $3, 'flatpay', $4::date, $5::date, $6, $4::date, $5::date)`,
-    [importId, restaurantId, userId, periodStart, periodEnd, fileHash]
+    `INSERT INTO sales_imports (id, restaurant_id, imported_by, source, period_start, period_end, file_hash, sales_date_from, sales_date_to, content_fingerprint)
+     VALUES ($1, $2, $3, 'flatpay', $4::date, $5::date, $6, $4::date, $5::date, $7)`,
+    [importId, restaurantId, userId, periodStart, periodEnd, fileHash, fingerprint]
   );
   // A report covers a date range; each line is stamped with the range end
   // (noon UTC, so the calendar date is stable in every timezone).
@@ -518,9 +518,30 @@ function ymd(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// ACTIVE imports that are the same report: same fingerprint or file, or - for older
+// imports without a fingerprint - same period + line count + total quantity.
+async function findDuplicateImport(db, restaurantId, { fingerprint, fileHash, from, to, count, totalQty }) {
+  const res = await db(
+    `SELECT si.id, si.created_at, si.sales_date_from, si.sales_date_to, u.name AS imported_by_name
+     FROM sales_imports si
+     LEFT JOIN users u ON u.id = si.imported_by
+     WHERE si.restaurant_id = $1 AND si.status = 'active'
+       AND ( si.content_fingerprint = $2
+          OR ($3::text IS NOT NULL AND si.file_hash = $3 AND si.sales_date_from = $4::date AND si.sales_date_to = $5::date)
+          OR (si.content_fingerprint IS NULL AND si.sales_date_from = $4::date AND si.sales_date_to = $5::date
+              AND (SELECT COUNT(*) FROM pos_sales p WHERE p.sales_import_id = si.id) = $6
+              AND ABS((SELECT COALESCE(SUM(p.quantity), 0) FROM pos_sales p WHERE p.sales_import_id = si.id) - $7::numeric) < 0.0001) )
+     ORDER BY si.created_at DESC LIMIT 1`,
+    [restaurantId, fingerprint, fileHash || null, from, to, count, totalQty]
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return { importId: r.id, importedAt: r.created_at, dateFrom: ymd(r.sales_date_from), dateTo: ymd(r.sales_date_to), importedByName: r.imported_by_name || null };
+}
+
 async function findOverlappingImports(restaurantId, from, to, excludeId) {
   const res = await query(
-    `SELECT si.id, si.sales_date_from, si.sales_date_to, u.name AS imported_by_name
+    `SELECT si.id, si.created_at, si.sales_date_from, si.sales_date_to, u.name AS imported_by_name
      FROM sales_imports si
      LEFT JOIN users u ON u.id = si.imported_by
      WHERE si.restaurant_id = $1 AND si.status = 'active'
@@ -532,6 +553,7 @@ async function findOverlappingImports(restaurantId, from, to, excludeId) {
   );
   return res.rows.map(r => ({
     importId: r.id,
+    importedAt: r.created_at,
     dateFrom: ymd(r.sales_date_from),
     dateTo: ymd(r.sales_date_to),
     importedByName: r.imported_by_name || null
@@ -546,7 +568,7 @@ async function updateImportPeriod(restaurantId, importId, from, to) {
     );
     if (!cur.rows.length) return null;
     await tx(
-      `UPDATE sales_imports SET sales_date_from = $1::date, sales_date_to = $2::date, period_start = $1::date, period_end = $2::date
+      `UPDATE sales_imports SET content_fingerprint = NULL, sales_date_from = $1::date, sales_date_to = $2::date, period_start = $1::date, period_end = $2::date
        WHERE id = $3 AND restaurant_id = $4`,
       [from, to, importId, restaurantId]
     );
@@ -654,6 +676,7 @@ module.exports = {
   deductLineTx,
   cancelImport,
   findOverlappingImports,
+  findDuplicateImport,
   updateImportPeriod,
   ymd,
   listImports,

@@ -2,6 +2,9 @@
 
 let salesDetected = null;
 let salesOverlaps = [];
+let salesDuplicate = null;      // same report already imported (active)
+let salesProbe = null;          // report fingerprint inputs from the preview
+let salesDupConfirmed = false;  // only the checkbox sets this
 
 // Sales dates are plain calendar dates (YYYY-MM-DD), shown in the browser's locale.
 function formatSalesDate(ymd, withYear) {
@@ -28,30 +31,57 @@ function salesPeriodValid() {
     && salesPeriodStart <= salesPeriodEnd && salesPeriodEnd <= salesTodayPlusOne();
 }
 
+function salesCanApply() {
+  return salesPeriodValid() && (!salesDuplicate || salesDupConfirmed);
+}
 function updateApplyButtonState() {
   const btn = document.getElementById('applySalesBtn');
-  if (btn) btn.disabled = !salesPeriodValid();
+  if (btn) btn.disabled = !salesCanApply();
+}
+function salesWhen(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return `${formatSalesDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 function renderSalesOverlapNotice() {
   const box = document.getElementById('salesOverlapNotice');
   if (!box) return;
-  if (!salesOverlaps.length) { box.innerHTML = ''; return; }
-  box.innerHTML = salesOverlaps.map(o =>
-    `<div class="sales-state-box" style="margin-top:var(--space-2);">Another active import covers ${escapeHtml(formatSalesRange(o.dateFrom, o.dateTo))}${o.importedByName ? ' (imported by ' + escapeHtml(o.importedByName) + ')' : ''}. You can still import this report.</div>`
+  let html = '';
+  if (salesDuplicate) {
+    const d = salesDuplicate;
+    html += `<div class="dup-box" role="alert">
+      <b>This exact report was already imported on ${escapeHtml(salesWhen(d.importedAt))}${d.importedByName ? ' by ' + escapeHtml(d.importedByName) : ''} (period ${escapeHtml(formatSalesRange(d.dateFrom, d.dateTo))}).</b>
+      <label class="dup-confirm"><input type="checkbox" id="salesDupConfirm" ${salesDupConfirmed ? 'checked' : ''}> <span>Import anyway, I understand stock will be deducted again</span></label>
+      <button class="btn btn-ghost btn-small" type="button" id="salesDupHistory">Open Import history</button>
+    </div>`;
+  }
+  html += salesOverlaps.map(o =>
+    `<div class="warn-box overlap-box">Another active import with different content covers ${escapeHtml(formatSalesRange(o.dateFrom, o.dateTo))}${o.importedByName ? ', imported by ' + escapeHtml(o.importedByName) : ''}${o.importedAt ? ' on ' + escapeHtml(salesWhen(o.importedAt)) : ''}. You can still import this report.</div>`
   ).join('');
+  box.innerHTML = html;
+  const cb = document.getElementById('salesDupConfirm');
+  if (cb) cb.addEventListener('change', () => { salesDupConfirmed = cb.checked; updateApplyButtonState(); });
+  const hb = document.getElementById('salesDupHistory');
+  if (hb) hb.addEventListener('click', () => {
+    const sec = document.getElementById('salesImportBatchesSection');
+    if (sec) { sec.open = true; sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
 }
 
 let salesOverlapTimer = null;
 function refreshSalesOverlaps() {
   clearTimeout(salesOverlapTimer);
   salesOverlapTimer = setTimeout(async () => {
-    if (!salesPeriodValid()) { salesOverlaps = []; renderSalesOverlapNotice(); return; }
+    if (!salesPeriodValid()) { salesOverlaps = []; salesDuplicate = null; renderSalesOverlapNotice(); updateApplyButtonState(); return; }
     try {
-      const r = await api.getSalesImportOverlaps(salesPeriodStart, salesPeriodEnd);
+      const r = await api.getSalesImportOverlaps(salesPeriodStart, salesPeriodEnd, salesProbe);
       salesOverlaps = (r && r.overlaps) || [];
-    } catch (e) { salesOverlaps = []; }
+      salesDuplicate = (r && r.duplicate) || null;
+    } catch (e) { salesOverlaps = []; salesDuplicate = null; }
+    if (!salesDuplicate) salesDupConfirmed = false;
     renderSalesOverlapNotice();
+    updateApplyButtonState();
   }, 250);
 }
 
@@ -203,6 +233,9 @@ async function handleSalesFileSelect(e) {
     salesPeriodEnd = data.periodEnd;
     salesDetected = data.detectedPeriod || null;
     salesOverlaps = data.overlaps || [];
+    salesDuplicate = data.duplicate || null;
+    salesProbe = data.probe || null;
+    salesDupConfirmed = false;
     salesItems = data.items;
     renderSalesPreview();
   } catch (err) {
@@ -422,7 +455,7 @@ function renderSalesPreview() {
   });
 
   html += '</tbody></table>';
-  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${!salesPeriodValid() ? 'disabled' : ''}>Import</button>`;
+  html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${!salesCanApply() ? 'disabled' : ''}>Import</button>`;
   previewDiv.innerHTML = html;
   wireSalesPeriodInputs();
 
@@ -502,7 +535,7 @@ function renderSalesPreview() {
   const applyBtn = document.getElementById('applySalesBtn');
   if (applyBtn) {
     applyBtn.addEventListener('click', async () => {
-      if (!salesPeriodValid()) return;
+      if (!salesCanApply()) return;
 
       applyBtn.disabled = true;
       applyBtn.textContent = 'Applying…';
@@ -517,8 +550,10 @@ function renderSalesPreview() {
             recipeId: it.recipeId || undefined,
             sourceProductName: it.sourceProductName,
             quantitySold: it.quantitySold,
-            unit: it.type === 'inventory' ? (it.unit || null) : null
-          }))
+            unit: it.type === 'inventory' ? (it.unit || null) : null,
+            reportUnit: it.reportUnit || null
+          })),
+          salesDuplicate && salesDupConfirmed
         );
 
         toast(applyRes && applyRes.waiting
@@ -530,6 +565,9 @@ function renderSalesPreview() {
         salesPeriodEnd = null;
         salesDetected = null;
         salesOverlaps = [];
+        salesDuplicate = null;
+        salesProbe = null;
+        salesDupConfirmed = false;
         salesItems = [];
         document.getElementById('salesCsvFile').value = '';
         renderSalesPreview();

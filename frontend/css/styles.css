@@ -4854,3 +4854,14 @@ details[open] > .config-group-label::after {
 }
 .item-name .qty-remaining:not(.hidden) { display: block; margin-top: 2px; text-align: left; white-space: normal; }
 .item-menu-spacer { width: 28px; height: 28px; flex: 0 0 auto; }
+
+/* Sales import: exact duplicate (red) and same-date different content (amber) */
+.dup-box {
+  margin: var(--space-2) 0; padding: var(--space-3);
+  border: 1px solid var(--danger); background: rgba(224, 70, 70, 0.1);
+  border-radius: var(--radius-field); color: var(--paper); font-size: var(--fs-sm);
+  display: grid; gap: var(--space-2); overflow-wrap: anywhere;
+}
+.dup-confirm { display: flex; gap: var(--space-2); align-items: flex-start; min-height: var(--tap); cursor: pointer; }
+.dup-confirm input { width: 22px; height: 22px; flex: 0 0 auto; margin-top: 2px; }
+.overlap-box { border-radius: var(--radius-field); background: rgba(212, 160, 55, 0.12); }

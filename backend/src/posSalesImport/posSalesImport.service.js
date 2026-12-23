@@ -7,6 +7,7 @@ const path = require('path');
 const { detectPeriod, isValidDateString } = require('./salesPeriod');
 const { logActivity } = require('../audit/audit.service');
 const settingsService = require('../settings/settings.service');
+const fp = require('./fingerprint');
 
 /**
  * Normalize a header value for safe column-name matching.
@@ -563,9 +564,16 @@ async function previewSalesTimed(restaurantId, file, tm) {
   const detectedPeriod = parsed.xlsxPeriod
     ? { from: parsed.xlsxPeriod.from, to: parsed.xlsxPeriod.to, ambiguous: false, source: 'xlsx-cells' }
     : detectPeriod(parsed.metaTexts || [], (section && section.dateFormat) || 'auto');
-  const overlaps = detectedPeriod.from && detectedPeriod.to
-    ? await tm.step('overlaps', () => repository.findOverlappingImports(restaurantId, detectedPeriod.from, detectedPeriod.to))
-    : [];
+  items.forEach((it, i) => { it.reportUnit = parsed[i].unit || null; });
+  const probe = {
+    lineHash: fp.lineHash(parsed.map(p => ({ name: p.productName, quantity: p.quantity, unit: p.unit }))),
+    ...fp.summary(parsed.map(p => ({ quantity: p.quantity }))),
+    fileHash
+  };
+  const found = detectedPeriod.from && detectedPeriod.to
+    ? await tm.step('overlaps', () => checkImport(restaurantId, detectedPeriod.from, detectedPeriod.to, probe))
+    : { duplicate: null, overlaps: [] };
+  const overlaps = found.overlaps;
 
   return {
     fileHash,
@@ -573,8 +581,22 @@ async function previewSalesTimed(restaurantId, file, tm) {
     periodEnd: detectedPeriod.to,
     detectedPeriod,
     overlaps,
+    duplicate: found.duplicate,
+    probe,
     items
   };
+}
+
+// Exact duplicate (same report already imported) and, separately, other imports
+// overlapping the dates. Cancelled imports never count.
+async function checkImport(restaurantId, from, to, probe, db = query) {
+  const duplicate = probe ? await repository.findDuplicateImport(db, restaurantId, {
+    fingerprint: fp.fingerprint(restaurantId, from, to, probe.lineHash),
+    fileHash: probe.fileHash, from, to, count: probe.count, totalQty: probe.totalQty
+  }) : null;
+  const overlaps = (await repository.findOverlappingImports(restaurantId, from, to))
+    .filter(o => !duplicate || o.importId !== duplicate.importId);
+  return { duplicate, overlaps };
 }
 
 /**
@@ -595,13 +617,24 @@ async function applySalesImport(
   fileHash,
   periodStart,
   periodEnd,
-  items
+  items,
+  confirmDuplicate = false
 ) {
   const tm = makeTimer('sales-apply');
   if (!Array.isArray(items) || items.length === 0) {
     throw { code: 'VALIDATION_ERROR', error: 'items array is required.' };
   }
   validatePeriod(periodStart, periodEnd);
+
+  // Content fingerprint from what the request actually carries (never trusted from the client).
+  const fpLines = items.map(it => ({
+    name: it.sourceProductName || it.productName || it.product_name || '',
+    quantity: parseFloat(it.quantitySold || it.quantity),
+    unit: it.reportUnit
+  }));
+  const fingerprintHex = fp.fingerprint(restaurantId, periodStart, periodEnd, fp.lineHash(fpLines));
+  const sum = fp.summary(fpLines);
+  let duplicateOverridden = null;
 
   const resolvedItems = [];
 
@@ -695,19 +728,18 @@ async function applySalesImport(
   let summary = { applied: 0, waiting: 0, changes: [] };
 
   await transaction(async tx => {
-    const dup = await tx(
-      `SELECT id
-       FROM sales_imports
-       WHERE restaurant_id = $1 AND file_hash = $2`,
-      [restaurantId, fileHash]
-    );
-
-    if (dup.rows.length > 0) {
+    // Serialise concurrent imports of the same report, then re-check inside the transaction.
+    await tx(`SELECT pg_advisory_xact_lock(hashtext($1))`, [restaurantId + ':' + fingerprintHex]);
+    const dup = await repository.findDuplicateImport(tx, restaurantId, {
+      fingerprint: fingerprintHex, fileHash, from: periodStart, to: periodEnd, count: sum.count, totalQty: sum.totalQty
+    });
+    if (dup && confirmDuplicate !== true) {
       throw {
         code: 'SALES_IMPORT_ALREADY_EXISTS',
-        error: 'This sales report has already been imported.'
+        error: 'This exact report was already imported' + (dup.importedByName ? ' by ' + dup.importedByName : '') + ' (' + dup.dateFrom + ' to ' + dup.dateTo + '). Nothing was changed.'
       };
     }
+    duplicateOverridden = dup;
 
     summary = await tm.step('applyImport', () => repository.applyImport(
       tx,
@@ -717,10 +749,17 @@ async function applySalesImport(
       resolvedItems,
       fileHash,
       periodStart,
-      periodEnd
+      periodEnd,
+      fingerprintHex
     ));
   });
   tm.done();
+
+  if (duplicateOverridden) {
+    await logActivity(restaurantId, userId, 'SALES_IMPORT_DUPLICATE',
+      `Imported a duplicate report for ${periodStart} - ${periodEnd}`,
+      { entity: 'salesImport', entityId: importId, extra: { periodFrom: periodStart, periodTo: periodEnd, duplicateOf: duplicateOverridden.importId } });
+  }
 
   await logActivity(restaurantId, userId, 'SALES_IMPORT_APPLIED',
     `Sales import applied: ${resolvedItems.length} ${resolvedItems.length === 1 ? 'line' : 'lines'}, period ${periodStart} - ${periodEnd}`,
@@ -804,6 +843,11 @@ function validatePeriod(from, to) {
   }
 }
 
+async function findOverlapsAndDuplicate(restaurantId, from, to, probe) {
+  validatePeriod(from, to);
+  return checkImport(restaurantId, from, to, probe);
+}
+
 async function findOverlaps(restaurantId, from, to, excludeId) {
   validatePeriod(from, to);
   return repository.findOverlappingImports(restaurantId, from, to, excludeId);
@@ -844,6 +888,8 @@ module.exports = {
   listSalesImports,
   summariseSalesImports,
   findOverlaps,
+  findOverlapsAndDuplicate,
+  checkImport,
   updateImportPeriod,
   saveProductMapping,
   resolveProductsNow,

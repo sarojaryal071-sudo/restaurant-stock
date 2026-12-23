@@ -570,6 +570,11 @@ async function runMigrations() {
         UNIQUE(restaurant_id, file_hash)
       );
     `);
+    // Duplicate detection looks at ACTIVE imports only, so the same file can be
+    // re-imported after a cancel: file_hash is no longer unique.
+    await tx(`ALTER TABLE sales_imports DROP CONSTRAINT IF EXISTS sales_imports_restaurant_id_file_hash_key;`);
+    await tx(`CREATE INDEX IF NOT EXISTS idx_sales_imports_file_hash ON sales_imports (restaurant_id, file_hash);`);
+    await tx(`ALTER TABLE sales_imports ADD COLUMN IF NOT EXISTS content_fingerprint TEXT;`);
 
         // =================================================================
     // POS Sales table (aggregate sales summaries)

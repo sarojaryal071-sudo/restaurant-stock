@@ -18,7 +18,7 @@ const AL_ACTION_NAMES = {
   CREATE_TAX_RATE: 'Tax rate created', UPDATE_TAX_RATE: 'Tax rate updated', DELETE_TAX_RATE: 'Tax rate deleted',
   SAVE_PRODUCT_MAPPING: 'Product mapping saved',
   SALES_IMPORT_APPLIED: 'Sales import applied', CANCEL_SALES_IMPORT: 'Sales import cancelled',
-  SALES_IMPORT_DATE_EDITED: 'Sales import date edited',
+  SALES_IMPORT_DATE_EDITED: 'Sales import date edited', SALES_IMPORT_DUPLICATE: 'Duplicate report imported',
   CREATE_PURCHASE: 'Purchase recorded', EDIT_PURCHASE: 'Purchase edited', CANCEL_PURCHASE: 'Purchase cancelled',
   CREATE_RECIPE: 'Recipe created', UPDATE_RECIPE: 'Recipe updated', DELETE_RECIPE: 'Recipe deleted',
   RECIPE_CATEGORY_CHANGED: 'Recipe category changed',

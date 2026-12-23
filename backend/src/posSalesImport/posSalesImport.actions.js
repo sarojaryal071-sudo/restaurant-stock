@@ -67,7 +67,7 @@ async function saveMapping(req, res) {
 async function apply(req, res) {
   try {
     const { restaurantId, userId } = req.auth;
-    const { fileHash, periodStart, periodEnd, items } = req.body;
+    const { fileHash, periodStart, periodEnd, items, confirmDuplicate } = req.body;
 
     if (!fileHash || !Array.isArray(items) || items.length === 0) {
       return res.json({
@@ -83,7 +83,8 @@ async function apply(req, res) {
       fileHash,
       periodStart,
       periodEnd,
-      items
+      items,
+      confirmDuplicate === true
     );
 
     res.json({ ok: true, applied: result.applied, waiting: result.waiting });
@@ -126,6 +127,11 @@ async function history(req, res) {
 async function overlaps(req, res) {
   try {
     const { from, to, excludeId } = req.query;
+    if (req.query.lineHash) {   // preview re-check after the period was edited
+      const probe = { lineHash: String(req.query.lineHash), fileHash: req.query.fileHash || null, count: parseInt(req.query.count, 10) || 0, totalQty: Number(req.query.totalQty) || 0 };
+      const r = await service.findOverlapsAndDuplicate(req.auth.restaurantId, from, to, probe);
+      return res.json({ ok: true, overlaps: r.overlaps, duplicate: r.duplicate });
+    }
     const list = await service.findOverlaps(req.auth.restaurantId, from, to, excludeId || null);
     res.json({ ok: true, overlaps: list });
   } catch (err) {
