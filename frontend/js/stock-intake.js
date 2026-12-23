@@ -257,7 +257,10 @@ function purchaseQs(extra) {
 async function loadPurchaseRegister() {
   const container = document.getElementById('stockIntakeContainer');
   if (!container) return;
-  if (!purchaseView) container.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
+  // The header and period bar draw first and independently of the data request.
+  renderPurchaseShell(true);
+  const listEl = document.getElementById('purchaseList');
+  if (listEl) listEl.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
   try {
     await loadPackagesIfNeeded();
     if (periodIsMonthList(purchasePeriod, false)) {
@@ -271,7 +274,7 @@ async function loadPurchaseRegister() {
     }
     renderPurchaseRegister();
   } catch (e) {
-    container.innerHTML = `<div class="empty-state show"><div>Could not load purchase history. ${escapeHtml(e.message)}</div></div>`;
+    periodShowError(document.getElementById('purchaseList'), 'purchases', e, 'GET /stock-intake', () => { purchaseView = null; loadPurchaseRegister(); });
   }
 }
 
@@ -378,9 +381,10 @@ function wirePurchaseCards(container) {
   });
 }
 
-function renderPurchaseRegister() {
+function renderPurchaseShell(force) {
   const container = document.getElementById('stockIntakeContainer');
-  if (!container || !purchaseView) return;
+  if (!container) return;
+  if (!force && document.getElementById('purchaseList')) return;
   container.innerHTML = `
     <div class="purchase-register-toolbar">
       <div>
@@ -393,6 +397,12 @@ function renderPurchaseRegister() {
   const addPurchaseBtn = document.getElementById('addPurchaseBtn');
   if (addPurchaseBtn) addPurchaseBtn.addEventListener('click', openAddPurchaseModal);
   renderSimpleToolbar(document.getElementById('purchasePeriodBar'), purchasePeriod, () => { purchaseView = null; loadPurchaseRegister(); });
+}
+
+function renderPurchaseRegister() {
+  const container = document.getElementById('stockIntakeContainer');
+  if (!container || !purchaseView) return;
+  renderPurchaseShell(false);
   const list = document.getElementById('purchaseList');
   const dayOf = (i) => toDateOnly(i.purchaseDate) || (i.createdAt ? i.createdAt.slice(0, 10) : '');
   if (purchaseView.months) {
@@ -405,7 +415,7 @@ function renderPurchaseRegister() {
           const d = await apiCall('GET', '/stock-intake?month=' + month);
           el.innerHTML = purchaseGroupsHtml(d.intakes || []) || '<div class="sales-state-box">No purchases.</div>';
           wirePurchaseCards(el);
-        } catch (e) { el.innerHTML = `<div class="sales-state-box">Could not load. ${escapeHtml(e.message)}</div>`; }
+        } catch (e) { periodShowError(el, 'purchases', e, 'GET /stock-intake?month', () => { purchaseView = null; loadPurchaseRegister(); }); }
       }
     });
   } else if (!purchaseView.intakes.length) {

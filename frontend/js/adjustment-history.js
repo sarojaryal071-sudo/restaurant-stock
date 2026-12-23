@@ -17,7 +17,7 @@ async function renderAdjustmentHistory() {
     host.innerHTML = `<details class="sales-block" id="ahDetails">
       <summary class="sales-block-summary"><span class="sales-block-text"><span class="sales-block-title">Stock adjustments</span>
         <span class="sales-block-desc">Every stock count change. A mistake can be reversed; nothing is ever deleted.</span></span>
-        <span class="sales-block-badge" id="ahBadge">0</span></summary>
+        <span class="sales-block-badge" id="ahBadge">-</span></summary>
       <div class="sales-block-body"><div id="ahPeriodBar"></div><div class="sr-table-wrap" id="ahList"></div>
         <div class="sr-footer" id="ahFooter"><div class="sr-pager"><div class="sr-pager-nav">
           <button class="btn btn-ghost btn-small" id="ahPrev" type="button">Previous</button>
@@ -63,11 +63,13 @@ async function loadAdjustmentHistory() {
   renderSimpleToolbar(document.getElementById('ahPeriodBar'), ahPeriod, reload);
   const monthList = periodIsMonthList(ahPeriod, false);
   document.getElementById('ahFooter').style.display = monthList ? 'none' : '';
+  periodSetBadge('ahBadge', null);
+  list.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
   try {
     if (monthList) {
       const d = await apiCall('GET', '/inventory/adjustments?' + periodParams(ahPeriod, false, new URLSearchParams({ summary: 'months' })));
       const months = d.months || [];
-      document.getElementById('ahBadge').textContent = months.reduce((n, m) => n + m.changes, 0);
+      periodSetBadge('ahBadge', months.reduce((n, m) => n + m.changes, 0));
       renderMonthAccordion(list, months, ahPeriod, {
         empty: 'No stock adjustments yet.',
         summary: (m) => `<b>${m.changes}</b> change${m.changes === 1 ? '' : 's'} · ${m.corrections} correction${m.corrections === 1 ? '' : 's'} · ${m.reversals} reversal${m.reversals === 1 ? '' : 's'}`,
@@ -80,7 +82,7 @@ async function loadAdjustmentHistory() {
     const d = await apiCall('GET', '/inventory/adjustments?' + periodParams(ahPeriod, false, new URLSearchParams({ page: ahState.page, pageSize: ahState.pageSize })));
     ahState.total = d.total || 0;
     const pages = Math.max(1, Math.ceil(ahState.total / ahState.pageSize));
-    document.getElementById('ahBadge').textContent = ahState.total;
+    periodSetBadge('ahBadge', ahState.total);
     document.getElementById('ahPageInfo').textContent = `Page ${ahState.page} of ${pages}`;
     document.getElementById('ahPrev').disabled = ahState.page <= 1;
     document.getElementById('ahNext').disabled = ahState.page >= pages;
@@ -88,7 +90,8 @@ async function loadAdjustmentHistory() {
     if (rows.length) { list.innerHTML = ahRowsHtml(rows); ahWire(list, rows); }
     else { list.innerHTML = periodEmptyHtml(ahPeriod); wirePeriodEmpty(list, ahPeriod, reload); }
   } catch (e) {
-    list.innerHTML = `<div class="sales-state-box">Could not load stock adjustments. ${escapeHtml(e.message)}</div>`;
+    periodSetBadge('ahBadge', null);
+    periodShowError(list, 'stock adjustments', e, 'GET /inventory/adjustments', () => loadAdjustmentHistory());
   }
 }
 

@@ -186,7 +186,7 @@ function showSalesDetail() {
           <span class="sales-block-title">Import history</span>
           <span class="sales-block-desc">Sales reports imported so far, with their dates. Edit a date or cancel an import here.</span>
         </span>
-        <span class="sales-block-badge" id="importHistoryBadge">0</span>
+        <span class="sales-block-badge" id="importHistoryBadge">-</span>
       </summary>
       <div class="sales-block-body" id="salesImportBatchesContent"></div>
     </details>
@@ -661,7 +661,7 @@ async function loadSalesImportHistory() {
           try {
             const r = await apiCall('GET', '/pos/sales/import/history?month=' + month);
             renderSalesImportHistory(r.imports || [], el);
-          } catch (e) { el.innerHTML = `<div class="sales-state-box">Could not load. ${escapeHtml(e.message)}</div>`; }
+          } catch (e) { periodShowError(el, 'sales imports', e, 'GET /pos/sales/import/history?month', () => loadSalesImportHistory()); }
         }
       });
       return;
@@ -671,7 +671,8 @@ async function loadSalesImportHistory() {
     renderSalesImportHistory(imports, list);
     if (!imports.length) { list.innerHTML = periodEmptyHtml(importPeriod); wirePeriodEmpty(list, importPeriod, reload); }
   } catch (err) {
-    container.innerHTML = `<div class="sales-state-box">Could not load sales import history. ${escapeHtml(err.message)}</div>`;
+    periodSetBadge('importHistoryBadge', null);
+    periodShowError(document.getElementById('impList') || container, 'sales imports', err, 'GET /pos/sales/import/history', reload);
   }
 }
 

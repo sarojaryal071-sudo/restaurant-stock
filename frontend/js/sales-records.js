@@ -47,7 +47,7 @@ function srBlockHeader(title, desc, badgeId) {
       <span class="sales-block-title">${title}</span>
       <span class="sales-block-desc">${desc}</span>
     </span>
-    <span class="sales-block-badge" id="${badgeId}">0</span>
+    <span class="sales-block-badge" id="${badgeId}">-</span>
   </summary>`;
 }
 
@@ -318,7 +318,9 @@ async function reloadSalesRecords() {
     srLoaded = true;
   } catch (e) {
     if (seq !== srRequestSeq) return;
-    wrap.innerHTML = `<div class="sales-state-box">Could not load sales records. ${escapeHtml(e.message)}</div>`;
+    periodSetBadge('srBadge', null);
+    const tot = document.getElementById('srTotals'); if (tot) tot.textContent = '-';
+    periodShowError(wrap, 'sales records', e, 'GET /pos/sales/records', () => reloadSalesRecords());
   }
 }
 

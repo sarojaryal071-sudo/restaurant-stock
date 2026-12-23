@@ -174,7 +174,8 @@ async function loadActivityLog() {
     document.getElementById('alTotals').textContent = `${alState.total} entr${alState.total === 1 ? 'y' : 'ies'}`;
   } catch (e) {
     if (seq !== alSeq) return;
-    wrap.innerHTML = `<div class="sales-state-box">Could not load the activity log. ${escapeHtml(e.message)}</div>`;
+    const tot = document.getElementById('alTotals'); if (tot) tot.textContent = '-';
+    periodShowError(wrap, 'the activity log', e, 'GET /audit/logs', () => loadActivityLog());
   }
 }
 
