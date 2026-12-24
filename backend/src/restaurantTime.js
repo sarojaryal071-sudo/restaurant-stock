@@ -29,4 +29,6 @@ function addDays(ymd, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-module.exports = { getTimezone, todayYmd, addDays };
+function clearCache(restaurantId) { if (restaurantId) cache.delete(restaurantId); else cache.clear(); }
+
+module.exports = { getTimezone, todayYmd, addDays, clearCache };

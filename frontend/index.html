@@ -4,6 +4,18 @@
 <head>
   <meta charset="UTF-8">
   <script>
+    // Unknown paths (for example /admin) show the 404 page in place: no redirect, nothing about what exists.
+    (function () {
+      var seg = location.pathname.split('/').pop();
+      if (seg && seg !== 'index.html' && seg.indexOf('.') === -1) {
+        var home = location.pathname.replace(/[^\/]*$/, '') || '/';
+        document.open();
+        document.write('<!DOCTYPE html><html lang="en" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found</title><link rel="stylesheet" href="' + home + 'css/styles.css"></head><body><main class="pf-notfound"><h1>404 - Page not found</h1><p>The page you are looking for does not exist or may have moved.</p><a class="btn btn-gold" href="' + home + '">Go to Stock Counter</a></main></body></html>');
+        document.close();
+      }
+    })();
+  </script>
+  <script>
     // Resolve and stamp the theme before first paint, so there is no
     // flash of the wrong theme. Stored preference wins; otherwise the
     // OS preference decides. Never touches the backend.
@@ -39,7 +51,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=17be7ae2">
+  <link rel="stylesheet" href="css/styles.css?v=b13c6c44">
 </head>
 
 <body>
@@ -93,6 +105,7 @@
   <div id="contextMenu"></div>
 
   <div id="app" class="hidden">
+    <div id="announceBanner" class="announce hidden"></div>
 
     <header class="app-header">
       <div class="header-row">
@@ -656,12 +669,14 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
+  <div id="platformRoot" class="hidden"></div>
+
   <script src="js/utils.js?v=787aca87"></script>
   <script src="js/state.js?v=acd2425f"></script>
   <script src="js/api.js?v=d374e73a"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
   <script src="js/modals.js?v=0fd7e46e"></script>
-  <script src="js/navigation.js?v=376d6356"></script>
+  <script src="js/navigation.js?v=ad44b8b0"></script>
   <script src="js/inventory.js?v=b092a752"></script>
   <script src="js/inventory-config.js?v=9a0fbf5f"></script>
   <script src="js/packages.js?v=dcf2cd2e"></script>
@@ -675,10 +690,12 @@
   <script src="js/activity-log.js?v=3fc0b61d"></script>
   <script src="js/reports.js?v=9f179ef5"></script>
   <script src="js/roles.js?v=549646bc"></script>
-  <script src="js/settings.js?v=b3d888ef"></script>
-  <script src="js/auth.js?v=174bae24"></script>
+  <script src="js/settings.js?v=059f9330"></script>
+  <script src="js/support.js?v=b66c84dd"></script>
+  <script src="js/platform-admin.js?v=cfdec273"></script>
+  <script src="js/auth.js?v=0ca308b7"></script>
   <script src="js/session.js?v=a002ba02"></script>
-  <script src="js/app.js?v=ee5c7e15"></script>
+  <script src="js/app.js?v=fe18af1d"></script>
 </body>
 
 </html>

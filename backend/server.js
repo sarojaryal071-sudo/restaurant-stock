@@ -4,7 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
-const { login, logout, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
+const { login, logout, changePin, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
 const requirePermission = require('./src/middleware/requirePermission');
 const inventory = require('./inventory');
 const recipes = require('./recipes');
@@ -57,6 +57,8 @@ app.use(cors({
 app.use(compression());
 
 app.use(express.json());
+// Platform error log (dormant unless PLATFORM_ADMIN_ENABLED=true): records 5xx responses only, never bodies/headers/tokens.
+if (process.env.PLATFORM_ADMIN_ENABLED === 'true') app.use(require('./src/platform/errors').capture);
 
 // ---------------------------------------------------------------
 // Health endpoint – now includes permissions for session restoration
@@ -72,7 +74,7 @@ app.get('/api/health', async (req, res) => {
       const session = await validateSession(token);
       if (session) {
         const userRes = await pool.query(
-          `SELECT u.id, u.name, u.username, u.role, u.role_id, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+          `SELECT u.id, u.name, u.username, u.role, u.role_id, u.must_change_pin, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
            FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`, [session.userId]);
         const user = userRes.rows[0] || null;
         if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
@@ -86,7 +88,9 @@ app.get('/api/health', async (req, res) => {
           initialized: true,
           user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
-          permissions
+          permissions,
+          ...(user && user.must_change_pin ? { mustChangePin: true } : {}),
+          ...(await require('./src/support/extras').forSession(session.restaurantId, permissions))
         });
       } else {
         return res.json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
@@ -105,7 +109,7 @@ app.get('/api/getConfig', async (req, res) => {
   try {
     const settingRes = await pool.query(`SELECT value FROM settings WHERE key = 'requireAuth'`);
     const requireAuthSetting = settingRes.rows.length > 0 ? settingRes.rows[0].value : 'false';
-    if (requireAuthSetting !== 'true') {
+    if (process.env.NODE_ENV !== 'production' && requireAuthSetting !== 'true') {
       const restRes = await pool.query(`SELECT display_name, name FROM restaurants ORDER BY created_at LIMIT 1`);
       const name = restRes.rows.length > 0
         ? (restRes.rows[0].display_name || restRes.rows[0].name || 'Stock Counter')
@@ -122,6 +126,12 @@ app.get('/api/getConfig', async (req, res) => {
 // Auth routes (no action parameter)
 // ---------------------------------------------------------------
 app.post('/api/login', login);
+
+// Platform admin (dormant: with PLATFORM_ADMIN_ENABLED not "true" no platform route exists at all).
+if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+  app.use('/api/platform', require('./src/platform/routes'));
+  app.use('/api/support', require('./src/support/routes'));
+}
 
 // ---------------------------------------------------------------
 // Configuration endpoint – public (units, adjustment reasons)
@@ -161,6 +171,7 @@ app.get('/api/config', async (req, res) => {
   }
 });
 app.post('/api/logout', logout);
+app.post('/api/change-pin', (req, res, next) => requireAuth(req, res, () => changePin(req, res).catch(next)));
 // Keep-alive: requireAuth refreshes the session; force the write so it always lands.
 app.post('/api/session/touch', requireAuth, (req, res) => {
   if (req.sessionToken) touchSession(req.sessionToken, 0, true);
@@ -644,6 +655,7 @@ app.patch('/api/staff/:id', (req, res, next) => {
 // ---------------------------------------------------------------
 app.use((err, req, res, next) => {
   console.error(err);
+  res.locals.platformError = err;
   res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message || 'Internal server error' });
 });
 
@@ -652,13 +664,16 @@ const PORT = process.env.PORT || 3000;
 async function start() {
   try {
     await runMigrations();
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
+    require('./src/support/hub').attach(server, { cors: { origin: allowedOrigins, credentials: true } });
   } catch (err) {
     console.error('Failed to start server:', err);
     process.exit(1);
   }
 }
 
-start();
+if (require.main === module) start();
+
+module.exports = { app, start };

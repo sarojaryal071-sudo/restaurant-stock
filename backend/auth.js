@@ -170,9 +170,15 @@ async function login(req, res) {
   const { username, pin } = req.body;
   if (!username || !pin) return res.json({ ok: false, code: 'INVALID_PIN', error: 'Username and PIN are required.' });
 
+  // Platform admin credentials (dormant unless PLATFORM_ADMIN_ENABLED=true). A restaurant PIN is 4-6 digits, so a longer
+  // secret can only be an admin password: that path always answers, with the same failure for every wrong case.
+  if (process.env.PLATFORM_ADMIN_ENABLED === 'true' && String(pin).length >= 12) {
+    return require('./src/platform/platformAuth').tryLogin(req, res);
+  }
+
   const hash = hashPin(pin);
   const userRes = await query(
-      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id,
+      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM users u
        LEFT JOIN roles r ON r.id = u.role_id
@@ -185,6 +191,12 @@ async function login(req, res) {
   }
 
   const user = userRes.rows[0];
+  if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+    const st = await query(`SELECT status FROM restaurants WHERE id = $1`, [user.restaurant_id]);
+    if (st.rows[0] && st.rows[0].status === 'suspended') {
+      return res.json({ ok: false, code: 'RESTAURANT_SUSPENDED', error: 'This restaurant account is suspended. Please contact support.' });
+    }
+  }
   const role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
   const roleName = user.role_name || (role === 'manager' ? 'Manager' : 'Staff');
 
@@ -216,7 +228,9 @@ async function login(req, res) {
     token,
           user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName },
     permissions,
-    restaurant
+    restaurant,
+    ...(user.must_change_pin ? { mustChangePin: true } : {}),
+    ...(await require('./src/support/extras').forSession(user.restaurant_id, permissions))
   });
 }
 
@@ -226,6 +240,7 @@ async function login(req, res) {
 async function logout(req, res) {
   const token = req.body.token || req.query.token;
   if (token) {
+    if (process.env.PLATFORM_ADMIN_ENABLED === 'true') require('./src/support/hub').disconnectToken(token);
     await deleteSession(token);
     await query(
       `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)
@@ -240,6 +255,8 @@ async function logout(req, res) {
 // Middleware: requireAuth
 // -------------------------------------------------------------------
 async function getRequireAuthSetting() {
+  // Fail CLOSED in production: whatever the stored value is (missing, 'false', garbage), a token is required.
+  if (process.env.NODE_ENV === 'production') return 'true';
   const now = Date.now();
   if (settingCache.value !== null && (now - settingCache.cachedAt) < CACHE_TTL_MS) {
     return settingCache.value;
@@ -274,17 +291,19 @@ async function requireAuth(req, res, next) {
   const now = Date.now();
   const expired = (res) => res.status(401).json({ ok: false, code: 'SESSION_EXPIRED', error: 'Signed out after ' + sessionIdleMinutes + ' minutes of inactivity.' });
   let session = sessionCache.get(token);
+  let mustChangePin = false;
 
   // A cached entry that looks idle-expired may just be stale (another
   // instance refreshed it): re-read the database before deciding.
   if (session && isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); session = null; }
 
   if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
-    const liveRes = await query(`SELECT is_active, role_id FROM users WHERE id = $1`, [session.userId]);
+    const liveRes = await query(`SELECT is_active, role_id, must_change_pin FROM users WHERE id = $1`, [session.userId]);
     if (liveRes.rows.length === 0 || !liveRes.rows[0].is_active) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
+    mustChangePin = liveRes.rows[0].must_change_pin === true;
     // A role change made on another server instance is picked up here.
     if ((liveRes.rows[0].role_id || null) !== (session.roleId || null)) {
       sessionCache.delete(token);
@@ -293,7 +312,7 @@ async function requireAuth(req, res, next) {
   }
   if (!session || (now - session.cachedAt) >= CACHE_TTL_MS) {
     const result = await query(
-      `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id,
+      `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id, u.must_change_pin,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -309,6 +328,7 @@ async function requireAuth(req, res, next) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
+    mustChangePin = row.must_change_pin === true;
     const lastMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : now;
     if (isIdleExpired(lastMs, now)) { sessionCache.delete(token); return expired(res); }
     const isMgr = row.role_id ? row.role_is_system === true : row.role === 'manager';
@@ -321,6 +341,11 @@ async function requireAuth(req, res, next) {
     sessionCache.set(token, session);
   }
   if (isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); return expired(res); }
+
+  // A temporary PIN (set by the platform admin) must be replaced before anything else works.
+  if (mustChangePin && String(req.originalUrl || '').split('?')[0] !== '/api/change-pin') {
+    return res.json({ ok: false, code: 'PIN_CHANGE_REQUIRED', error: 'Choose a new PIN to continue.' });
+  }
 
   // The single place a session is refreshed: user-driven requests only.
   if (!isBackgroundRequest(req)) touchSession(token, session.lastActivityMs);
@@ -338,7 +363,24 @@ async function requireAuth(req, res, next) {
   next();
 }
 
+// POST /api/change-pin  { currentPin, newPin }  (requireAuth; also the only call allowed while a PIN change is required)
+async function changePin(req, res) {
+  const { currentPin, newPin } = req.body || {};
+  const { assertPin } = require('./src/pin');
+  try { assertPin(newPin); } catch (e) { return res.json({ ok: false, ...e }); }
+  if (!req.auth.userId) return res.json({ ok: false, code: 'FORBIDDEN', error: 'Not available.' });
+  if (String(newPin) === String(currentPin)) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Choose a PIN different from the current one.' });
+  const r = await query(`UPDATE users SET password_hash = $1, must_change_pin = FALSE WHERE id = $2 AND password_hash = $3 AND is_active = TRUE RETURNING id`,
+    [hashPin(String(newPin)), req.auth.userId, hashPin(String(currentPin == null ? '' : currentPin))]);
+  if (!r.rows.length) return res.json({ ok: false, code: 'INVALID_PIN', error: 'The current PIN you entered is incorrect.' });
+  clearSessionCache(req.sessionToken);
+  await query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'PIN_CHANGED', 'User changed their PIN', $2, $3, NOW())`,
+    [uuidv4(), req.auth.userId, req.auth.restaurantId]).catch(() => {});
+  res.json({ ok: true });
+}
+
 module.exports = {
+  changePin,
   sessionIdleMinutes,
   isIdleExpired,
   shouldWriteTouch,

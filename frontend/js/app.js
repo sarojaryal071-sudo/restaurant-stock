@@ -26,6 +26,7 @@ async function init() {
     if (h && h.restaurant) {
       userPermissions = h.permissions || loadPermissions();
       savePermissions(userPermissions);
+      if (typeof supportInit === 'function') supportInit(h);
       applyBranding(h.restaurant);
       if (h.user && h.user.name) document.getElementById('brandSub').textContent = h.user.name;
       // Bug A fix: a plain reload with a still-valid stored token lands
@@ -33,6 +34,7 @@ async function init() {
       // be set here too, or a reload can never find its own draft.
       setDraftIdentity(h.user && h.user.id, h.restaurant && h.restaurant.id);
       window.currentUserId = (h.user && h.user.id) || null;
+      if (h.mustChangePin) { document.getElementById('loadingScreen').classList.add('fade-out'); await requirePinChange(null); }
       document.getElementById('loadingText').textContent = 'Preparing your workspace…';
       try {
         await preloadWorkspace();

@@ -11,6 +11,7 @@ async function loadSettings() {
 }
 
 function showSettingsMenu() {
+  if (typeof supportLeave === 'function') supportLeave();
   settingsSubPage = 'menu';
   const container = document.getElementById('settingsContainer');
   if (!container) return;
@@ -35,6 +36,10 @@ function showSettingsMenu() {
     sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
   }
 
+  if (supportState.enabled && can('support', 'use')) {
+    sections.push({ key: 'support', title: 'Help and feedback', icon: '💬', desc: 'Contact support and read replies' });
+  }
+
   if (can('reports', 'view')) {
     sections.push({ key: 'reports', title: 'Reports', icon: '📊', desc: 'Sales, stock movement and waste' });
   }
@@ -46,7 +51,7 @@ function showSettingsMenu() {
       <button class="cat-header">
         <div class="settings-menu-icon">${sec.icon}</div>
         <div class="cat-title-wrap" style="flex:1; text-align:left;">
-          <div class="cat-name">${escapeHtml(sec.title)}</div>
+          <div class="cat-name">${escapeHtml(sec.title)}${sec.key === 'support' ? ' <span class="sup-dot sup-menu-dot' + (supportState.unread > 0 ? '' : ' hidden') + '" aria-label="New reply"></span>' : ''}</div>
           <div class="settings-menu-desc">${escapeHtml(sec.desc)}</div>
         </div>
         <svg class="cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
@@ -58,6 +63,7 @@ function showSettingsMenu() {
 }
 
 function showSettingsDetail(sectionKey) {
+  if (sectionKey !== 'support' && typeof supportLeave === 'function') supportLeave();
   settingsSubPage = sectionKey;
   const container = document.getElementById('settingsContainer');
   if (!container) return;
@@ -70,7 +76,8 @@ function showSettingsDetail(sectionKey) {
     taxRates: 'Tax Rates',
     servingUnits: 'Serving units',
     staff: 'Staff Management',
-    permissions: 'Staff Permissions'
+    permissions: 'Staff Permissions',
+    support: 'Help and feedback'
   };
   const title = titles[sectionKey] || sectionKey;
   const descriptions = {
@@ -82,7 +89,8 @@ function showSettingsDetail(sectionKey) {
     taxRates: 'Manage tax rates and assign them to categories.',
     servingUnits: 'The units sales are counted in. Used in the import preview and on items.',
     staff: 'Create and manage staff accounts and their active status.',
-    permissions: 'Control what staff members are allowed to do.'
+    permissions: 'Control what staff members are allowed to do.',
+    support: 'Send feedback, report a problem or ask a question. Replies appear here.'
   };
   container.innerHTML = `
     <button class="btn btn-ghost btn-small" id="settingsBackBtn" style="margin-bottom:var(--space-3);">
@@ -117,6 +125,8 @@ function showSettingsDetail(sectionKey) {
     showStaffManagementDetail();
   } else if (sectionKey === 'permissions') {
     showPermissionsDetail();
+  } else if (sectionKey === 'support') {
+    showSupportDetail();
   }
 }
 
