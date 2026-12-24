@@ -386,3 +386,29 @@
 }
 @media (min-width: 768px) and (max-width: 1099px) { #platformRoot .pf-thread-ctl { grid-template-columns: repeat(2, minmax(0, 1fr)); } #platformRoot .pf-msgs { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
 #platformRoot .pf-composer-foot .btn, #platformRoot .pf-annform .btn { flex: none; width: auto; justify-self: start; }
+
+/* ---------- Health expandable rows, audit, presets ---------- */
+#platformRoot .pf-chev { display: inline-block; width: 16px; margin-right: 6px; vertical-align: -3px; transition: transform .15s; transform: rotate(-90deg); color: var(--paper-dim); }
+#platformRoot .pf-chev svg { width: 16px; height: 16px; } #platformRoot .pf-chev.open { transform: rotate(0); }
+#platformRoot .pf-expand td { background: var(--charcoal-0); padding: 14px 18px 18px; }
+#platformRoot .pf-expand[hidden] { display: none; }
+#platformRoot .pf-expand-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: 12px; }
+#platformRoot .pf-expand-grid .pf-card { margin: 0; }
+#platformRoot .pf-hcards .pf-card { margin-bottom: var(--space-2); }
+#platformRoot .pf-nowrap { white-space: nowrap; }
+#platformRoot .pf-details { max-width: 340px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+#platformRoot .pf-compact td { padding-top: 9px; padding-bottom: 9px; }
+.pf-modal-wide { width: min(760px, 100%); }
+.pf-modal .pf-table-wrap { max-height: 46vh; }
+@media (max-width: 767px) { #platformRoot .pf-expand-grid { grid-template-columns: 1fr; } }
+
+#platformRoot .pf-why { min-width: 210px; }
+#platformRoot .pf-table .pf-name { white-space: nowrap; }
+#platformRoot .pf-check input { accent-color: var(--gold); width: 20px; height: 20px; }
+@media (min-width: 768px) {
+  #platformRoot .pf-toolbar .pf-searchbox input { width: 100%; }
+  #platformRoot .pf-toolbar .pf-searchbox.pf-sm { flex: 0 1 220px; }
+}
+#platformRoot .pf-modal.pf-modal-wide { width: 100%; max-width: 760px; }
+#platformRoot .pf-why { min-width: 150px; max-width: 220px; }
+#platformRoot .pf-table.pf-health th, #platformRoot .pf-table.pf-health td { padding-left: 10px; padding-right: 10px; }
