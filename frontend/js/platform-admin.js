@@ -174,7 +174,22 @@
   function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
 
   const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, settings: renderSettings, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
+  // Screen change = new page, new item on the same page (restaurant, conversation) or a tab switch: start at the top and put focus on the title.
+  // A refresh, a filter or a modal closing calls go() with the same page/arg and no tab flag, so it keeps the scroll position.
+  let lastArg, forceTop = false;
+  const wantTop = () => { forceTop = true; };
+  function toTop() {
+    window.scrollTo(0, 0);
+    [document.scrollingElement, document.documentElement, document.body, root(), main(), main() && main().parentElement].forEach(e => { if (e) e.scrollTop = 0; });
+  }
+  function focusTitle() {
+    const h = main() && main().querySelector('.pf-h1'); if (!h) return;
+    h.setAttribute('tabindex', '-1'); try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); }
+  }
   function go(p, arg) {
+    const top = p !== page || arg !== lastArg || forceTop; forceTop = false; lastArg = arg;
+    if (top) toTop();
+    const keepY = top ? 0 : window.scrollY;     // the skeleton shrinks the page for a moment; put the reader back where they were
     if (window.PfCharts) PfCharts.hideTip();
     page = p;
     if (p !== 'communication') leaveLive();
@@ -182,7 +197,7 @@
     root().querySelectorAll('[data-p]').forEach(b => b.classList.toggle('active', b.dataset.p === p));
     setCrumbs(p === 'dashboard' ? [['Home', 'dashboard'], ['Dashboard']] : [['Home', 'dashboard'], [(NAV.find(n => n[0] === p) || [0, p])[1]]]);
     main().innerHTML = '<div class="pf-skel" aria-busy="true"><i></i><i></i><i></i></div>';
-    (PAGES[p] || renderSoon)(arg).catch(e => { main().innerHTML = errorBox(e.message, () => go(p, arg)); wireRetry(); });
+    (PAGES[p] || renderSoon)(arg).then(() => { if (page !== p) return; if (top) { toTop(); focusTitle(); } else if (keepY) window.scrollTo(0, keepY); }).catch(e => { main().innerHTML = errorBox(e.message, () => go(p, arg)); wireRetry(); });
   }
   let retryFn = null;
   const errorBox = (m, fn) => { retryFn = fn; return `<div class="sales-state-box">${esc(m)} <button class="btn btn-ghost btn-small" id="pfRetry" type="button">Retry</button></div>`; };
@@ -255,7 +270,7 @@
       empty + kpis + charts +
       `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Finance">${[['restaurants', 'Restaurants'], ['invoices', 'Invoices'], ['expenses', 'Expenses']].map(t => `<button type="button" role="tab" data-ft="${t[0]}" aria-selected="${fm.tab === t[0]}">${t[1]}</button>`).join('')}</div><div id="pfFinBody"></div>`;
     document.getElementById('fmMonth').addEventListener('change', (e) => { fm.month = e.target.value; fm.inv.page = 1; go('finance'); });
-    main().querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fm.tab = b.dataset.ft; go('finance'); }));
+    main().querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fm.tab = b.dataset.ft; wantTop(); go('finance'); }));
     const st = document.getElementById('pfFinStart'); if (st) st.addEventListener('click', () => { fm.tab = 'restaurants'; go('finance'); });
     const drawChart = () => {
       const k = fm.months, cut = (a) => a.slice(-k), labels = cut(tr.labels);
@@ -523,7 +538,7 @@
     if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
     if (unl) unl.addEventListener('click', () => actUnlock(id, reload));
     const rs0 = document.getElementById('pfReset'); if (rs0) rs0.addEventListener('click', () => actReset(id));
-    rowClicks(main(), '.pf-conv', (r) => { pendingThread = r.dataset.t; cf.restaurantId = ''; cf.status = ''; commTab = 'conversations'; go('communication'); });
+    rowClicks(main(), '.pf-conv', (r) => { pendingThread = r.dataset.t; cf.restaurantId = ''; cf.status = ''; commTab = 'conversations'; wantTop(); go('communication'); });
   }
 
   // ---------------- modals (existing .modal-overlay / .modal-card pattern) ----------------
@@ -851,7 +866,7 @@
         <section class="pf-card pf-msgthread" id="commBody" aria-live="polite"></section>
       </div>`;
     document.getElementById('cTabC').addEventListener('click', () => { commTab = 'conversations'; go('communication'); });
-    document.getElementById('cTabA').addEventListener('click', () => { commTab = 'announcements'; go('communication'); });
+    document.getElementById('cTabA').addEventListener('click', () => { commTab = 'announcements'; wantTop(); go('communication'); });
     if (commTab === 'announcements') { openTicket = null; document.getElementById('pfMsgs').classList.add('pf-announce-mode'); return renderAnnouncements(); }
     placeholderThread();
     return renderTicketList();
@@ -890,6 +905,7 @@
     const t = r.ticket; openTicket = id;
     const body = document.getElementById('commBody'); if (!body) return;
     document.getElementById('pfMsgs').classList.add('pf-has-thread');
+    if (!quiet) { toTop(); const th = document.getElementById('commBody'); if (th) th.scrollTop = 0; }
     document.querySelectorAll('.pf-conv-row').forEach(b => { if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
     const wasNote = quiet && document.getElementById('tInternal') ? document.getElementById('tInternal').value === '1' : false;
@@ -984,7 +1000,7 @@
     if (has('settings.platform')) tabs.push(['platform', 'Platform']);
     if (!tabs.some(t => t[0] === setTab)) setTab = tabs[0][0];
     main().innerHTML = pagehead('Settings') + `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Settings">${tabs.map(t => `<button type="button" role="tab" data-tab="${t[0]}" aria-selected="${setTab === t[0]}">${esc(t[1])}</button>`).join('')}</div><div id="pfSetBody"></div>`;
-    main().querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { setTab = b.dataset.tab; go('settings'); }));
+    main().querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { setTab = b.dataset.tab; wantTop(); go('settings'); }));
     const body = document.getElementById('pfSetBody');
     if (setTab === 'team') return renderTeam(body);
     if (setTab === 'account') return renderAccount(body);

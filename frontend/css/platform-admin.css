@@ -485,3 +485,5 @@ body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; }
 @media (max-width: 1100px) { #platformRoot .pf-inv-t th:nth-child(5), #platformRoot .pf-inv-t td:nth-child(5) { display: none; } }
 #platformRoot .bottom-nav-btn span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 @media (max-width: 420px) { #platformRoot .bottom-nav-btn { min-width: 0; padding-left: 0; padding-right: 0; } #platformRoot .bottom-nav-btn span { font-size: 0.62rem; } }
+
+#platformRoot .pf-h1:focus { outline: none; }
