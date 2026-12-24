@@ -272,7 +272,32 @@ function showSalesReportDetail() {
     <label class="field-label" for="srDateFormat">Sales report date format</label>
     <select class="field-select" id="srDateFormat">${opts.map(o => `<option value="${o[0]}"${o[0] === cur ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
     <div class="field-help">In Auto, a date that cannot be misread (such as 25/12/2025) is read directly; an ambiguous one (such as 05/06/2026) asks you to choose when you import.</div>
+    <div class="field-label" style="margin-top:var(--space-4);">Ignore these words when matching</div>
+    <div class="chip-row" id="srIgnoreChips" style="flex-wrap:wrap;"></div>
+    <div style="display:flex;gap:var(--space-2);margin-top:var(--space-2);">
+      <input class="field-input" id="srIgnoreInput" type="text" maxlength="30" placeholder="Add a word" autocomplete="off" style="flex:1;min-width:0;">
+      <button class="btn btn-ghost" id="srIgnoreAdd" type="button" style="min-height:var(--tap);">Add</button>
+    </div>
+    <div class="field-help">Words left out of both the sales report name and your item names before they are compared, such as a prefix your POS adds. Matching still needs all other words to be the same.</div>
+    <label class="dup-confirm" style="margin-top:var(--space-3);"><input type="checkbox" id="srReadSize" ${(settingsData && settingsData.salesReport && settingsData.salesReport.readSizeFromName === false) ? '' : 'checked'}>
+      <span>Read serving size from product names</span></label>
+    <div class="field-help">A size written in the name, such as "12 cl" or "0,33 l", is used as the serving size, so one item can cover several sizes.</div>
   `;
+  let ignoreWords = ((settingsData && settingsData.salesReport && settingsData.salesReport.ignoreWords) || []).slice();
+  const drawIgnore = () => {
+    const box = document.getElementById('srIgnoreChips');
+    box.innerHTML = ignoreWords.map((w, i) => `<button type="button" class="chip" data-i="${i}" aria-label="Remove ${escapeHtml(w)}">${escapeHtml(w)} &times;</button>`).join('') || '<span class="wait-sub">None</span>';
+    box.querySelectorAll('.chip[data-i]').forEach(b => b.addEventListener('click', () => { ignoreWords.splice(parseInt(b.dataset.i, 10), 1); drawIgnore(); }));
+  };
+  const addIgnore = () => {
+    const inp = document.getElementById('srIgnoreInput');
+    const w = inp.value.trim();
+    if (w && !ignoreWords.some(x => x.toLowerCase() === w.toLowerCase()) && ignoreWords.length < 50) ignoreWords.push(w);
+    inp.value = ''; drawIgnore();
+  };
+  document.getElementById('srIgnoreAdd').addEventListener('click', addIgnore);
+  document.getElementById('srIgnoreInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addIgnore(); } });
+  drawIgnore();
   const btn = document.createElement('button');
   btn.className = 'btn-save-premium';
   btn.textContent = 'Save Changes';
@@ -280,10 +305,12 @@ function showSalesReportDetail() {
     btn.disabled = true;
     btn.textContent = 'Saving…';
     try {
-      const payload = { dateFormat: document.getElementById('srDateFormat').value };
+      const pending = document.getElementById('srIgnoreInput').value.trim();
+      if (pending && !ignoreWords.some(x => x.toLowerCase() === pending.toLowerCase())) ignoreWords.push(pending);
+      const payload = { dateFormat: document.getElementById('srDateFormat').value, ignoreWords, readSizeFromName: document.getElementById('srReadSize').checked };
       await api.updateSettings('salesReport', payload);
       if (settingsData) settingsData.salesReport = payload;
-      toast('Sales report date format saved.');
+      toast('Sales report settings saved.');
     } catch (err) {
       toast(err.message || 'Save failed', true);
     } finally {

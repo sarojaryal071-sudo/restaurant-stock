@@ -132,6 +132,7 @@ const api = {
   login: (username, pin) => apiCall('POST', '/login', { username, pin }),
   logout: () => apiCall('POST', '/logout', {}),
   loadStock: () => apiCall('GET', '/?action=loadStock'),
+  confirmSalesNames: (confirmations) => apiCall('POST', '/pos/sales/import/confirm-names', { confirmations }),
   listServingUnits: () => apiCall('GET', '/serving-units'),
   createServingUnit: (b) => apiCall('POST', '/serving-units', b),
   updateServingUnit: (id, b) => apiCall('PUT', '/serving-units/' + id, b),

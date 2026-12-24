@@ -388,6 +388,104 @@ function formatSalesNameBreakdown(item) {
   return `x${qty} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
 }
 
+// ---- Name suggestions (never applied without a click) ----
+function salesSizeText(s) { return s ? `${s.amount} ${s.unit}` : ''; }
+
+function salesAutoNote(item) {
+  if (!item.autoMatched) return '';
+  const size = item.parsedSize ? ` &middot; ${escapeHtml(salesSizeText(item.parsedSize))}` : '';
+  return `<div class="wait-sub">Matched by words${size}${item.newSize ? ' &middot; <b>new serving size</b>' : ''}</div>`;
+}
+
+// One clear top candidate: a single suggestion, or only the first one has all its words in the POS name.
+function salesClearTop(it) {
+  if (it.matched || !it.suggestions || !it.suggestions.length) return false;
+  const [a, b] = it.suggestions;
+  return a.contained && (!b || !b.contained);
+}
+
+function salesSuggestionHtml(item, idx) {
+  const list = (item.suggestions && item.suggestions.length) ? item.suggestions
+    : (item.candidates || []).map(c => ({ ...c, size: item.parsedSize }));
+  if (!list.length) return '';
+  const size = item.parsedSize ? `<div class="wait-sub">Serving size read from the name: ${escapeHtml(salesSizeText(item.parsedSize))}</div>` : '';
+  return `<div class="sales-suggest" data-idx="${idx}" style="margin-bottom:6px;">
+    <div class="wait-sub">${item.type === 'ambiguous' ? 'Several match - choose one:' : 'Suggested:'}</div>
+    <select class="field-select sales-suggest-select" id="suggestSelect_${idx}" style="width:auto;min-width:160px;display:inline-block;padding:8px 10px;font-size:0.82rem;">
+      ${list.map((c, i) => `<option value="${i}">${escapeHtml(c.name)}${c.type === 'recipe' ? ' (recipe)' : ''}</option>`).join('')}</select>
+    ${size}
+    <button class="btn btn-gold btn-small sales-confirm-btn" data-idx="${idx}" type="button" style="min-height:44px;margin-top:4px;">Confirm</button></div>`;
+}
+
+const salesConfirmHistory = [];   // words added by confirmed names, for the "ignore this word" offer
+
+function salesWordsOf(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\d+(?:[.,]\d+)?\s*(ml|cl|dl|l|oz)(?![a-z0-9])/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+async function salesConfirm(entries) {
+  // entries: [{ idx, choice }]
+  const confirmations = entries.map(({ idx, choice }) => {
+    const it = salesItems[idx], sz = it.parsedSize;
+    return choice.type === 'recipe'
+      ? { name: it.sourceProductName, recipeId: choice.id }
+      : { name: it.sourceProductName, itemId: choice.id, salesVolume: sz ? sz.amount : null, salesVolumeUnit: sz ? sz.unit : null };
+  });
+  try {
+    await api.confirmSalesNames(confirmations);
+  } catch (e) { toast(e.message || 'Could not save the names', true); return; }
+  entries.forEach(({ idx, choice }) => {
+    const it = salesItems[idx], sz = it.parsedSize;
+    const posWords = salesWordsOf(it.sourceProductName), nameWords = new Set(salesWordsOf(choice.name));
+    salesConfirmHistory.push(posWords.filter(w => !nameWords.has(w)));
+    Object.assign(it, { matched: true, suggestions: null, candidates: null, autoMatched: false });
+    if (choice.type === 'recipe') Object.assign(it, { type: 'recipe', recipeId: choice.id, recipeName: choice.name, itemId: null, itemName: null });
+    else Object.assign(it, { type: 'inventory', itemId: choice.id, itemName: choice.name, recipeId: null, recipeName: null, unit: sz ? sz.unit : it.unit });
+  });
+  toast(entries.length === 1 ? 'Name saved - it will be remembered.' : `${entries.length} names saved - they will be remembered.`);
+  renderSalesPreview();
+  salesOfferIgnoreWord();
+}
+
+function wireSalesSuggestions(root) {
+  root.querySelectorAll('.sales-confirm-btn').forEach(btn => btn.addEventListener('click', () => {
+    const idx = parseInt(btn.dataset.idx, 10), it = salesItems[idx];
+    const list = (it.suggestions && it.suggestions.length) ? it.suggestions : (it.candidates || []);
+    const choice = list[parseInt(document.getElementById('suggestSelect_' + idx).value, 10)];
+    if (choice) salesConfirm([{ idx, choice }]);
+  }));
+  const all = document.getElementById('salesConfirmAll');
+  if (all) all.addEventListener('click', () => {
+    const entries = [];
+    salesItems.forEach((it, idx) => { if (salesClearTop(it)) entries.push({ idx, choice: it.suggestions[0] }); });
+    if (entries.length) salesConfirm(entries);
+  });
+}
+
+// After 3 confirmed names share the same extra word: offer once to ignore it from now on.
+function salesOfferIgnoreWord() {
+  const counts = new Map();
+  salesConfirmHistory.slice(-30).forEach(ws => new Set(ws).forEach(w => counts.set(w, (counts.get(w) || 0) + 1)));
+  const itemWords = new Set((state.categories || []).flatMap(c => c.items.flatMap(i => salesWordsOf(i.name))));
+  let offered = [];
+  try { offered = JSON.parse(localStorage.getItem('sc:ignoreOffered') || '[]'); } catch (e) { offered = []; }
+  const cur = (settingsData && settingsData.salesReport && settingsData.salesReport.ignoreWords) || [];
+  const word = Array.from(counts.entries()).find(([w, n]) => n >= 3 && w.length > 0 && !itemWords.has(w) && !offered.includes(w) && !cur.map(x => x.toLowerCase()).includes(w));
+  if (!word) return;
+  const w = word[0];
+  try { offered.push(w); localStorage.setItem('sc:ignoreOffered', JSON.stringify(offered.slice(-100))); } catch (e) { /* ignore */ }
+  openConfirm('Ignore this word?', `Ignore "<b>${escapeHtml(w)}</b>" when matching from now on? Your product names stay as they are.`, async () => {
+    try {
+      const base = (settingsData && settingsData.salesReport) || { dateFormat: 'auto', readSizeFromName: true };
+      const payload = { ...base, ignoreWords: cur.concat([w]) };
+      await api.updateSettings('salesReport', payload);
+      if (settingsData) settingsData.salesReport = payload;
+      toast(`"${w}" will be ignored when matching.`);
+    } catch (e) { toast(e.message || 'Could not save', true); }
+  }, 'Ignore it', 'Not now');
+}
+
 function renderSalesPreview() {
   const previewDiv = document.getElementById('salesImportPreview');
   if (!previewDiv) return;
@@ -398,6 +496,13 @@ function renderSalesPreview() {
 
   let html = buildSalesPeriodHtml();
   const waitingItems = salesItems.filter(it => !it.matched);
+  const confirmable = salesItems.filter(salesClearTop);
+  if (waitingItems.length * 2 > salesItems.length && waitingItems.some(it => (it.suggestions || []).length)) {
+    html += `<div class="warn-box"><b>First time or new names?</b> Confirm each name once - it will be remembered.
+      ${confirmable.length ? `<div style="margin-top:var(--space-2);"><button class="btn btn-gold btn-small" id="salesConfirmAll" type="button">Confirm all suggestions (${confirmable.length})</button></div>` : ''}</div>`;
+  } else if (confirmable.length) {
+    html += `<div style="margin-top:var(--space-2);"><button class="btn btn-ghost btn-small" id="salesConfirmAll" type="button">Confirm all suggestions (${confirmable.length})</button></div>`;
+  }
   const readyCount = salesItems.length - waitingItems.length;
   html += `<div class="ready-banner" style="margin-top:var(--space-2);">Ready: ${readyCount} line${readyCount === 1 ? '' : 's'}</div>`;
   if (waitingItems.length) {
@@ -421,11 +526,12 @@ function renderSalesPreview() {
         <div style="font-size:0.72rem;color:var(--paper-faint);margin-top:2px;">${formatSalesNameBreakdown(item)}</div>`;
       unitControl = escapeHtml(item.unit || '—');
     } else if (item.matched && item.type === 'inventory') {
-      resolvedTo = escapeHtml(item.itemName || '—');
+      resolvedTo = escapeHtml(item.itemName || '—') + salesAutoNote(item);
     } else if (item.matched && item.type === 'recipe') {
-      resolvedTo = escapeHtml(item.recipeName || '—');
+      resolvedTo = escapeHtml(item.recipeName || '—') + salesAutoNote(item);
     } else {
-      resolvedTo = `<select class="field-select sales-map-select" id="mapSelect_${idx}" style="width:auto;min-width:160px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildMappingOptionsHtml(item)}</select>`;
+      resolvedTo = salesSuggestionHtml(item, idx);
+      resolvedTo += `<select class="field-select sales-map-select" id="mapSelect_${idx}" style="width:auto;min-width:160px;display:inline-block;padding:8px 10px;font-size:0.82rem;">${buildMappingOptionsHtml(item)}</select>`;
       if (needsAttention) {
         resolvedTo += `<button class="btn btn-ghost btn-small sales-map-btn" data-idx="${idx}" type="button" style="margin-top:6px;min-height:44px;">Map…</button>`;
       }
@@ -462,6 +568,7 @@ function renderSalesPreview() {
   html += `<button id="applySalesBtn" class="btn btn-gold btn-small" style="margin-top:var(--space-2);" ${!salesCanApply() ? 'disabled' : ''}>Import</button>`;
   previewDiv.innerHTML = html;
   wireSalesPeriodInputs();
+  wireSalesSuggestions(previewDiv);
 
   salesItems.forEach((item, idx) => {
     const mapSelect = document.getElementById(`mapSelect_${idx}`);
