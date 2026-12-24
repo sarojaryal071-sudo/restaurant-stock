@@ -68,3 +68,6 @@
     ignores suspended restaurants; a restaurant never active counts once it is 7 days old. Open conversations = open, in progress, waiting.
 25. **Admin UI escaping.** `esc()` in `platform-admin.js` escapes quotes as well as `<>&`, so values are safe inside attributes
     (found while building the dot buttons: JSON in a `data-` attribute broke on quotes).
+26. **Roles** are a static map in code (super_admin, support, finance), enforced per route with `requirePermission`; a test fails for any route without a permission. Role is read from the database each request.
+27. **Invites** instead of admin-set passwords: super admins never see another admin's password. Token = 32 random bytes, only its SHA-256 stored, 48 h, single use, one generic error for every invalid case. No email in v1; the link is shown once for the super admin to pass on (`inviteMailer.js` is the later plug-in point).
+28. **Finance** is the platform owner's own books. Cents everywhere, EUR via one constant. Overdue is derived, never stored. MRR history is an estimate (no fee history table); per-restaurant margin uses an equal cost split and is labelled "estimate". Invoice numbers come from a per-year counter row updated with `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` inside the generating transaction.
