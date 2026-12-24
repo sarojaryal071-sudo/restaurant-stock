@@ -451,3 +451,32 @@
 .pf-invite .auth-input { font-size: 16px; }
 .pf-invite .auth-error { min-height: 1.3em; }
 .pf-invite .auth-error { margin-bottom: 8px; }
+
+/* ---------- Finance ---------- */
+#platformRoot .pf-kpis-fin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#platformRoot .pf-kpi-money .pf-kpi-n { font-size: 1.55rem; overflow-wrap: anywhere; }
+#platformRoot .pf-kpi-money { padding: 14px 16px; }
+#platformRoot .pf-kpi-money .pf-kpi-d { display: block; margin: 4px 0 0; font-size: var(--fs-sm); }
+#platformRoot .pf-overdue, #platformRoot .pf-neg { color: var(--danger); font-weight: 600; }
+#platformRoot .pf-kpi-warn { border-color: var(--danger); }
+#platformRoot .pf-kpi-neg .pf-kpi-n { color: var(--danger); }
+#platformRoot .pf-monthsel { min-width: 170px; }
+#platformRoot .pf-cardsub { display: flex; justify-content: flex-end; margin: 8px 0 4px; }
+#platformRoot .pf-note-sm { font-size: var(--fs-sm); margin: 8px 0 0; }
+#platformRoot .pf-estimate { color: var(--paper-faint); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
+#platformRoot .pf-fee small { font-size: var(--fs-sm); }
+#platformRoot .pf-link-danger { color: var(--danger); }
+#platformRoot .pf-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0; }
+#platformRoot .pf-inl { display: inline-flex; align-items: center; gap: 8px; color: var(--paper-dim); font-size: var(--fs-sm); }
+#platformRoot .pf-expsum { margin: 0 0 12px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+#platformRoot .pf-expsum-n { font-family: var(--font-display); font-size: 1.5rem; }
+#platformRoot .pf-c-low.pf-line { stroke: var(--qty-low); } #platformRoot .pf-hit-dot.pf-c-low { fill: var(--qty-low); stroke: var(--qty-low); }
+#platformRoot .pf-c-good.pf-line { stroke: var(--qty-good); } #platformRoot .pf-hit-dot.pf-c-good { fill: var(--qty-good); stroke: var(--qty-good); }
+#platformRoot .pf-quiet.pf-line { stroke-dasharray: 5 4; stroke-width: 1.5; }
+@media (min-width: 768px) { #platformRoot .pf-kpis-fin { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1700px) { #platformRoot .pf-kpis-fin { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* invoices: drop the Issued column on tablets so the action menu is never cut off; tighter phone nav labels (8 items at 360 px) */
+@media (max-width: 1100px) { #platformRoot .pf-inv-t th:nth-child(5), #platformRoot .pf-inv-t td:nth-child(5) { display: none; } }
+#platformRoot .bottom-nav-btn span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+@media (max-width: 420px) { #platformRoot .bottom-nav-btn { min-width: 0; padding-left: 0; padding-right: 0; } #platformRoot .bottom-nav-btn span { font-size: 0.62rem; } }

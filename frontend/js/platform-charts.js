@@ -47,29 +47,32 @@ window.PfCharts = (function () {
   // ---- area/line chart, 1 or 2 series, legend, tooltips ----
   // cfg: { labels:['2026-12-01',...], series:[{name, values}], height, valueWord }
   function area(cfg, width) {
-    const labels = cfg.labels || [], S = (cfg.series || []).map((s, i) => ({ name: s.name, v: nums(s.values), cls: i === 0 ? 'pf-c-gold' : 'pf-c-dim' }));
+    const labels = cfg.labels || [], S = (cfg.series || []).map((s, i) => ({ name: s.name, v: nums(s.values), cls: s.cls || (i === 0 ? 'pf-c-gold' : 'pf-c-dim'), fill: s.fill !== undefined ? s.fill : i === 0 }));
+    const fmt = cfg.fmt || ((x) => String(x)), xfmt = cfg.xfmt || dlabel;
     const n = labels.length, H = cfg.height || 220, W = Math.max(width || 300, 240);
-    const m = { l: 34, r: 10, t: 10, b: 24 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
-    const all = [].concat.apply([], S.map((s) => s.v)), max = Math.max.apply(null, all.concat([0]));
-    const nm = niceMax(max), x = (i) => m.l + (n > 1 ? (i * iw) / (n - 1) : iw / 2), y = (val) => m.t + ih - (val / nm.top) * ih;
-    const grid = nm.ticks.map((t) => `<line class="pf-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="pf-axis" x="${m.l - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${t}</text>`).join('');
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 76))));
+    const m = { l: cfg.ml || 34, r: 10, t: 10, b: 24 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const all = [].concat.apply([], S.map((s) => s.v)), max = Math.max.apply(null, all.concat([0])), min = Math.min.apply(null, all.concat([0]));
+    const nm = niceMax(max), nn = min < 0 ? niceMax(-min) : null, top = nm.top, bot = nn ? -nn.top : 0;   // negative values (e.g. a margin) get their own room below zero
+    const ticks = nn ? nn.ticks.filter((t) => t > 0).map((t) => -t).concat(nm.ticks) : nm.ticks;
+    const x = (i) => m.l + (n > 1 ? (i * iw) / (n - 1) : iw / 2), y = (val) => m.t + ih - ((val - bot) / (top - bot)) * ih;
+    const grid = ticks.map((t) => `<line class="pf-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="pf-axis" x="${m.l - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${esc(fmt(t))}</text>`).join('');
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / (cfg.xw || 76)))));
     const xl = labels.map((l, i) => (i % every === 0)
-      ? `<text class="pf-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}">${esc(dlabel(l))}</text>` : '').join('');
+      ? `<text class="pf-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}">${esc(xfmt(l))}</text>` : '').join('');
     const paths = S.map((s) => {
       if (!n) return '';
       const pts = s.v.map((val, i) => x(i).toFixed(1) + ',' + y(val).toFixed(1));
-      const fill = s.cls === 'pf-c-gold' && n > 1 ? `<path class="pf-area" d="M${pts[0]} L${pts.join(' L')} L${x(n - 1).toFixed(1)},${(m.t + ih).toFixed(1)} L${x(0).toFixed(1)},${(m.t + ih).toFixed(1)} Z"/>` : '';
+      const fill = s.fill && n > 1 ? `<path class="pf-area" d="M${pts[0]} L${pts.join(' L')} L${x(n - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z"/>` : '';
       return fill + (n > 1 ? `<polyline class="pf-line ${s.cls}" points="${pts.join(' ')}"/>` : `<circle class="pf-dotpt ${s.cls}" cx="${x(0)}" cy="${y(s.v[0] || 0)}" r="3"/>`);
     }).join('');
     const slot = n > 1 ? iw / (n - 1) : iw;
     const hits = labels.map((l, i) => {
-      const tip = dlabel(l) + ' - ' + S.map((s) => s.name + ': ' + s.v[i]).join(', ');
+      const tip = xfmt(l) + ' - ' + S.map((s) => s.name + ': ' + fmt(s.v[i])).join(', ');
       return `<g class="pf-hit" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><rect x="${(x(i) - slot / 2).toFixed(1)}" y="${m.t}" width="${slot.toFixed(1)}" height="${ih}" fill="transparent"/>${S.map((s) => `<circle class="pf-hit-dot ${s.cls}" cx="${x(i).toFixed(1)}" cy="${y(s.v[i]).toFixed(1)}" r="4"/>`).join('')}</g>`;
     }).join('');
     const legend = S.length > 1 ? `<div class="pf-legend">${S.map((s) => `<span class="pf-legend-i"><i class="pf-sw ${s.cls}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
-    const summary = S.map((s) => `${s.name}: total ${sum(s.v)} over ${n} days`).join('; ');
-    const calm = max === 0 ? '<p class="pf-chart-note">Nothing recorded in this period yet.</p>' : '';
+    const summary = S.map((s) => `${s.name}: total ${fmt(sum(s.v))} over ${n} ${cfg.unit || 'days'}`).join('; ');
+    const calm = max === 0 && min === 0 ? '<p class="pf-chart-note">' + esc(cfg.empty || 'Nothing recorded in this period yet.') + '</p>' : '';
     return `${legend}<svg class="pf-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(summary)}">${grid}${xl}${paths}${hits}</svg>${calm}<p class="pf-sr">${esc(summary)}</p>`;
   }
 
