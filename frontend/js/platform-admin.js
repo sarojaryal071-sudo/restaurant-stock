@@ -43,19 +43,26 @@
     if (msg) document.getElementById('authError').textContent = msg;
   }
 
-  const GROUPS = [
+  const ALL_GROUPS = [
     ['Operate', [
-      ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>'],
-      ['restaurants', 'Restaurants', '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>'],
-      ['communication', 'Messages', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>']]],
+      ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>', 'dashboard.view'],
+      ['restaurants', 'Restaurants', '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>', 'restaurants.view'],
+      ['communication', 'Messages', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', 'messages.use']]],
     ['Monitor', [
-      ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'],
-      ['errors', 'Errors', '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>'],
-      ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>']]],
+      ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', 'health.view'],
+      ['errors', 'Errors', '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>', 'errors.view'],
+      ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>', 'audit.view']]],
     ['Business', [
-      ['finance', 'Finance', '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>']]]
+      ['finance', 'Finance', '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', 'finance.view']]]
   ];
-  const NAV = [].concat.apply([], GROUPS.map(g => g[1]));
+  let GROUPS = ALL_GROUPS, NAV = [].concat.apply([], ALL_GROUPS.map(g => g[1]));
+  const has = (perm) => !!(admin && admin.permissions && admin.permissions.includes(perm));
+  // Menus and screens are built from the permission list the server sent. The server enforces it as well.
+  function applyPerms() {
+    GROUPS = ALL_GROUPS.map(g => [g[0], g[1].filter(n => !n[3] || has(n[3]))]).filter(g => g[1].length);
+    NAV = [].concat.apply([], GROUPS.map(g => g[1]));
+  }
+  const firstPage = () => (admin && admin.role === 'finance' && has('finance.view') ? 'finance' : (NAV[0] ? NAV[0][0] : 'restaurants'));
   const ICON = {
     search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', chev: '<path d="M6 9l6 6 6-6"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
@@ -253,18 +260,18 @@
     const d = await pf('GET', '/restaurants?' + qs), list = d.restaurants;
     const n = { green: 0, amber: 0, red: 0 }; list.forEach(r => { n[r.dot] = (n[r.dot] || 0) + 1; });
     const reload = () => go('restaurants');
-    const countryCell = (r) => r.country ? esc(r.country) : `<button class="pf-link" type="button" data-edit="${r.id}">Set country</button>`;
+    const countryCell = (r) => r.country ? esc(r.country) : !has('restaurants.manage') ? '<span class="pf-faint">No country</span>' : `<button class="pf-link" type="button" data-edit="${r.id}">Set country</button>`;
     const menu = (r) => `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.displayName)}">&#8943;</button>
-      <div class="pf-menu" hidden role="menu"><button type="button" data-act="open" data-id="${r.id}">Open</button><button type="button" data-act="edit" data-id="${r.id}">Edit profile</button>
-        ${r.status === 'suspended' ? `<button type="button" data-act="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" class="pf-menu-danger" data-act="suspend" data-id="${r.id}" data-name="${esc(r.displayName)}">Suspend</button>`}
-        <button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button></div></span>`;
+      <div class="pf-menu" hidden role="menu"><button type="button" data-act="open" data-id="${r.id}">Open</button>${has('restaurants.manage') ? `<button type="button" data-act="edit" data-id="${r.id}">Edit profile</button>
+        ${r.status === 'suspended' ? `<button type="button" data-act="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" class="pf-menu-danger" data-act="suspend" data-id="${r.id}" data-name="${esc(r.displayName)}">Suspend</button>`}` : ''}
+        ${has('restaurants.support') ? `<button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button>` : ''}</div></span>`;
     const rows = list.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
         <td>${dot(r.dot, r.reason)}</td><td class="pf-name">${esc(r.displayName)}<small>${countryCell(r)}</small></td><td>${statusPill(r.status)}</td>
         <td>${esc(rel(r.lastActivity))}</td><td class="pf-num">${r.users}</td><td class="pf-num">${r.items}</td><td class="pf-t-hide-md">${esc(r.lastImport ? when(r.lastImport) : 'never')}</td><td class="pf-t-hide-md">${esc(r.lastCount ? when(r.lastCount) : 'never')}</td>
         <td class="pf-t-hide-md">${PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
     const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${label}</button>`;
     main().innerHTML = pagehead('Restaurants', null,
-        '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button><button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button>') + `
+        (has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>' : '') + (has('settings.platform') ? '<button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button>' : '')) + `
       <div class="pf-toolbar">
         <div class="pf-searchbox">${ic('search')}<input class="field-input" id="pfSearch" type="search" placeholder="Search restaurants..." aria-label="Search restaurants" value="${esc(filt.search)}" autocomplete="off"></div>
         <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('active', 'Active')}${chip('trial', 'Trial')}${chip('suspended', 'Suspended')}</div>
@@ -278,12 +285,12 @@
           <div class="pf-muted">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
           <div class="pf-muted">Last activity ${esc(rel(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
           <div class="pf-muted">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
-        </div>`).join('')}</div>${list.length ? '' : emptyBox(filt.search || filt.status ? 'No restaurants match.' : 'No restaurants yet.', filt.search || filt.status ? 'Clear the search or choose All.' : 'Create the first restaurant to get started.', '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>')}`;
+        </div>`).join('')}</div>${list.length ? '' : emptyBox(filt.search || filt.status ? 'No restaurants match.' : 'No restaurants yet.', filt.search || filt.status ? 'Clear the search or choose All.' : 'Create the first restaurant to get started.', has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>' : '')}`;
     const s = document.getElementById('pfSearch'); let timer = null;
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { filt.search = s.value.trim(); go('restaurants'); }, 350); });
     main().querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { filt.status = b.dataset.st; go('restaurants'); }));
-    document.getElementById('pfNew').addEventListener('click', openCreate);
-    document.getElementById('pfPresets').addEventListener('click', openPresets);
+    const pn = document.getElementById('pfNew'); if (pn) pn.addEventListener('click', openCreate);
+    const pp = document.getElementById('pfPresets'); if (pp) pp.addEventListener('click', openPresets);
     const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
     rowClicks(main(), '[data-id]:not([data-act])', (r) => go('restaurants', r.dataset.id));
     main().querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
@@ -316,13 +323,13 @@
     const st = d.settings || {};
     const locked = d.owner && !d.owner.active;
     const activeDays = ins.series.labels.filter((l, i) => ins.series.imports[i] + ins.series.counts[i] > 0).length;
-    const toolbar = `<button class="btn pf-btn-ghost btn-small" id="pfEdit" type="button">${ic('pencil')}Edit profile</button>
-      <button class="btn pf-btn-ghost btn-small" id="pfReset" type="button">${ic('lock')}Reset owner PIN</button>
-      ${locked ? `<button class="btn pf-btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>` : ''}
-      ${d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
+    const toolbar = `${has('restaurants.manage') ? `<button class="btn pf-btn-ghost btn-small" id="pfEdit" type="button">${ic('pencil')}Edit profile</button>` : ''}
+      ${has('restaurants.support') ? `<button class="btn pf-btn-ghost btn-small" id="pfReset" type="button">${ic('lock')}Reset owner PIN</button>` : ''}
+      ${has('restaurants.support') && locked ? `<button class="btn pf-btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>` : ''}
+      ${!has('restaurants.manage') ? '' : d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
     const profile = card('Profile', `${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}${kv('Owner login', d.owner ? d.owner.username + (d.owner.active ? ' (on)' : ' (off)') : 'none')}
       <div class="pf-kv" style="display:block;"><span class="pf-muted">Internal note</span><div class="pf-note">${d.internalNote ? esc(d.internalNote) : '<i class="pf-faint">No note available.</i>'}</div></div>`,
-      '<button class="pf-link" id="pfEdit2" type="button">Edit</button>');
+      has('restaurants.manage') ? '<button class="pf-link" id="pfEdit2" type="button">Edit</button>' : '');
     const activity = card('Activity, last 30 days', `<div class="pf-fig3"><div><b>${ins.totals.imports}</b><span>Imports</span></div><div><b>${ins.totals.counts}</b><span>Counts</span></div><div><b>${activeDays}</b><span>Active days</span></div></div><div class="pf-chartbox" id="pfDetChart"></div><p class="pf-faint" style="font-size:var(--fs-sm);margin:6px 0 0;">UTC days.</p>`);
     const usage = card('Usage', `<div class="pf-usage">${[['Users', ins.usage.users], ['Items', ins.usage.items], ['Recipes', ins.usage.recipes]].map(u => `<div class="pf-usage-h"><span>${u[0]}</span><b>${u[1]}</b></div>`).join('')}</div>`);
     const sigCard = card('Health signals', `<ul class="pf-sigs">${ins.signals.map(sg => `<li><span class="pf-dot pf-dot-${sg.dot}"></span><span>${esc(sg.sentence)}</span><b>${sg.value}</b></li>`).join('')}</ul>`);
@@ -342,12 +349,12 @@
     const reload = () => go('restaurants', id);
     document.getElementById('pfBack').addEventListener('click', () => go('restaurants'));
     const edit = () => openEdit(d, reload);
-    document.getElementById('pfEdit').addEventListener('click', edit); document.getElementById('pfEdit2').addEventListener('click', edit);
+    ['pfEdit', 'pfEdit2'].forEach(i => { const b = document.getElementById(i); if (b) b.addEventListener('click', edit); });
     const sus = document.getElementById('pfSuspend'), rea = document.getElementById('pfReact'), unl = document.getElementById('pfUnlock');
     if (sus) sus.addEventListener('click', () => actSuspend(id, title, reload));
     if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
     if (unl) unl.addEventListener('click', () => actUnlock(id, reload));
-    document.getElementById('pfReset').addEventListener('click', () => actReset(id));
+    const rs0 = document.getElementById('pfReset'); if (rs0) rs0.addEventListener('click', () => actReset(id));
     rowClicks(main(), '.pf-conv', (r) => { pendingThread = r.dataset.t; cf.restaurantId = ''; cf.status = ''; commTab = 'conversations'; go('communication'); });
   }
 
@@ -512,7 +519,7 @@
     const attn = card('Needs attention', attnBody, items.length > 6 ? `<button class="pf-link" id="pfAttnAll" type="button">View all (${items.length}) &rarr;</button>` : '', 'warn');
     const rests = rl.restaurants;
     const restBody = rests.length ? rests.slice(0, 8).map(r => `<button class="pf-rest-row" type="button" data-open="${r.id}"><span class="pf-name">${esc(r.displayName)}</span><span class="pf-row-top">${dot(r.dot, r.reason)}${statusPill(r.status)}</span>${PfCharts.miniBars(r.activity, { w: 84, h: 26, label: 'Imports and counts per day, last 14 days' })}</button>`).join('')
-      : emptyState('No restaurants yet.', 'Create the first restaurant to start.', '<button class="btn btn-gold btn-small" id="pfDashNew" type="button">+ New restaurant</button>');
+      : emptyState('No restaurants yet.', 'Create the first restaurant to start.', has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfDashNew" type="button">+ New restaurant</button>' : '');
     const restCard = card('Restaurants', restBody, rests.length > 8 ? '<button class="pf-link" id="pfRestAll" type="button">View all &rarr;</button>' : '', 'rest');
     const cs = ex.conversationsByStatus, csSeg = [
       { name: 'Open', value: cs.open + cs.in_progress, cls: 'pf-c-low' }, { name: 'Waiting', value: cs.waiting, cls: 'pf-c-blue' }, { name: 'Resolved', value: cs.resolved + cs.closed, cls: 'pf-c-good' }];
@@ -633,6 +640,7 @@
   function closeLive() { openTicket = null; setOnline(false); if (sock) { try { sock.disconnect(); } catch (e) { /* ignore */ } sock = null; } }
   function liveChange() { if (page !== 'communication' || commTab !== 'conversations') return; renderTicketList().catch(() => {}); if (openTicket) renderThread(openTicket, true).catch(() => {}); }
   async function refreshBadge() {
+    if (!has('messages.use')) return;
     try {
       const r = await pf('GET', '/support/unread');
       root().querySelectorAll('[data-p="communication"]').forEach(b => {
@@ -793,14 +801,14 @@
 
   // ---------------- entry ----------------
   function start(r) {
-    token = r.token; admin = r.admin;
+    token = r.token; admin = r.admin; applyPerms();
     try { sessionStorage.setItem(KEY, token); } catch (e) { /* ignore */ }
     document.getElementById('authScreen').classList.add('hidden');
     document.getElementById('app').classList.add('hidden');
     document.getElementById('loadingScreen').classList.add('fade-out');
     root().classList.remove('hidden'); isolate(true);
     shell();
-    Promise.all([loadNames(), loadAdmins()]).then(() => { connectLive(); go('restaurants'); });
+    Promise.all([has('restaurants.view') ? loadNames() : null, has('messages.use') ? loadAdmins() : null]).then(() => { if (has('messages.use')) connectLive(); go(firstPage()); });
   }
   window.PlatformAdmin = { start, go };
 })();

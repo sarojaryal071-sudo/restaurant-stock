@@ -145,7 +145,7 @@ async function updateTicket(id, b) {
   return { changes, restaurantId: r.rows[0].restaurant_id };
 }
 async function adminsList() {
-  const r = await query(`SELECT id, username FROM platform_admins WHERE disabled = FALSE ORDER BY lower(username)`);
+  const r = await query(`SELECT id, username FROM platform_admins WHERE disabled = FALSE AND role IN ('super_admin','support') ORDER BY lower(username)`);
   return r.rows;
 }
 

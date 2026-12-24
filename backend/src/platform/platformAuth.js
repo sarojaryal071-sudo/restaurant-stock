@@ -4,6 +4,7 @@ const { query } = require('../../database');
 const { verifyPassword, DUMMY_HASH, MIN_LENGTH } = require('./passwords');
 const { limited } = require('./rateLimit');
 const { audit } = require('./audit');
+const { listFor } = require('./permissions');
 
 const GENERIC = { ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' };   // same text as a restaurant login failure
 const MAX_FAILS = 5;
@@ -47,7 +48,7 @@ async function tryLogin(req, res) {
     [admin.id, sha(token), SESSION_HOURS]);
   query(`DELETE FROM platform_sessions WHERE last_activity_at < NOW() - INTERVAL '8 days' OR expires_at < NOW() - INTERVAL '1 day'`).catch(() => {});
   await audit(admin, 'ADMIN_LOGIN', null, null, ip);
-  return res.json({ ok: true, kind: 'platform', token, admin: { id: admin.id, username: admin.username, role: admin.role } });
+  return res.json({ ok: true, kind: 'platform', token, admin: { id: admin.id, username: admin.username, role: admin.role, permissions: listFor(admin.role) } });
 }
 
 // Middleware for /api/platform/*: accepts ONLY platform_sessions tokens (a restaurant token is simply "not found").

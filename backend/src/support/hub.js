@@ -29,10 +29,11 @@ async function identify(auth) {
   if (!token || token.length > 200) return null;
   if (auth.kind === 'platform') {
     const r = await query(
-      `SELECT a.id, a.username, s.last_activity_at, s.expires_at FROM platform_sessions s JOIN platform_admins a ON a.id = s.admin_id
+      `SELECT a.id, a.username, a.role, s.last_activity_at, s.expires_at FROM platform_sessions s JOIN platform_admins a ON a.id = s.admin_id
        WHERE s.token_hash = $1 AND a.disabled = FALSE`, [sha(token)]);
     const row = r.rows[0];
     if (!row || new Date(row.expires_at) < new Date()) return null;
+    if (!require('../platform/permissions').can(row.role, 'messages.use')) return null;   // live messages only for roles that may use them
     if (Date.now() - new Date(row.last_activity_at).getTime() > idleMs()) return null;
     return { kind: 'platform', adminId: row.id, token };
   }
