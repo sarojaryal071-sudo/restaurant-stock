@@ -308,6 +308,12 @@ async function saveStock(req, res) {
 // -------------------------------------------------------------------
 // addCustomItem (with unit validation)
 // -------------------------------------------------------------------
+// A category id coming from the client must belong to the caller's restaurant (tenant isolation).
+async function categoryInRestaurant(categoryId, restaurantId) {
+  const r = await query(`SELECT 1 FROM categories WHERE id::text = $1 AND restaurant_id = $2`, [String(categoryId), restaurantId]);
+  return r.rows.length > 0;
+}
+
 async function addCustomItem(req, res) {
   const { restaurantId, userId } = req.auth;
   const {
@@ -324,6 +330,9 @@ async function addCustomItem(req, res) {
 
   if (!categoryId || !name) {
     return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Missing categoryId or name' });
+  }
+  if (!(await categoryInRestaurant(categoryId, restaurantId))) {
+    return res.json({ ok: false, code: 'NOT_FOUND', error: 'Category not found' });
   }
 
   const newUnit = (unit || '').trim();
@@ -545,6 +554,9 @@ async function updateItem(req, res) {
     const newUnit = unit !== undefined ? unit : existing.rows[0].unit;
     const newDefaultQty = defaultQuantity !== undefined ? parseFloat(defaultQuantity) || 0 : parseFloat(existing.rows[0].default_quantity) || 0;
     const newCategoryId = categoryId || existing.rows[0].category_id;
+    if (categoryId && categoryId !== existing.rows[0].category_id && !(await categoryInRestaurant(categoryId, restaurantId))) {
+      return res.json({ ok: false, code: 'NOT_FOUND', error: 'Category not found' });
+    }
     const newContainerVolume = containerVolume !== undefined ? parseInt(containerVolume, 10) || null : existing.rows[0].container_volume;
 
     let newVolume;
