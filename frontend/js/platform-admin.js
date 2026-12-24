@@ -223,34 +223,63 @@
       <div class="pf-kv"><span class="wait-sub">Items below zero</span><span>${h.dataQuality.itemsBelowZero}</span></div></div>
     <div class="pf-card"><div class="field-label">Errors</div>
       <div class="pf-kv"><span class="wait-sub">Server errors, 24 hours</span><span>${h.errors.serverErrors24Hours}</span></div></div>`;
+  // ---- row/detail actions, shared by the list menu and the detail toolbar ----
+  const actSuspend = (id, name, reload) => openConfirm('Suspend this restaurant?', `<b>${esc(name)}</b> can no longer sign in and everyone currently signed in is signed out.`,
+    async () => { try { await pf('POST', `/restaurants/${id}/suspend`, {}); toast('Restaurant suspended.'); } catch (e) { toast(e.message, true); } reload(); }, 'Suspend');
+  const actReactivate = async (id, reload) => { try { await pf('POST', `/restaurants/${id}/reactivate`, {}); toast('Restaurant reactivated.'); } catch (e) { toast(e.message, true); } reload(); };
+  const actReset = (id) => openConfirm('Reset the owner PIN?', 'A new temporary PIN is created and shown once. The old PIN stops working.',
+    async () => { try { const r = await pf('POST', `/restaurants/${id}/reset-owner-pin`, {}); showPin('New temporary PIN', r.username, r.temporaryPin); } catch (e) { toast(e.message, true); } }, 'Reset PIN');
+  const actUnlock = async (id, reload) => { try { await pf('POST', `/restaurants/${id}/unlock`, {}); toast('Owner login is on.'); } catch (e) { toast(e.message, true); } reload(); };
+  const actEdit = async (id, reload) => { try { openEdit((await pf('GET', '/restaurants/' + id)).restaurant, reload); } catch (e) { toast(e.message, true); } };
+  const HEALTH_ORDER = { red: 0, amber: 1, green: 2 };
+
   async function renderRestaurants(id) {
     if (id) return renderDetail(id);
     const qs = new URLSearchParams(); if (filt.search) qs.set('search', filt.search); if (filt.status) qs.set('status', filt.status);
-    const d = await pf('GET', '/restaurants?' + qs);
-    const rows = d.restaurants.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
-        <td>${dot(r.dot, r.reason)}</td><td><strong>${esc(r.displayName)}</strong></td><td>${esc(r.country || '-')}</td><td>${statusPill(r.status)}</td>
-        <td>${esc(date(r.lastActivity))}</td><td class="pf-num">${r.users}</td><td class="pf-num">${r.items}</td><td>${esc(date(r.lastImport))}</td><td>${esc(date(r.lastCount))}</td></tr>`).join('');
+    const d = await pf('GET', '/restaurants?' + qs), list = d.restaurants;
+    const n = { green: 0, amber: 0, red: 0 }; list.forEach(r => { n[r.dot] = (n[r.dot] || 0) + 1; });
+    const reload = () => go('restaurants');
+    const countryCell = (r) => r.country ? esc(r.country) : `<button class="pf-link" type="button" data-edit="${r.id}">Set country</button>`;
+    const menu = (r) => `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.displayName)}">&#8943;</button>
+      <div class="pf-menu" hidden role="menu"><button type="button" data-act="open" data-id="${r.id}">Open</button><button type="button" data-act="edit" data-id="${r.id}">Edit profile</button>
+        ${r.status === 'suspended' ? `<button type="button" data-act="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" class="pf-menu-danger" data-act="suspend" data-id="${r.id}" data-name="${esc(r.displayName)}">Suspend</button>`}
+        <button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button></div></span>`;
+    const rows = list.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
+        <td>${dot(r.dot, r.reason)}</td><td class="pf-name">${esc(r.displayName)}<small>${countryCell(r)}</small></td><td>${statusPill(r.status)}</td>
+        <td>${esc(rel(r.lastActivity))}</td><td class="pf-num">${r.users}</td><td class="pf-num">${r.items}</td><td class="pf-t-hide-md">${esc(r.lastImport ? when(r.lastImport) : 'never')}</td><td class="pf-t-hide-md">${esc(r.lastCount ? when(r.lastCount) : 'never')}</td>
+        <td class="pf-t-hide-md">${PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
+    const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${label}</button>`;
     main().innerHTML = pagehead('Restaurants', null,
         '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button><button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button>') + `
-      <div class="pf-toolbar filter-bar">
-        <input class="field-input" id="pfSearch" type="search" placeholder="Search restaurants" aria-label="Search restaurants" value="${esc(filt.search)}" autocomplete="off">
-        <select class="field-select" id="pfStatus" aria-label="Status"><option value="">All statuses</option>${['trial', 'active', 'suspended'].map(s => `<option value="${s}"${filt.status === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+      <div class="pf-toolbar">
+        <div class="pf-searchbox">${ic('search')}<input class="field-input" id="pfSearch" type="search" placeholder="Search restaurants..." aria-label="Search restaurants" value="${esc(filt.search)}" autocomplete="off"></div>
+        <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('active', 'Active')}${chip('trial', 'Trial')}${chip('suspended', 'Suspended')}</div>
       </div>
-      ${d.restaurants.length ? tbl(['Health', 'Name', 'Country', 'Status', 'Last activity', 'Users', 'Items', 'Last import', 'Last count'], rows) : ''}
-      <div class="pf-list pf-only-phone">${d.restaurants.map(r => `
-        <div class="wait-card pf-row pf-dotwrap" data-id="${r.id}">
-          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-open="${r.id}">${esc(r.displayName)}</button>${statusPill(r.status)}</div>
-          <div class="wait-sub">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
-          <div class="wait-sub">Last activity ${esc(date(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
-          <div class="wait-sub">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
-        </div>`).join('')}</div>${d.restaurants.length ? '' : emptyBox('No restaurants match.', 'Clear the search or choose another status.', '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>')}`;
+      <p class="pf-summary" aria-live="polite"><b>${list.length} restaurant${list.length === 1 ? '' : 's'}</b>${list.length ? ` <span class="pf-faint">-</span> <span class="pf-up">${n.green} healthy</span> <span class="pf-faint">-</span> <span class="pf-down">${n.amber} needs attention</span> <span class="pf-faint">-</span> <span class="pf-risk">${n.red} at risk</span>` : ''}</p>
+      ${list.length ? `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table"><thead><tr><th scope="col">Health</th><th scope="col">Restaurant</th><th scope="col">Status</th><th scope="col">Last activity</th><th scope="col" class="pf-num">Users</th><th scope="col" class="pf-num">Items</th><th scope="col" class="pf-t-hide-md">Last import</th><th scope="col" class="pf-t-hide-md">Last count</th><th scope="col" class="pf-t-hide-md">Activity (14d)</th><th scope="col"><span class="pf-sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="pf-tablefoot">Showing ${list.length} of ${list.length} restaurant${list.length === 1 ? '' : 's'}</div></div>` : ''}
+      <div class="pf-list pf-only-phone">${list.map(r => `
+        <div class="pf-row pf-dotwrap" data-id="${r.id}" role="button" tabindex="0">
+          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<strong>${esc(r.displayName)}</strong>${statusPill(r.status)}</div>
+          <div class="pf-muted">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
+          <div class="pf-muted">Last activity ${esc(rel(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
+          <div class="pf-muted">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
+        </div>`).join('')}</div>${list.length ? '' : emptyBox(filt.search || filt.status ? 'No restaurants match.' : 'No restaurants yet.', filt.search || filt.status ? 'Clear the search or choose All.' : 'Create the first restaurant to get started.', '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>')}`;
     const s = document.getElementById('pfSearch'); let timer = null;
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { filt.search = s.value.trim(); go('restaurants'); }, 350); });
-    document.getElementById('pfStatus').addEventListener('change', (e) => { filt.status = e.target.value; go('restaurants'); });
+    main().querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { filt.status = b.dataset.st; go('restaurants'); }));
     document.getElementById('pfNew').addEventListener('click', openCreate);
-    const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
     document.getElementById('pfPresets').addEventListener('click', openPresets);
-    rowClicks(main(), '[data-id]', (r) => go('restaurants', r.dataset.id));
+    const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
+    rowClicks(main(), '[data-id]:not([data-act])', (r) => go('restaurants', r.dataset.id));
+    main().querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
+    main().querySelectorAll('.pf-menu, [data-edit]').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+    main().querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => actEdit(b.dataset.edit, reload)));
+    main().querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+      const a = b.dataset.act, rid = b.dataset.id; closePops();
+      if (a === 'open') go('restaurants', rid); else if (a === 'edit') actEdit(rid, reload); else if (a === 'suspend') actSuspend(rid, b.dataset.name, reload);
+      else if (a === 'reactivate') actReactivate(rid, reload); else if (a === 'reset') actReset(rid); else if (a === 'unlock') actUnlock(rid, reload);
+    }));
     wireDots(main());
   }
 
@@ -290,12 +319,10 @@
     document.getElementById('pfBack').addEventListener('click', () => go('restaurants'));
     document.getElementById('pfEdit').addEventListener('click', () => openEdit(d, reload));
     const sus = document.getElementById('pfSuspend'), rea = document.getElementById('pfReact');
-    if (sus) sus.addEventListener('click', () => openConfirm('Suspend this restaurant?', `<b>${esc(title)}</b> can no longer sign in and everyone currently signed in is signed out.`,
-      async () => { try { await pf('POST', `/restaurants/${id}/suspend`, {}); toast('Restaurant suspended.'); } catch (e) { toast(e.message, true); } reload(); }, 'Suspend'));
-    if (rea) rea.addEventListener('click', async () => { try { await pf('POST', `/restaurants/${id}/reactivate`, {}); toast('Restaurant reactivated.'); } catch (e) { toast(e.message, true); } reload(); });
-    document.getElementById('pfReset').addEventListener('click', () => openConfirm('Reset the owner PIN?', 'A new temporary PIN is created and shown once. The old PIN stops working.',
-      async () => { try { const r = await pf('POST', `/restaurants/${id}/reset-owner-pin`, {}); showPin('New temporary PIN', r.username, r.temporaryPin); } catch (e) { toast(e.message, true); } }, 'Reset PIN'));
-    document.getElementById('pfUnlock').addEventListener('click', async () => { try { await pf('POST', `/restaurants/${id}/unlock`, {}); toast('Owner login is on.'); } catch (e) { toast(e.message, true); } reload(); });
+    if (sus) sus.addEventListener('click', () => actSuspend(id, title, reload));
+    if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
+    document.getElementById('pfReset').addEventListener('click', () => actReset(id));
+    document.getElementById('pfUnlock').addEventListener('click', () => actUnlock(id, reload));
   }
 
   // ---------------- modals (existing .modal-overlay / .modal-card pattern) ----------------
