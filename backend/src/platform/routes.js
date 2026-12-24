@@ -5,6 +5,7 @@ const { requirePlatformAuth, logout } = require('./platformAuth');
 const { audit } = require('./audit');
 const support = require('../support/support.service');
 const health = require('./health.service');
+const series = require('./series.service');
 const errors = require('./errors');
 const hub = require('../support/hub');
 const { limited } = require('./rateLimit');
@@ -118,6 +119,10 @@ router.delete('/announcements/:id', h(async (req, res) => {
 // ---------------- Health, errors, dashboard (computed when the page opens; no background work) ----------------
 router.get('/dashboard', h(async (req, res) => res.json({ ok: true, dashboard: await health.dashboard() })));
 router.get('/health', h(async (req, res) => res.json({ ok: true, restaurants: await health.overview(), thresholds: health.THRESHOLDS })));
+router.get('/errors/series', h(async (req, res) => res.json({ ok: true, ...(await series.errorSeries(req.query.days)) })));
+router.get('/dashboard/series', h(async (req, res) => res.json({ ok: true, ...(await series.dashboardSeries(req.query.days)) })));
+router.get('/dashboard/extras', h(async (req, res) => res.json({ ok: true, ...(await series.dashboardExtras()) })));
+router.get('/restaurants/:id/insights', h(async (req, res) => res.json({ ok: true, ...(await series.restaurantInsights(req.params.id, req.query.days)) })));
 router.get('/errors', h(async (req, res) => res.json({ ok: true, keepDays: errors.KEEP_DAYS, errors: req.query.group === '0' ? await errors.listFlat(req.query) : await errors.listGrouped(req.query) })));
 router.get('/errors/:fingerprint', h(async (req, res) => res.json({ ok: true, ...(await errors.occurrences(req.params.fingerprint)) })));
 

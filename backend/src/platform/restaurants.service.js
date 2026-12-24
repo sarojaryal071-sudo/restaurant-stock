@@ -35,7 +35,8 @@ async function list(q = {}) {
   if (q.search) where.push(`(r.name ILIKE $${params.push('%' + String(q.search).replace(/[\\%_]/g, '\\$&') + '%')} OR r.display_name ILIKE $${params.length})`);
   const res = await query(`${LIST_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY lower(r.name) LIMIT 500`, params);
   const metrics = await health.metricsFor(res.rows.map(r => r.id));
-  return res.rows.map(r => withDot(shape(r), metrics.get(r.id)));
+  const act = await require('./series.service').activityFor(res.rows.map(r => r.id), 14);   // ONE grouped query for all rows
+  return res.rows.map(r => ({ ...withDot(shape(r), metrics.get(r.id)), activity: act.map.get(r.id) }));
 }
 
 async function getRow(id) {

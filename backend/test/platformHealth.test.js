@@ -92,7 +92,7 @@ const base = { status: 'active', errors24: 0, unmatched: 0, unresolved: 0, negat
 test('dot rules (unit)', (tc) => {
   if (!t) return tc.skip('no Postgres');
   const ev = (o) => health.evaluate({ ...base, ...o });
-  assert.deepStrictEqual(ev({}), { dot: 'green', reasons: ['Healthy'] });
+  assert.deepStrictEqual(ev({}), { dot: 'green', reasons: ['Healthy'], signals: [] });
   assert.strictEqual(ev({ status: 'suspended' }).dot, 'red');
   assert.strictEqual(ev({ errors24: 1 }).dot, 'amber');
   assert.strictEqual(ev({ errors24: 5 }).dot, 'red');

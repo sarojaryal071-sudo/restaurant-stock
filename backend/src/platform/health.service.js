@@ -65,23 +65,26 @@ async function metricsFor(ids) {
 
 // ---- THE dot rules. Returns { dot: 'green'|'amber'|'red', reasons: [text...] } (worst first).
 function evaluate(m) {
-  const red = [], amber = [];
-  if (m.status === 'suspended') return { dot: 'red', reasons: ['Suspended'] };
+  const red = [], amber = [], signals = [];       // signals: the same rules as structured data (type, severity, count), for the dashboard list
+  if (m.status === 'suspended') return { dot: 'red', reasons: ['Suspended'], signals };
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-  if (m.errors24 >= T.errorsRed) red.push(plural(m.errors24, 'server error') + ' in the last 24 hours');
-  else if (m.errors24 >= T.errorsAmber) amber.push(plural(m.errors24, 'server error') + ' in the last 24 hours');
+  if (m.errors24 >= T.errorsRed) { red.push(plural(m.errors24, 'server error') + ' in the last 24 hours'); signals.push({ type: 'errors', severity: 'red', count: m.errors24 }); }
+  else if (m.errors24 >= T.errorsAmber) { amber.push(plural(m.errors24, 'server error') + ' in the last 24 hours'); signals.push({ type: 'errors', severity: 'amber', count: m.errors24 }); }
   const lines = m.unmatched + m.unresolved;
-  if (lines >= T.unmatchedRed) red.push(plural(lines, 'unmatched or unresolved sales line') + ' (30 days)');
-  else if (lines >= T.unmatchedAmber) amber.push(plural(lines, 'unmatched or unresolved sales line') + ' (30 days)');
-  if (m.negativeItems >= T.negativeRed) red.push(plural(m.negativeItems, 'item') + ' below zero stock');
-  else if (m.negativeItems >= T.negativeAmber) amber.push(plural(m.negativeItems, 'item') + ' below zero stock');
-  if (m.lastActivity == null) amber.push('No activity yet');
-  else if (m.daysSilent >= T.silentDays) amber.push('No activity for ' + plural(m.daysSilent, 'day'));
-  if (m.items > 0 && (m.lastCount == null || m.daysSinceCount >= T.countDays)) amber.push(m.lastCount == null ? 'Stock has never been counted' : 'No stock count for ' + plural(m.daysSinceCount, 'day'));
-  if (m.failedImports7 + m.duplicateImports7 >= T.failedImportsAmber) amber.push(plural(m.failedImports7 + m.duplicateImports7, 'failed or duplicate import attempt') + ' this week');
-  if (red.length) return { dot: 'red', reasons: red.concat(amber) };
-  if (amber.length) return { dot: 'amber', reasons: amber };
-  return { dot: 'green', reasons: ['Healthy'] };
+  if (lines >= T.unmatchedRed) { red.push(plural(lines, 'unmatched or unresolved sales line') + ' (30 days)'); signals.push({ type: 'unmatched', severity: 'red', count: lines }); }
+  else if (lines >= T.unmatchedAmber) { amber.push(plural(lines, 'unmatched or unresolved sales line') + ' (30 days)'); signals.push({ type: 'unmatched', severity: 'amber', count: lines }); }
+  if (m.negativeItems >= T.negativeRed) { red.push(plural(m.negativeItems, 'item') + ' below zero stock'); signals.push({ type: 'negative', severity: 'red', count: m.negativeItems }); }
+  else if (m.negativeItems >= T.negativeAmber) { amber.push(plural(m.negativeItems, 'item') + ' below zero stock'); signals.push({ type: 'negative', severity: 'amber', count: m.negativeItems }); }
+  if (m.lastActivity == null) { amber.push('No activity yet'); signals.push({ type: 'no_activity', severity: 'amber', count: 0 }); }
+  else if (m.daysSilent >= T.silentDays) { amber.push('No activity for ' + plural(m.daysSilent, 'day')); signals.push({ type: 'silent', severity: 'amber', count: m.daysSilent }); }
+  if (m.items > 0 && (m.lastCount == null || m.daysSinceCount >= T.countDays)) {
+    amber.push(m.lastCount == null ? 'Stock has never been counted' : 'No stock count for ' + plural(m.daysSinceCount, 'day'));
+    signals.push(m.lastCount == null ? { type: 'never_counted', severity: 'amber', count: 0 } : { type: 'stale_count', severity: 'amber', count: m.daysSinceCount });
+  }
+  if (m.failedImports7 + m.duplicateImports7 >= T.failedImportsAmber) { amber.push(plural(m.failedImports7 + m.duplicateImports7, 'failed or duplicate import attempt') + ' this week'); signals.push({ type: 'failed_imports', severity: 'amber', count: m.failedImports7 + m.duplicateImports7 }); }
+  if (red.length) return { dot: 'red', reasons: red.concat(amber), signals };
+  if (amber.length) return { dot: 'amber', reasons: amber, signals };
+  return { dot: 'green', reasons: ['Healthy'], signals };
 }
 
 // The three cards. Dates and counts only.
