@@ -154,6 +154,13 @@ loginBtn.addEventListener('click', async () => {
   showAuthLoading();
   try {
     const r = await api.login(username, pin);
+    if (r && r.kind === 'platform' && r.token && window.PlatformAdmin) {
+      hideAuthLoading();
+      loginBtn.disabled = false;
+      pinEl.value = '';
+      window.PlatformAdmin.start(r);
+      return;
+    }
     if (r && r.token) {
       authToken = r.token;
       setToken(authToken);
@@ -182,6 +189,14 @@ loginBtn.addEventListener('click', async () => {
     authErr.textContent = e.message || 'Login failed';
     loginBtn.disabled = false;
   }
+});
+
+// Staff PINs are 4-6 digits (numeric keypad); a username without "@" gets a full keyboard and a longer field.
+usernameEl.addEventListener('input', () => {
+  const v = usernameEl.value.trim();
+  const staff = !v || v.indexOf('@') !== -1;
+  pinEl.setAttribute('inputmode', staff ? 'numeric' : 'text');
+  pinEl.maxLength = staff ? 6 : 128;
 });
 
 usernameEl.addEventListener('keydown', e => {

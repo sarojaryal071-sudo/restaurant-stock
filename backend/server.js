@@ -123,6 +123,11 @@ app.get('/api/getConfig', async (req, res) => {
 // ---------------------------------------------------------------
 app.post('/api/login', login);
 
+// Platform admin (dormant: with PLATFORM_ADMIN_ENABLED not "true" no platform route exists at all).
+if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+  app.use('/api/platform', require('./src/platform/routes'));
+}
+
 // ---------------------------------------------------------------
 // Configuration endpoint – public (units, adjustment reasons)
 // ---------------------------------------------------------------

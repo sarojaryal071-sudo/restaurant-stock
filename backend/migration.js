@@ -812,6 +812,67 @@ async function runMigrations() {
     `);
 
     await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS timezone TEXT;`);
+
+    // =================================================================
+    // Platform admin (additive; dormant unless PLATFORM_ADMIN_ENABLED=true)
+    // =================================================================
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS country TEXT;`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS internal_note TEXT;`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS currency TEXT;`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS pos_type TEXT;`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_admins (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        username TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'super_admin',
+        disabled BOOLEAN NOT NULL DEFAULT FALSE,
+        failed_logins INTEGER NOT NULL DEFAULT 0,
+        first_failed_at TIMESTAMPTZ,
+        locked_until TIMESTAMPTZ,
+        last_login_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS platform_admins_username_uq ON platform_admins (lower(username));`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_sessions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        admin_id UUID NOT NULL REFERENCES platform_admins(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_activity_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL
+      );
+    `);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_audit_log (
+        id BIGSERIAL PRIMARY KEY,
+        admin_id UUID,
+        admin_username TEXT,
+        action TEXT NOT NULL,
+        restaurant_id UUID,
+        restaurant_name TEXT,
+        details JSONB,
+        ip TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_audit_created_idx ON platform_audit_log (created_at DESC);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS country_presets (
+        code TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        timezone TEXT NOT NULL,
+        currency TEXT,
+        date_format TEXT NOT NULL DEFAULT 'auto',
+        vat_rates JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    // Finland is seeded WITHOUT VAT values (filled in from the admin UI).
+    await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format) VALUES ('FI', 'Finland', 'Europe/Helsinki', 'EUR', 'dmy') ON CONFLICT (code) DO NOTHING;`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS recipe_id UUID REFERENCES recipes(id);`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS unit TEXT;`);
     await tx(`ALTER TABLE sales_product_mappings ALTER COLUMN item_id DROP NOT NULL;`);

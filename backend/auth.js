@@ -170,6 +170,12 @@ async function login(req, res) {
   const { username, pin } = req.body;
   if (!username || !pin) return res.json({ ok: false, code: 'INVALID_PIN', error: 'Username and PIN are required.' });
 
+  // Platform admin credentials (dormant unless PLATFORM_ADMIN_ENABLED=true). A restaurant PIN is 4-6 digits, so a longer
+  // secret can only be an admin password: that path always answers, with the same failure for every wrong case.
+  if (process.env.PLATFORM_ADMIN_ENABLED === 'true' && String(pin).length >= 12) {
+    return require('./src/platform/platformAuth').tryLogin(req, res);
+  }
+
   const hash = hashPin(pin);
   const userRes = await query(
       `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id,
@@ -185,6 +191,12 @@ async function login(req, res) {
   }
 
   const user = userRes.rows[0];
+  if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+    const st = await query(`SELECT status FROM restaurants WHERE id = $1`, [user.restaurant_id]);
+    if (st.rows[0] && st.rows[0].status === 'suspended') {
+      return res.json({ ok: false, code: 'RESTAURANT_SUSPENDED', error: 'This restaurant account is suspended. Please contact support.' });
+    }
+  }
   const role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
   const roleName = user.role_name || (role === 'manager' ? 'Manager' : 'Staff');
 

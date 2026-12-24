@@ -4865,3 +4865,29 @@ details[open] > .config-group-label::after {
 .dup-confirm { display: flex; gap: var(--space-2); align-items: flex-start; min-height: var(--tap); cursor: pointer; }
 .dup-confirm input { width: 22px; height: 22px; flex: 0 0 auto; margin-top: 2px; }
 .overlap-box { border-radius: var(--radius-field); background: rgba(212, 160, 55, 0.12); }
+
+
+/* ---- Platform admin (existing tokens only) ---- */
+.pf-label { display: inline-block; margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold-bright); vertical-align: middle; }
+.pf-main { padding-bottom: calc(var(--nav-height) + var(--space-5)); }
+.pf-h1 { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--paper); margin: var(--space-3) 0; overflow-wrap: anywhere; }
+.pf-toolbar { display: grid; grid-template-columns: 1fr; gap: var(--space-2); margin-bottom: var(--space-3); }
+.pf-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.pf-actions .btn, .pf-modal .btn, #platformRoot .btn { min-height: var(--tap); }
+.pf-list { display: grid; gap: var(--space-2); }
+.pf-row { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: var(--tap); }
+.pf-row-top { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.pf-card { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); margin-bottom: var(--space-3); background: var(--surface); box-shadow: var(--shadow-card); }
+.pf-kv { display: flex; justify-content: space-between; gap: var(--space-3); padding: 4px 0; overflow-wrap: anywhere; }
+.pf-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.pf-dot-green { background: var(--qty-good); } .pf-dot-amber { background: var(--qty-low); } .pf-dot-red { background: var(--qty-zero); }
+.pf-pin { font-family: var(--font-mono); font-size: var(--fs-xl); letter-spacing: 0.15em; }
+.pf-err { color: var(--danger); min-height: 1.2em; }
+.pf-modal { max-height: 90vh; overflow-y: auto; }
+.pf-modal .field-input, .pf-modal .field-select, #platformRoot .field-input, #platformRoot .field-select { font-size: 16px; min-height: var(--tap); }
+.pf-notfound { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-5); text-align: center;
+  background: var(--bg); color: var(--paper); }
+.pf-notfound h1 { font-family: var(--font-display); font-size: clamp(2rem, 8vw, 3rem); margin: 0; }
+.pf-notfound p { color: var(--paper-dim); max-width: 32ch; margin: 0; }
+.pf-notfound .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-5); text-decoration: none; }
