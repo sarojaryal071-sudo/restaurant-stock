@@ -323,3 +323,66 @@
 #platformRoot .pf-conv:hover > span:nth-child(2) { color: var(--gold-bright); }
 .pf-warnbox { padding: 10px 12px; border: 1px solid rgba(224, 138, 43, 0.5); border-radius: 10px; background: rgba(224, 138, 43, 0.1); color: var(--paper); margin-top: 8px; }
 .pf-modal .modal-title { font-family: var(--font-display); }
+
+/* ---------- Messages: two panes (list + thread); phone shows one at a time ---------- */
+#platformRoot .pf-msgs { display: grid; grid-template-columns: 1fr; gap: var(--space-3); align-items: start; }
+#platformRoot .pf-msgs .pf-card { margin: 0; }
+#platformRoot .pf-msgs:not(.pf-has-thread) .pf-msgthread { display: none; }
+#platformRoot .pf-msgs.pf-has-thread .pf-msglist { display: none; }
+#platformRoot .pf-msgs.pf-announce-mode { grid-template-columns: 1fr; }
+#platformRoot .pf-msgs.pf-announce-mode .pf-msgthread { display: none; }
+#platformRoot .pf-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: -4px 0 14px; }
+#platformRoot .pf-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 2px; font: inherit; font-weight: 600; color: var(--paper-dim); cursor: pointer; min-height: var(--tap); margin-bottom: -1px; }
+#platformRoot .pf-tabs button[aria-selected="true"] { color: var(--gold-bright); border-bottom-color: var(--gold-bright); }
+#platformRoot .pf-msglist .pf-chips { margin: 12px 0; }
+#platformRoot .pf-msgfilters { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
+#platformRoot .pf-convs-list { display: grid; }
+#platformRoot .pf-conv-row { display: grid; grid-template-columns: 14px 1fr; gap: 10px; text-align: left; width: 100%; padding: 14px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; min-height: var(--tap); border-radius: 0; }
+#platformRoot .pf-conv-row:hover { background: var(--charcoal-2); }
+#platformRoot .pf-conv-row[aria-current="true"] { background: rgba(212, 175, 55, 0.1); box-shadow: inset 2px 0 0 var(--gold); }
+#platformRoot .pf-conv-main { display: grid; gap: 4px; min-width: 0; }
+#platformRoot .pf-conv-top { display: flex; justify-content: space-between; gap: 8px; }
+#platformRoot .pf-conv-top time { font-size: var(--fs-sm); white-space: nowrap; }
+#platformRoot .pf-conv-subj { overflow-wrap: anywhere; color: var(--paper-dim); }
+#platformRoot .pf-conv-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#platformRoot .pf-conv-dot { padding-top: 6px; }
+#platformRoot .pf-thread-head { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+#platformRoot .pf-thread-title { font-size: 1.35rem; }
+#platformRoot .pf-thread-subj { font-family: var(--font-display); font-size: 1.1rem; margin-top: 2px; overflow-wrap: anywhere; }
+#platformRoot .pf-thread-ctx { font-size: var(--fs-sm); margin-top: 2px; overflow-wrap: anywhere; }
+#platformRoot .pf-thread-ctl { display: grid; grid-template-columns: 1fr; gap: 8px; }
+#platformRoot .pf-sel select { width: 100%; }
+#platformRoot .pf-thread { display: grid; gap: 14px; padding: 18px 0; max-height: 52vh; overflow-y: auto; }
+#platformRoot .pf-msg-row { display: flex; gap: 12px; align-items: flex-start; }
+#platformRoot .pf-msg-row-me { justify-content: flex-end; }
+#platformRoot .pf-av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--charcoal-3); color: var(--paper); font-family: var(--font-display); font-weight: 600; }
+#platformRoot .pf-av-gold { background: var(--gold); color: #1c1305; font-family: var(--font-body); font-weight: 700; }
+#platformRoot .pf-msg { max-width: min(86%, 560px); padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--charcoal-2); }
+#platformRoot .pf-msg-admin { background: rgba(212, 175, 55, 0.12); border-color: var(--gold-deep); }
+#platformRoot .pf-msg-note { max-width: 100%; border: 1px dashed var(--qty-low); background: rgba(224, 138, 43, 0.08); }
+#platformRoot .pf-msg-meta { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 4px; font-size: var(--fs-sm); }
+#platformRoot .pf-msg-meta time { color: var(--paper-dim); white-space: nowrap; margin-left: auto; }
+#platformRoot .pf-msg-note .pf-msg-meta { color: var(--qty-low); justify-content: flex-start; } #platformRoot .pf-msg-note .pf-msg-meta svg { width: 16px; height: 16px; }
+#platformRoot .pf-msg-admin .pf-msg-meta b { color: var(--gold-bright); }
+#platformRoot .pf-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+#platformRoot .pf-composer { border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+#platformRoot .pf-composer textarea { width: 100%; resize: vertical; }
+#platformRoot .pf-composer-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+#platformRoot .pf-thread-back { justify-self: start; }
+#platformRoot .pf-annform { display: grid; gap: 4px; max-width: 720px; }
+#platformRoot .pf-annrow { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#platformRoot .pf-preview { border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; }
+@media (min-width: 768px) {
+  #platformRoot .pf-msgs { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
+  #platformRoot .pf-msgs:not(.pf-has-thread) .pf-msgthread, #platformRoot .pf-msgs.pf-has-thread .pf-msglist { display: block; }
+  #platformRoot .pf-msgs.pf-announce-mode .pf-msgthread { display: none; }
+  #platformRoot .pf-msgs.pf-announce-mode { grid-template-columns: minmax(0, 1fr); }
+  #platformRoot .pf-thread-back { display: none; }
+  #platformRoot .pf-thread-ctl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #platformRoot .pf-msgfilters { grid-template-columns: 1fr 1fr; }
+  #platformRoot .pf-annrow { grid-template-columns: 1fr 1fr; }
+  #platformRoot .pf-msgthread { min-height: 420px; }
+  #platformRoot .pf-thread { max-height: 46vh; }
+}
+@media (min-width: 768px) and (max-width: 1099px) { #platformRoot .pf-thread-ctl { grid-template-columns: repeat(2, minmax(0, 1fr)); } #platformRoot .pf-msgs { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
+#platformRoot .pf-composer-foot .btn, #platformRoot .pf-annform .btn { flex: none; width: auto; justify-self: start; }

@@ -115,7 +115,8 @@
     av.addEventListener('click', (e) => { e.stopPropagation(); closePops(menu); menu.hidden = !menu.hidden; av.setAttribute('aria-expanded', String(!menu.hidden)); });
     document.addEventListener('click', (e) => { if (!root() || root().classList.contains('hidden')) return; if (!e.target.closest('.pf-range, .pf-menu-wrap, .pf-topsearch, .pf-acct')) closePops(); });
   }
-  const setOnline = (on) => { const o = document.getElementById('pfOnline'); if (o) o.hidden = !on; };
+  let isOnline = false;
+  const setOnline = (on) => { isOnline = !!on; ['pfOnline', 'pfOnline2'].forEach(id => { const o = document.getElementById(id); if (o) o.hidden = !on; }); };
 
   function shell() {
     // Phone (< 768 px): header + bottom bar. Desktop: sidebar + top bar. Both are in the DOM; CSS picks one.
@@ -588,7 +589,7 @@
   const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting', resolved: 'Resolved', closed: 'Closed' };
   function leaveLive() { openTicket = null; }
   function closeLive() { openTicket = null; setOnline(false); if (sock) { try { sock.disconnect(); } catch (e) { /* ignore */ } sock = null; } }
-  function liveChange() { if (page !== 'communication') return; if (!openTicket && commTab === 'conversations') renderTicketList().catch(() => {}); else if (openTicket) renderThread(openTicket, true).catch(() => {}); }
+  function liveChange() { if (page !== 'communication' || commTab !== 'conversations') return; renderTicketList().catch(() => {}); if (openTicket) renderThread(openTicket, true).catch(() => {}); }
   async function refreshBadge() {
     try {
       const r = await pf('GET', '/support/unread');
@@ -621,39 +622,47 @@
     sock.on('ticket:changed', (d) => { refreshBadge(); liveChange(d); });
   }
 
+  const DEPTS = ['technical', 'finance', 'general'];
   async function renderCommunication() {
-    main().innerHTML = pagehead('Messages', null, `
-      <button class="btn ${commTab === 'conversations' ? 'btn-gold' : 'btn-ghost'} btn-small" id="cTabC" type="button">Conversations</button>
-      <button class="btn ${commTab === 'announcements' ? 'btn-gold' : 'btn-ghost'} btn-small" id="cTabA" type="button">Announcements</button>`) + `<div id="commBody"></div>`;
+    main().innerHTML = pagehead('Messages', null, `<span class="pf-online" id="pfOnline2" ${isOnline ? '' : 'hidden'}><i></i>You are online</span>`) + `
+      <div class="pf-msgs" id="pfMsgs">
+        <section class="pf-card pf-msglist" id="commList" aria-label="Conversations">
+          <div class="pf-tabs" role="tablist"><button type="button" role="tab" id="cTabC" aria-selected="${commTab === 'conversations'}">Conversations</button><button type="button" role="tab" id="cTabA" aria-selected="${commTab === 'announcements'}">Announcements</button></div>
+          <div id="commListBody"></div>
+        </section>
+        <section class="pf-card pf-msgthread" id="commBody" aria-live="polite"></section>
+      </div>`;
     document.getElementById('cTabC').addEventListener('click', () => { commTab = 'conversations'; go('communication'); });
     document.getElementById('cTabA').addEventListener('click', () => { commTab = 'announcements'; go('communication'); });
-    if (commTab === 'announcements') { leaveLive(); return renderAnnouncements(); }
+    if (commTab === 'announcements') { openTicket = null; document.getElementById('pfMsgs').classList.add('pf-announce-mode'); return renderAnnouncements(); }
+    placeholderThread();
     return renderTicketList();
   }
+  const placeholderThread = () => { const b = document.getElementById('commBody'); if (b) b.innerHTML = emptyState('Select a conversation', 'Pick one from the list to read it and reply.'); };
 
   async function renderTicketList() {
-    openTicket = null;
     const qs = new URLSearchParams(); Object.keys(cf).forEach(k => { if (cf[k]) qs.set(k, cf[k]); });
     const [d, rs] = await Promise.all([pf('GET', '/support/tickets?' + qs), pf('GET', '/restaurants')]);
-    const body = document.getElementById('commBody'); if (!body) return;
+    const body = document.getElementById('commListBody'); if (!body) return;
+    const sch = (v, label) => `<button class="pf-chip" type="button" data-cs="${v}" aria-pressed="${cf.status === v}">${label}</button>`;
+    const row = (t) => `<button class="pf-conv-row" type="button" data-id="${t.id}"${openTicket === t.id ? ' aria-current="true"' : ''}>
+        <span class="pf-conv-dot">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</span>
+        <span class="pf-conv-main"><span class="pf-conv-top"><strong>${esc(dn(t.restaurantId, t.restaurant))}</strong><time class="pf-faint">${esc(rel(t.lastMessageAt))}</time></span>
+          <span class="pf-conv-subj">${esc(t.subject)}</span>
+          <span class="pf-conv-meta"><span class="pf-chip-sm">${esc(t.department)}</span>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}${t.priority !== 'normal' ? pill(t.priority, t.priority === 'urgent' || t.priority === 'high' ? 'zero' : 'muted') : ''}</span></span></button>`;
     body.innerHTML = `
-      <div class="pf-toolbar filter-bar">
-        <input class="field-input" id="cSearch" type="search" placeholder="Search messages" value="${esc(cf.search)}" autocomplete="off">
-        <select class="field-select" id="cStatus" aria-label="Status"><option value="active"${cf.status === 'active' ? ' selected' : ''}>Open conversations</option><option value=""${cf.status === '' ? ' selected' : ''}>All</option>${['open', 'in_progress', 'waiting', 'resolved', 'closed'].map(x => `<option value="${x}"${cf.status === x ? ' selected' : ''}>${STATUS_LABEL[x]}</option>`).join('')}</select>
-        <select class="field-select" id="cDept" aria-label="Department"><option value="">All departments</option>${['technical', 'finance', 'general'].map(x => `<option${cf.department === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+      <div class="pf-searchbox">${ic('search')}<input class="field-input" id="cSearch" type="search" placeholder="Search conversations..." aria-label="Search conversations" value="${esc(cf.search)}" autocomplete="off"></div>
+      <div class="pf-chips" role="group" aria-label="Status">${sch('active', 'Active')}${sch('waiting', 'Waiting')}${sch('resolved', 'Resolved')}${sch('', 'All')}</div>
+      <div class="pf-msgfilters">
+        <select class="field-select" id="cDept" aria-label="Department"><option value="">All departments</option>${DEPTS.map(x => `<option${cf.department === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
         <select class="field-select" id="cRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${cf.restaurantId === r.id ? ' selected' : ''}>${esc(r.displayName || r.name)}</option>`).join('')}</select>
       </div>
-      ${d.tickets.length ? tbl(['', 'Subject', 'Restaurant', 'Type', 'Department', 'Priority', 'Status', 'Last message', 'Assigned'], d.tickets.map(t => `<tr class="pf-tr" data-id="${t.id}" tabindex="0"><td>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</td><td><strong>${esc(t.subject)}</strong></td><td>${esc(dn(t.restaurantId, t.restaurant))}</td><td>${esc(t.type)}</td><td>${esc(t.department)}</td><td>${esc(t.priority)}</td><td>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</td><td>${esc(when(t.lastMessageAt))}</td><td>${esc(t.assignedTo || '-')}</td></tr>`).join('')) : ''}
-      <div class="pf-list pf-only-phone">${d.tickets.map(t => `
-        <button class="wait-card pf-row" data-id="${t.id}" type="button">
-          <div class="pf-row-top">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}<strong>${esc(t.subject)}</strong>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</div>
-          <div class="wait-sub">${esc(dn(t.restaurantId, t.restaurant))} - ${esc(t.type)} - ${esc(t.department)}${t.priority !== 'normal' ? ' - ' + esc(t.priority) : ''}</div>
-          <div class="wait-sub">${esc(when(t.lastMessageAt))}${t.assignedTo ? ' - ' + esc(t.assignedTo) : ''}</div>
-        </button>`).join('')}</div>${d.tickets.length ? '' : emptyBox('No conversations match.', 'Try the "All" status or clear the search.')}`;
-    let timer = null; const s = document.getElementById('cSearch');
-    s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { cf.search = s.value.trim(); renderTicketList().catch(() => {}); }, 350); });
-    [['cStatus', 'status'], ['cDept', 'department'], ['cRest', 'restaurantId']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { cf[k] = e.target.value; renderTicketList().catch(() => {}); }));
-    rowClicks(body, '[data-id]', (b) => renderThread(b.dataset.id));
+      <div class="pf-convs-list">${d.tickets.map(row).join('') || emptyState('No conversations match.', 'Try All, or clear the search and filters.')}</div>`;
+    let timer = null; const sIn = document.getElementById('cSearch');
+    sIn.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { cf.search = sIn.value.trim(); renderTicketList().catch(() => {}); }, 350); });
+    body.querySelectorAll('[data-cs]').forEach(b => b.addEventListener('click', () => { cf.status = b.dataset.cs; renderTicketList().catch(() => {}); }));
+    [['cDept', 'department'], ['cRest', 'restaurantId']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { cf[k] = e.target.value; renderTicketList().catch(() => {}); }));
+    body.querySelectorAll('.pf-conv-row').forEach(b => b.addEventListener('click', () => renderThread(b.dataset.id)));
     connectLive();
     if (pendingThread) { const t0 = pendingThread; pendingThread = null; renderThread(t0).catch(e => toast(e.message, true)); }
   }
@@ -662,34 +671,48 @@
     const r = await pf('GET', '/support/tickets/' + id);
     const t = r.ticket; openTicket = id;
     const body = document.getElementById('commBody'); if (!body) return;
+    document.getElementById('pfMsgs').classList.add('pf-has-thread');
+    document.querySelectorAll('.pf-conv-row').forEach(b => { if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
-    const sel = (idn, label, opts, cur) => `<label class="field-label" for="${idn}">${label}</label><select class="field-select" id="${idn}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
-    body.innerHTML = `<button class="btn btn-ghost btn-small" id="tBack" type="button">&larr; Conversations</button>
-      <h2 class="pf-h1 pf-thread-h">${esc(t.subject)}</h2>
-      <div class="wait-sub">${esc(dn(t.restaurantId, t.restaurant))} - ${esc(t.type)}${t.context ? ' - page ' + esc(t.context.page || '?') + ' - ' + esc((t.context.device || '').slice(0, 80)) + ' ' + esc(t.context.viewport || '') : ''}</div>
-      <div class="pf-card pf-ctl-grid" style="margin-top:var(--space-3);">
-        ${sel('tStatus', 'Status', Object.keys(STATUS_LABEL).map(k => [k, STATUS_LABEL[k]]), t.status)}
-        ${sel('tDept', 'Department (changing it escalates)', ['technical', 'finance', 'general'].map(k => [k, k]), t.department)}
-        ${sel('tPrio', 'Priority', ['low', 'normal', 'high', 'urgent'].map(k => [k, k]), t.priority)}
-        ${sel('tAssign', 'Assigned to', [['', 'Nobody']].concat((admins || []).map(a => [a.id, a.username])), t.assignedAdminId)}
-      </div>
-      <div class="sup-thread" aria-live="polite">${r.messages.map(m => `<div class="sup-msg ${m.from === 'internal_note' ? 'sup-msg-note' : m.from === 'admin' ? 'sup-msg-me' : 'sup-msg-admin'}">
-        <div class="sup-msg-meta">${m.from === 'internal_note' ? 'Internal note (restaurant cannot see this)' : m.from === 'admin' ? 'Support' : esc(dn(t.restaurantId, t.restaurant))} - ${esc(when(m.at))}</div>
-        <div class="sup-msg-body">${esc(m.body)}</div></div>`).join('')}</div>
-      <textarea class="field-input" id="tReply" rows="3" maxlength="4000" aria-label="Reply" placeholder="Write a reply">${esc(draft)}</textarea>
-      <label class="pf-check"><input type="checkbox" id="tInternal"> Internal note (only admins see it)</label>
-      <div class="field-help pf-err" id="tErr" role="alert"></div>
-      <button class="btn btn-gold" id="tSend" type="button">Send</button>`;
-    document.getElementById('tBack').addEventListener('click', () => { if (sock) sock.emit('ticket:leave', id); renderTicketList().catch(e => toast(e.message, true)); });
+    const wasNote = quiet && document.getElementById('tInternal') ? document.getElementById('tInternal').value === '1' : false;
+    const rname = dn(t.restaurantId, t.restaurant);
+    const sel = (idn, label, opts, cur) => `<label class="pf-sel"><span class="pf-sr">${label}</span><select class="field-select" id="${idn}" aria-label="${label}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+    const msgHtml = (m) => {
+      if (m.from === 'internal_note') return `<div class="pf-msg pf-msg-note"><div class="pf-msg-meta">${ic('warn')}<b>Internal note, only you can see this</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div>`;
+      if (m.from === 'admin') return `<div class="pf-msg-row pf-msg-row-me"><div class="pf-msg pf-msg-admin"><div class="pf-msg-meta"><b>Support</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div><span class="pf-av pf-av-gold">${initial()}</span></div>`;
+      return `<div class="pf-msg-row"><span class="pf-av">${esc((rname || '?').charAt(0).toUpperCase())}</span><div class="pf-msg"><div class="pf-msg-meta"><b>${esc(rname)}</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div></div>`;
+    };
+    body.innerHTML = `<div class="pf-thread-head">
+        <button class="pf-link pf-thread-back" id="tBack" type="button">&larr; Conversations</button>
+        <div><h2 class="pf-cardtitle pf-thread-title">${esc(rname)}</h2><div class="pf-thread-subj">${esc(t.subject)}</div>
+          <div class="pf-faint pf-thread-ctx">${esc(t.type)}${t.context ? ' - page ' + esc(t.context.page || '?') + ' - ' + esc((t.context.device || '').slice(0, 80)) + ' ' + esc(t.context.viewport || '') : ''}</div></div>
+        <div class="pf-thread-ctl">
+          ${sel('tStatus', 'Status', Object.keys(STATUS_LABEL).map(k => [k, STATUS_LABEL[k]]), t.status)}
+          ${sel('tPrio', 'Priority', ['low', 'normal', 'high', 'urgent'].map(k => [k, 'Priority: ' + k]), t.priority)}
+          ${sel('tAssign', 'Assigned to', [['', 'Assignee: nobody']].concat((admins || []).map(a => [a.id, 'Assignee: ' + a.username])), t.assignedAdminId)}
+          ${sel('tDept', 'Department (changing it escalates)', DEPTS.map(k => [k, k]), t.department)}
+        </div></div>
+      <div class="pf-thread" id="pfThread">${r.messages.map(msgHtml).join('')}</div>
+      <div class="pf-composer">
+        <div class="pf-seg" role="group" aria-label="Message type"><button type="button" id="tModeR" aria-pressed="${!wasNote}">Reply</button><button type="button" id="tModeN" aria-pressed="${wasNote}">Internal note</button></div>
+        <input type="hidden" id="tInternal" value="${wasNote ? '1' : '0'}">
+        <textarea class="field-input" id="tReply" rows="3" maxlength="4000" aria-label="Message" placeholder="Type your message...">${esc(draft)}</textarea>
+        <div class="field-help pf-err" id="tErr" role="alert"></div>
+        <div class="pf-composer-foot"><span class="pf-faint" id="tHint">${wasNote ? 'Only admins will see this note.' : 'The restaurant will see this reply.'}</span><button class="btn btn-gold" id="tSend" type="button">Send</button></div>
+      </div>`;
+    const th = document.getElementById('pfThread'); th.scrollTop = th.scrollHeight;
+    document.getElementById('tBack').addEventListener('click', () => { if (sock) sock.emit('ticket:leave', id); openTicket = null; document.getElementById('pfMsgs').classList.remove('pf-has-thread'); placeholderThread(); document.querySelectorAll('.pf-conv-row').forEach(b => b.removeAttribute('aria-current')); renderTicketList().catch(() => {}); });
     const patch = (field, key) => document.getElementById(field).addEventListener('change', async (e) => {
-      try { await pf('PATCH', '/support/tickets/' + id, { [key]: e.target.value || null }); toast('Saved.'); } catch (x) { toast(x.message, true); }
+      try { await pf('PATCH', '/support/tickets/' + id, { [key]: e.target.value || null }); toast('Saved.'); renderTicketList().catch(() => {}); } catch (x) { toast(x.message, true); }
     });
     patch('tStatus', 'status'); patch('tDept', 'department'); patch('tPrio', 'priority'); patch('tAssign', 'assignedAdminId');
+    const mode = (note) => { document.getElementById('tInternal').value = note ? '1' : '0'; document.getElementById('tModeR').setAttribute('aria-pressed', String(!note)); document.getElementById('tModeN').setAttribute('aria-pressed', String(note)); document.getElementById('tHint').textContent = note ? 'Only admins will see this note.' : 'The restaurant will see this reply.'; };
+    document.getElementById('tModeR').addEventListener('click', () => mode(false)); document.getElementById('tModeN').addEventListener('click', () => mode(true));
     document.getElementById('tSend').addEventListener('click', async () => {
       const ta = document.getElementById('tReply'); const err = document.getElementById('tErr'); err.textContent = '';
       if (!ta.value.trim()) { err.textContent = 'Write a message first.'; return; }
       const b = document.getElementById('tSend'); b.disabled = true;
-      try { await pf('POST', `/support/tickets/${id}/messages`, { text: ta.value, internal: document.getElementById('tInternal').checked }); ta.value = ''; renderThread(id, true).catch(() => {}); }
+      try { await pf('POST', `/support/tickets/${id}/messages`, { text: ta.value, internal: document.getElementById('tInternal').value === '1' }); ta.value = ''; renderThread(id, true).catch(() => {}); renderTicketList().catch(() => {}); }
       catch (x) { err.textContent = x.message; b.disabled = false; }
     });
     if (sock) sock.emit('ticket:join', id, () => {});
@@ -700,18 +723,23 @@
 
   async function renderAnnouncements() {
     const d = await pf('GET', '/announcements');
-    const body = document.getElementById('commBody'); if (!body) return;
-    body.innerHTML = `<div class="pf-card">
+    const body = document.getElementById('commListBody'); if (!body) return;
+    body.innerHTML = `<div class="pf-annform">
         <label class="field-label" for="aMsg">Message (one banner shows at a time, the newest)</label>
         <textarea class="field-input" id="aMsg" rows="2" maxlength="300"></textarea>
-        <label class="field-label" for="aLevel">Level</label><select class="field-select" id="aLevel"><option value="info">info</option><option value="warning">warning</option></select>
-        <label class="field-label" for="aEnds">Ends (optional)</label><input class="field-input" id="aEnds" type="datetime-local">
+        <div class="pf-annrow"><div><label class="field-label" for="aLevel">Level</label><select class="field-select" id="aLevel"><option value="info">info</option><option value="warning">warning</option></select></div>
+          <div><label class="field-label" for="aEnds">Ends (optional)</label><input class="field-input" id="aEnds" type="datetime-local"></div></div>
+        <div class="pf-eyebrow" style="margin-top:14px;">Preview: how restaurants see it</div>
+        <div class="announce announce-info pf-preview" id="aPrev" aria-live="polite"><span class="announce-text" id="aPrevText">Your message appears here.</span></div>
         <div class="field-help pf-err" id="aErr" role="alert"></div>
         <button class="btn btn-gold" id="aSave" type="button">Publish</button></div>
-      <div class="pf-list">${d.announcements.map(a => `<div class="wait-card"><div class="pf-row-top"><strong>${esc(a.level)}</strong>${pill(a.active ? 'active' : 'off', a.active ? 'good' : 'muted')}</div>
-        <div style="overflow-wrap:anywhere;">${esc(a.message)}</div><div class="wait-sub">${esc(when(a.startsAt))}${a.endsAt ? ' to ' + esc(when(a.endsAt)) : ''}</div>
-        <div class="pf-actions"><button class="btn btn-ghost btn-small" data-tog="${a.id}" data-on="${a.active ? 1 : 0}" type="button">${a.active ? 'Turn off' : 'Turn on'}</button>
-        <button class="btn btn-danger btn-small" data-del="${a.id}" type="button">Delete</button></div></div>`).join('') || '<div class="sales-state-box">No announcements.</div>'}</div>`;
+      <h2 class="pf-cardtitle" style="margin:22px 0 8px;">Announcements</h2>
+      <div class="pf-list">${d.announcements.map(a => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(a.level)}</strong>${pill(a.active ? 'active' : 'off', a.active ? 'good' : 'muted')}</div>
+        <div style="overflow-wrap:anywhere;margin:6px 0;">${esc(a.message)}</div><div class="pf-muted">${esc(when(a.startsAt))}${a.endsAt ? ' to ' + esc(when(a.endsAt)) : ''}</div>
+        <div class="pf-headactions" style="margin-top:10px;"><button class="btn btn-ghost btn-small" data-tog="${a.id}" data-on="${a.active ? 1 : 0}" type="button">${a.active ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn btn-danger btn-small" data-del="${a.id}" type="button">Delete</button></div></div>`).join('') || emptyState('No announcements.', 'Publish one above and it appears as a banner in every restaurant.')}</div>`;
+    const prev = () => { const el = document.getElementById('aPrev'); el.className = 'announce announce-' + document.getElementById('aLevel').value + ' pf-preview'; document.getElementById('aPrevText').textContent = document.getElementById('aMsg').value.trim() || 'Your message appears here.'; };
+    document.getElementById('aMsg').addEventListener('input', prev); document.getElementById('aLevel').addEventListener('change', prev);
     document.getElementById('aSave').addEventListener('click', async () => {
       const ends = document.getElementById('aEnds').value;
       try { await pf('POST', '/announcements', { message: document.getElementById('aMsg').value, level: document.getElementById('aLevel').value, endsAt: ends ? new Date(ends).toISOString() : null }); toast('Published.'); renderAnnouncements(); }
