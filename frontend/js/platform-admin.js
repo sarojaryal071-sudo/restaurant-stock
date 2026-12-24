@@ -24,64 +24,152 @@
   }
 
   function signOut(msg) {
-    token = null; admin = null;
+    closeLive(); token = null; admin = null;
     try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
     root().classList.add('hidden'); root().innerHTML = '';
     if (typeof showLogin === 'function') showLogin();
     if (msg) document.getElementById('authError').textContent = msg;
   }
 
-  const NAV = [
-    ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>'],
-    ['restaurants', 'Restaurants', '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>'],
-    ['communication', 'Messages', '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
-    ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'],
-    ['errors', 'Errors', '<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="9"/>'],
-    ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>']
+  const GROUPS = [
+    ['Operate', [
+      ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>'],
+      ['restaurants', 'Restaurants', '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>'],
+      ['communication', 'Messages', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>']]],
+    ['Monitor', [
+      ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'],
+      ['errors', 'Errors', '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>'],
+      ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>']]],
+    ['Business', [
+      ['finance', 'Finance', '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>']]]
   ];
+  const NAV = [].concat.apply([], GROUPS.map(g => g[1]));
+  const ICON = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', chev: '<path d="M6 9l6 6 6-6"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', pause: '<path d="M8 5v14M16 5v14"/>', warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    rest: '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', check: '<path d="M5 12l5 5 9-10"/>'
+  };
+  const ic = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const iconSvg = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  // ---------- small shared components ----------
+  const pill = (text, kind, big) => `<span class="pf-pill pf-pill-${kind || 'muted'}${big ? ' pf-pill-lg' : ''}">${esc(text)}</span>`;
+  const STATUS_KIND = { active: 'good', trial: 'low', suspended: 'zero' };
+  const statusPill = (st, big) => pill(st, STATUS_KIND[st] || 'muted', big);
+  const HEALTH_WORD = { green: 'Healthy', amber: 'Needs attention', red: 'At risk' };
+  const healthPill = (d) => `<span class="pf-pill pf-pill-${d === 'green' ? 'good' : d === 'amber' ? 'low' : 'zero'} pf-pill-lg"><span class="pf-dot pf-dot-${d}"></span>${esc(HEALTH_WORD[d] || d)}</span>`;
+  const card = (title, body, action, icon) => `<section class="pf-card"><div class="pf-card-h"><h2 class="pf-cardtitle">${icon ? ic(icon) : ''}${esc(title)}</h2>${action || ''}</div>${body}</section>`;
+  const emptyState = (title, hint, actionHtml) => `<div class="pf-empty"><strong>${esc(title)}</strong>${hint ? `<span>${esc(hint)}</span>` : ''}${actionHtml ? `<div>${actionHtml}</div>` : ''}</div>`;
+  const seg = (id, opts, cur) => `<div class="pf-seg" role="group" aria-label="Period" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
+  const rel = (iso) => {                                   // "2 hours ago"
+    if (!iso) return 'never';
+    const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    const d = Math.round(h / 24); return d < 31 ? d + (d === 1 ? ' day ago' : ' days ago') : date(iso);
+  };
+  const initial = () => esc(((admin && admin.username) || '?').charAt(0).toUpperCase());
+
+  // ---------- date-range control (presets + custom popover) ----------
+  const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const RANGE_LABEL = { '': 'Any date', today: 'Today', '7': 'Last 7 days', '30': 'Last 30 days' };
+  const rangeText = (st) => st.preset === 'custom' ? ((st.from || '...') + ' to ' + (st.to || '...')) : RANGE_LABEL[st.preset || ''];
+  const rangeCtl = (id, st) => `<div class="pf-range" id="${id}"><button type="button" class="pf-range-btn" aria-haspopup="true" aria-expanded="false" aria-label="Date range: ${esc(rangeText(st))}"><span>${esc(rangeText(st))}</span>${ic('cal')}</button>
+    <div class="pf-pop" hidden role="menu">${['', 'today', '7', '30'].map(k => `<button type="button" class="pf-opt" role="menuitemradio" data-k="${k}" aria-checked="${(st.preset || '') === k}">${RANGE_LABEL[k]}</button>`).join('')}
+      <button type="button" class="pf-opt" role="menuitemradio" data-k="custom" aria-checked="${st.preset === 'custom'}">Custom</button>
+      <div class="pf-custom" ${st.preset === 'custom' ? '' : 'hidden'}><input class="field-input" type="date" data-r="from" aria-label="From" value="${esc(st.from || '')}"><input class="field-input" type="date" data-r="to" aria-label="To" value="${esc(st.to || '')}"><button type="button" class="btn btn-gold btn-small" data-apply style="grid-column:1/-1;">Apply</button></div></div></div>`;
+  function wireRange(id, st, onChange) {
+    const box = document.getElementById(id); if (!box) return;
+    const btn = box.querySelector('.pf-range-btn'), pop = box.querySelector('.pf-pop'), cust = box.querySelector('.pf-custom');
+    btn.addEventListener('click', (e) => { e.stopPropagation(); closePops(pop); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); });
+    pop.querySelectorAll('.pf-opt').forEach(o => o.addEventListener('click', () => {
+      const k = o.dataset.k;
+      if (k === 'custom') { cust.hidden = false; return; }
+      const now = new Date(), from = new Date(now); st.preset = k;
+      if (k === '') { st.from = ''; st.to = ''; } else { from.setDate(from.getDate() - (k === 'today' ? 0 : Number(k) - 1)); st.from = ymd(from); st.to = ymd(now); }
+      onChange();
+    }));
+    box.querySelector('[data-apply]').addEventListener('click', () => { st.preset = 'custom'; st.from = box.querySelector('[data-r="from"]').value; st.to = box.querySelector('[data-r="to"]').value; onChange(); });
+  }
+  function closePops(except) { root().querySelectorAll('.pf-pop:not([hidden]), .pf-menu:not([hidden]), .pf-results:not([hidden])').forEach(p => { if (p !== except) p.hidden = true; }); }
+
+  // ---------- top bar: breadcrumb, restaurant-name search, online dot, account menu ----------
+  function setCrumbs(list) {              // list = [[label, pageKey?, arg?], ...]; the last one is the current page
+    const el = document.getElementById('pfCrumbs'); if (!el) return;
+    el.innerHTML = list.map((c, i) => i === list.length - 1 ? `<span class="pf-crumb-now" aria-current="page">${esc(c[0])}</span>` : `<button type="button" data-cp="${c[1]}"${c[2] ? ` data-ca="${esc(c[2])}"` : ''}>${esc(c[0])}</button><span class="pf-crumb-sep" aria-hidden="true">&rsaquo;</span>`).join('');
+    el.querySelectorAll('[data-cp]').forEach(b => b.addEventListener('click', () => go(b.dataset.cp, b.dataset.ca)));
+  }
+  function wireTopbar() {
+    const inp = document.getElementById('pfSearchBox'), res = document.getElementById('pfResults');
+    const show = () => {
+      const q = inp.value.trim().toLowerCase(); if (!q) { res.hidden = true; return; }
+      const hits = Object.keys(names.byId).filter(id => names.byId[id].toLowerCase().includes(q)).slice(0, 6);
+      res.innerHTML = hits.length ? hits.map(id => `<button type="button" data-open="${id}">${ic('rest')}<span>${esc(names.byId[id])}</span></button>`).join('') : '<div class="pf-noresult">No restaurant with that name.</div>';
+      res.hidden = false;
+      res.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { inp.value = ''; res.hidden = true; go('restaurants', b.dataset.open); }));
+    };
+    inp.addEventListener('input', show);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { res.hidden = true; } if (e.key === 'Enter') { const f = res.querySelector('[data-open]'); if (f) f.click(); } });
+    const av = document.getElementById('pfAvatar'), menu = document.getElementById('pfAcct');
+    av.addEventListener('click', (e) => { e.stopPropagation(); closePops(menu); menu.hidden = !menu.hidden; av.setAttribute('aria-expanded', String(!menu.hidden)); });
+    document.addEventListener('click', (e) => { if (!root() || root().classList.contains('hidden')) return; if (!e.target.closest('.pf-range, .pf-menu-wrap, .pf-topsearch, .pf-acct')) closePops(); });
+  }
+  const setOnline = (on) => { const o = document.getElementById('pfOnline'); if (o) o.hidden = !on; };
+
   function shell() {
-    // Phone (< 768 px): header + bottom bar. Desktop (>= 768 px): fixed left sidebar, header and bottom bar hidden by CSS.
+    // Phone (< 768 px): header + bottom bar. Desktop: sidebar + top bar. Both are in the DOM; CSS picks one.
+    const sideBtn = (n) => `<button class="pf-side-btn" data-p="${n[0]}" type="button" aria-label="${n[1]}" title="${n[1]}">${ic1(n[2])}<span>${n[1]}</span></button>`;
     root().innerHTML = `
       <aside class="pf-sidebar" aria-label="Platform admin">
-        <div class="pf-side-brand"><div class="brand-name">Stock Counter</div><span class="pf-label">Platform admin</span><div class="brand-sub">${esc(admin.username)}</div></div>
-        <nav class="pf-side-nav" id="pfSide">${NAV.map(n => `<button class="pf-side-btn" data-p="${n[0]}" type="button">${iconSvg(n[2])}<span>${n[1]}</span></button>`).join('')}
-          <!-- later: a "Finance" item goes here, or in a new .pf-side-group below -->
-        </nav>
-        <button class="pf-side-btn pf-logout" type="button" aria-label="Sign out">${iconSvg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')}<span>Sign out</span></button>
+        <div class="pf-brand-mini" aria-hidden="true">S</div>
+        <div class="pf-brand"><div class="pf-wordmark">Stock Counter</div><div class="pf-sublabel">Platform admin</div></div>
+        <nav class="pf-side-nav" id="pfSide" aria-label="Sections">${GROUPS.map(g => `<div class="pf-group"><div class="pf-grouphead">${g[0]}</div>${g[1].map(sideBtn).join('')}</div>`).join('')}</nav>
+        <div class="pf-sidefoot"><div class="pf-who">${ic('user')}<span>${esc(admin.username)}</span></div>
+          <button class="pf-side-btn pf-logout" type="button" aria-label="Sign out" title="Sign out">${ic1(ICON.out)}<span>Sign out</span></button></div>
       </aside>
       <div class="pf-body">
+        <header class="pf-topbar"><div class="pf-crumbs" id="pfCrumbs" aria-label="Breadcrumb"></div>
+          <div class="pf-topright">
+            <div class="pf-topsearch">${ic('search')}<input class="field-input" id="pfSearchBox" type="search" placeholder="Search restaurants" aria-label="Search restaurants by name" autocomplete="off"><div class="pf-results" id="pfResults" hidden></div></div>
+            <span class="pf-online" id="pfOnline" hidden><i></i>Online</span>
+            <div class="pf-acct pf-menu-wrap"><button class="pf-avatar" id="pfAvatar" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account menu">${initial()}</button>
+              <div class="pf-menu" id="pfAcct" hidden><div class="pf-eyebrow" style="padding:8px 12px 4px;">${esc(admin.username)}</div><button type="button" class="pf-logout">Sign out</button></div></div>
+          </div></header>
         <header class="app-header pf-phone-header"><div class="header-row">
           <div class="brand-block"><div class="brand-name">Stock Counter <span class="pf-label">Platform admin</span></div>
             <div class="brand-sub">${esc(admin.username)}</div></div>
-          <button class="logout-btn pf-logout" title="Sign out" aria-label="Sign out">${iconSvg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')}</button>
+          <button class="logout-btn pf-logout" title="Sign out" aria-label="Sign out">${ic('out')}</button>
         </div></header>
         <div class="container pf-main" id="pfMain"></div>
       </div>
-      <nav class="bottom-nav" id="pfNav">${NAV.map(n => `<button class="bottom-nav-btn" data-p="${n[0]}" type="button">${iconSvg(n[2])}<span>${n[1]}</span></button>`).join('')}</nav>`;
+      <nav class="bottom-nav" id="pfNav">${NAV.map(n => `<button class="bottom-nav-btn" data-p="${n[0]}" type="button">${ic1(n[2])}<span>${n[1]}</span></button>`).join('')}</nav>`;
     root().querySelectorAll('.pf-logout').forEach(b => b.addEventListener('click', async () => { try { await pf('POST', '/logout', {}); } catch (e) { /* signed out anyway */ } signOut(); }));
     root().querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => go(b.dataset.p)));
+    wireTopbar();
   }
+  // icon from a raw path string (nav) or from the ICON table
+  function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
 
-  const PAGES = { dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
+  const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
   function go(p, arg) {
     page = p;
     if (p !== 'communication') leaveLive();
     refreshBadge();
     root().querySelectorAll('[data-p]').forEach(b => b.classList.toggle('active', b.dataset.p === p));
-    main().innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
+    setCrumbs(p === 'dashboard' ? [['Home', 'dashboard'], ['Dashboard']] : [['Home', 'dashboard'], [(NAV.find(n => n[0] === p) || [0, p])[1]]]);
+    main().innerHTML = '<div class="pf-skel" aria-busy="true"><i></i><i></i><i></i></div>';
     (PAGES[p] || renderSoon)(arg).catch(e => { main().innerHTML = errorBox(e.message, () => go(p, arg)); wireRetry(); });
   }
   let retryFn = null;
   const errorBox = (m, fn) => { retryFn = fn; return `<div class="sales-state-box">${esc(m)} <button class="btn btn-ghost btn-small" id="pfRetry" type="button">Retry</button></div>`; };
   const wireRetry = () => { const b = document.getElementById('pfRetry'); if (b) b.addEventListener('click', () => retryFn && retryFn()); };
   // Page header: title (and small subtitle) on the left, actions in ONE row on the right (wrap on phones).
-  const pagehead = (t, sub, actions) => `<div class="pf-pagehead"><div class="pf-pagehead-t"><h1 class="pf-h1">${esc(t)}</h1>${sub ? `<div class="wait-sub">${esc(sub)}</div>` : ''}</div>${actions ? `<div class="pf-headactions">${actions}</div>` : ''}</div>`;
+  const pagehead = (t, sub, actions) => `<div class="pf-pagehead"><div class="pf-pagehead-t"><h1 class="pf-h1">${esc(t)}</h1>${sub ? `<div class="pf-sub">${esc(sub)}</div>` : ''}</div>${actions ? `<div class="pf-headactions">${actions}</div>` : ''}</div>`;
   const heading = (t, sub) => pagehead(t, sub);
+  const emptyBox = (m, hint, actionHtml) => emptyState(m, hint, actionHtml);
   // Desktop table (hidden on phones) next to the card list (hidden on desktop).
-  const tbl = (cols, rows, cls) => `<div class="pf-table-wrap pf-only-desktop"><table class="pf-table ${cls || ''}"><thead><tr>${cols.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  const emptyBox = (m) => `<div class="sales-state-box">${esc(m)}</div>`;
+  const tbl = (cols, rows, cls) => `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table ${cls || ''}"><thead><tr>${cols.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
   function rowClicks(scope, sel, fn) {
     scope.querySelectorAll(sel).forEach(r => { r.addEventListener('click', () => fn(r)); r.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === r) fn(r); }); });
   }
@@ -99,6 +187,11 @@
 
   async function renderSoon() {
     main().innerHTML = heading(NAV.find(n => n[0] === page)[1]) + '<div class="sales-state-box">This area is not available yet.</div>';
+  }
+  async function renderFinance() {
+    const items = ['Monthly revenue', 'Paying restaurants', 'Invoices', 'Expenses'];
+    main().innerHTML = pagehead('Finance', 'Coming soon.') + card('What will live here', `<p class="pf-muted" style="margin:12px 0 0;">Finance is not built yet, so nothing is shown. It will hold:</p>
+      <div class="pf-soon">${items.map(i => `<div class="pf-soon-i">${ic('check')}<span>${esc(i)}</span></div>`).join('')}</div>`, '', 'trend');
   }
   // ---------------- Restaurants ----------------
   const filt = { search: '', status: '' };
@@ -135,7 +228,7 @@
     const qs = new URLSearchParams(); if (filt.search) qs.set('search', filt.search); if (filt.status) qs.set('status', filt.status);
     const d = await pf('GET', '/restaurants?' + qs);
     const rows = d.restaurants.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
-        <td>${dot(r.dot, r.reason)}</td><td><strong>${esc(r.displayName)}</strong></td><td>${esc(r.country || '-')}</td><td><span class="status-chip">${esc(r.status)}</span></td>
+        <td>${dot(r.dot, r.reason)}</td><td><strong>${esc(r.displayName)}</strong></td><td>${esc(r.country || '-')}</td><td>${statusPill(r.status)}</td>
         <td>${esc(date(r.lastActivity))}</td><td class="pf-num">${r.users}</td><td class="pf-num">${r.items}</td><td>${esc(date(r.lastImport))}</td><td>${esc(date(r.lastCount))}</td></tr>`).join('');
     main().innerHTML = pagehead('Restaurants', null,
         '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button><button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button>') + `
@@ -146,15 +239,16 @@
       ${d.restaurants.length ? tbl(['Health', 'Name', 'Country', 'Status', 'Last activity', 'Users', 'Items', 'Last import', 'Last count'], rows) : ''}
       <div class="pf-list pf-only-phone">${d.restaurants.map(r => `
         <div class="wait-card pf-row pf-dotwrap" data-id="${r.id}">
-          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-open="${r.id}">${esc(r.displayName)}</button><span class="status-chip">${esc(r.status)}</span></div>
+          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-open="${r.id}">${esc(r.displayName)}</button>${statusPill(r.status)}</div>
           <div class="wait-sub">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
           <div class="wait-sub">Last activity ${esc(date(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
           <div class="wait-sub">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
-        </div>`).join('')}</div>${d.restaurants.length ? '' : emptyBox('No restaurants match.')}`;
+        </div>`).join('')}</div>${d.restaurants.length ? '' : emptyBox('No restaurants match.', 'Clear the search or choose another status.', '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>')}`;
     const s = document.getElementById('pfSearch'); let timer = null;
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { filt.search = s.value.trim(); go('restaurants'); }, 350); });
     document.getElementById('pfStatus').addEventListener('change', (e) => { filt.status = e.target.value; go('restaurants'); });
     document.getElementById('pfNew').addEventListener('click', openCreate);
+    const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
     document.getElementById('pfPresets').addEventListener('click', openPresets);
     rowClicks(main(), '[data-id]', (r) => go('restaurants', r.dataset.id));
     wireDots(main());
@@ -168,7 +262,7 @@
     main().innerHTML = `<button class="btn btn-ghost btn-small pf-backbtn" id="pfBack" type="button">&larr; Restaurants</button>
       <div class="pf-pagehead pf-detailhead">
         <div class="pf-pagehead-t pf-dotwrap">
-          <h1 class="pf-h1 pf-row-top">${dotBtn(d.dot, d.reasons)}<span>${esc(title)}</span><span class="status-chip">${esc(d.status)}</span></h1>
+          <h1 class="pf-h1 pf-row-top">${dotBtn(d.dot, d.reasons)}<span>${esc(title)}</span>${statusPill(d.status)}</h1>
           ${d.name !== title ? `<div class="wait-sub">Internal name: ${esc(d.name)}</div>` : ''}
         </div>
         <div class="pf-headactions">
@@ -341,14 +435,14 @@
   async function renderHealth() {
     const d = await pf('GET', '/health');
     const rows = d.restaurants.map(r => { const q = r.cards.dataQuality, a = r.cards.activity;
-      return `<tr class="pf-tr" data-id="${r.id}" tabindex="0"><td>${dot(r.dot, r.reason)}</td><td><strong>${esc(r.name)}</strong></td><td><span class="status-chip">${esc(r.status)}</span></td>
+      return `<tr class="pf-tr" data-id="${r.id}" tabindex="0"><td>${dot(r.dot, r.reason)}</td><td><strong>${esc(r.name)}</strong></td><td>${statusPill(r.status)}</td>
         <td>${esc(r.reasons.join('; '))}</td><td>${esc(date(a.lastActivity))}</td><td class="pf-num">${a.importsLast7Days}</td><td class="pf-num">${a.countsLast7Days}</td>
         <td class="pf-num">${q.unmatchedSalesLines + q.unresolvedSalesLines}</td><td class="pf-num">${q.itemsBelowZero}</td><td class="pf-num">${r.cards.errors.serverErrors24Hours}</td></tr>`; }).join('');
     main().innerHTML = heading('Health', 'Worst first. Tap the dot for the reason, the name for the details.') +
       (d.restaurants.length ? tbl(['Health', 'Restaurant', 'Status', 'Why', 'Last activity', 'Imports 7d', 'Counts 7d', 'Unmatched', 'Below zero', 'Errors 24h'], rows, 'pf-t-health') : '') +
       `<div class="pf-list pf-only-phone">${d.restaurants.map(r => `<div class="wait-card pf-dotwrap" data-hid="${r.id}">
-        <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-hopen="${r.id}">${esc(r.name)}</button><span class="status-chip">${esc(r.status)}</span></div>
-        <div class="wait-sub">${esc(r.reason)}</div><div class="pf-hcards hidden"></div></div>`).join('')}</div>${d.restaurants.length ? '' : emptyBox('No restaurants yet.')}`;
+        <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-hopen="${r.id}">${esc(r.name)}</button>${statusPill(r.status)}</div>
+        <div class="wait-sub">${esc(r.reason)}</div><div class="pf-hcards hidden"></div></div>`).join('')}</div>${d.restaurants.length ? '' : emptyBox('No restaurants yet.', 'Create the first one from the Restaurants page.')}`;
     wireDots(main());
     rowClicks(main(), 'tr[data-id]', (r) => go('restaurants', r.dataset.id));
     main().querySelectorAll('[data-hopen]').forEach(b => b.addEventListener('click', () => {
@@ -359,7 +453,7 @@
   }
 
   // ---------------- Errors ----------------
-  const ef = { restaurantId: '', route: '', status: '', from: '', to: '', group: true };
+  const ef = { restaurantId: '', route: '', status: '', from: '', to: '', preset: '', group: true };
   async function renderErrors() {
     const qs = new URLSearchParams(); ['restaurantId', 'route', 'status', 'from', 'to'].forEach(k => { if (ef[k]) qs.set(k, ef[k]); }); if (!ef.group) qs.set('group', '0');
     const [d, rs] = await Promise.all([pf('GET', '/errors?' + qs), pf('GET', '/restaurants')]);
@@ -372,17 +466,17 @@
         <select class="field-select" id="eRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${ef.restaurantId === r.id ? ' selected' : ''}>${esc(r.displayName || r.name)}</option>`).join('')}</select>
         <input class="field-input" id="eRoute" placeholder="Route contains" aria-label="Route contains" value="${esc(ef.route)}" autocomplete="off">
         <select class="field-select" id="eStatus" aria-label="Status code"><option value="">Any status</option>${[500, 502, 503, 504].map(c => `<option${String(ef.status) === String(c) ? ' selected' : ''}>${c}</option>`).join('')}</select>
-        <input class="field-input" id="eFrom" type="date" aria-label="From" value="${esc(ef.from)}"><input class="field-input" id="eTo" type="date" aria-label="To" value="${esc(ef.to)}">
+        ${rangeCtl('eRange', ef)}
         <label class="pf-check"><input type="checkbox" id="eGroup"${ef.group ? ' checked' : ''}> Group repeated errors</label>
       </div>
       ${d.errors.length ? tbl(ef.group ? ['Route', 'Message', 'Count', 'Restaurants', 'Last seen'] : ['When', 'Restaurant', 'Route', 'Status', 'Message'], rows) : ''}
       <div class="pf-list pf-only-phone">${d.errors.map(x => ef.group
-        ? `<button class="wait-card pf-row" data-fp="${esc(x.fingerprint)}" type="button"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong><span class="status-chip">${x.count} x</span></div>
+        ? `<button class="wait-card pf-row" data-fp="${esc(x.fingerprint)}" type="button"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong>${pill(x.count + ' x', 'gold')}</div>
             <div class="wait-sub" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="wait-sub">${x.restaurants} restaurant${x.restaurants === 1 ? '' : 's'} - last ${esc(when(x.lastSeen))}</div></button>`
-        : `<div class="wait-card"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong><span class="status-chip">${x.status}</span></div>
-            <div class="wait-sub" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="wait-sub">${esc(rname(x))} - ${esc(when(x.at))}</div></div>`).join('')}</div>${d.errors.length ? '' : emptyBox('No errors. Good.')}`;
+        : `<div class="wait-card"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong>${pill(x.status, 'zero')}</div>
+            <div class="wait-sub" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="wait-sub">${esc(rname(x))} - ${esc(when(x.at))}</div></div>`).join('')}</div>${d.errors.length ? '' : emptyBox('No errors in this period.', 'Server errors (5xx) appear here as they happen.')}`;
     const bind = (id, k, ev) => document.getElementById(id).addEventListener(ev || 'change', (e) => { ef[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim(); go('errors'); });
-    bind('eRest', 'restaurantId'); bind('eRoute', 'route'); bind('eStatus', 'status'); bind('eFrom', 'from'); bind('eTo', 'to'); bind('eGroup', 'group');
+    bind('eRest', 'restaurantId'); bind('eRoute', 'route'); bind('eStatus', 'status'); bind('eGroup', 'group'); wireRange('eRange', ef, () => go('errors'));
     rowClicks(main(), '[data-fp]', async (b) => {
       try {
         const o = (await pf('GET', '/errors/' + b.dataset.fp)).occurrences;
@@ -393,9 +487,9 @@
   }
 
   // ---------------- Audit log ----------------
-  const af = { action: '', admin: '', from: '', to: '' };
+  const af = { action: '', admin: '', from: '', to: '', preset: '' };
   async function renderAudit() {
-    const qs = new URLSearchParams(); Object.keys(af).forEach(k => { if (af[k]) qs.set(k, af[k]); });
+    const qs = new URLSearchParams(); ['action', 'admin', 'from', 'to'].forEach(k => { if (af[k]) qs.set(k, af[k]); });
     const d = await pf('GET', '/audit?' + qs);
     const rname = (r) => dn(r.restaurant_id, r.restaurant_name);
     const rows = d.rows.map(r => `<tr class="pf-tr"><td>${esc(when(r.created_at))}</td><td>${esc(r.admin_username || 'system')}</td><td><strong>${esc(r.action)}</strong></td><td>${esc(rname(r) || '-')}</td><td>${r.details ? esc(JSON.stringify(r.details)) : ''}</td></tr>`).join('');
@@ -403,14 +497,13 @@
       <div class="pf-toolbar filter-bar">
         <select class="field-select" id="aAction" aria-label="Action"><option value="">All actions</option>${d.actions.map(a => `<option${af.action === a ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>
         <input class="field-input" id="aAdmin" placeholder="Admin" aria-label="Admin" value="${esc(af.admin)}" autocomplete="off">
-        <input class="field-input" id="aFrom" type="date" aria-label="From" value="${esc(af.from)}">
-        <input class="field-input" id="aTo" type="date" aria-label="To" value="${esc(af.to)}">
+        ${rangeCtl('aRange', af)}
       </div>
       ${d.rows.length ? tbl(['When', 'Admin', 'Action', 'Restaurant', 'Details'], rows) : ''}
       <div class="pf-list pf-only-phone">${d.rows.map(r => `<div class="wait-card"><strong>${esc(r.action)}</strong>${rname(r) ? ' - ' + esc(rname(r)) : ''}
-        <div class="wait-sub">${esc(when(r.created_at))} - ${esc(r.admin_username || 'system')}</div>${r.details ? `<div class="wait-sub" style="overflow-wrap:anywhere;">${esc(JSON.stringify(r.details))}</div>` : ''}</div>`).join('')}</div>${d.rows.length ? '' : emptyBox('No entries.')}`;
+        <div class="wait-sub">${esc(when(r.created_at))} - ${esc(r.admin_username || 'system')}</div>${r.details ? `<div class="wait-sub" style="overflow-wrap:anywhere;">${esc(JSON.stringify(r.details))}</div>` : ''}</div>`).join('')}</div>${d.rows.length ? '' : emptyBox('No entries match.', 'Try a wider date range or clear the action filter.')}`;
     const bind = (id, k, ev) => document.getElementById(id).addEventListener(ev || 'change', (e) => { af[k] = e.target.value.trim(); go('audit'); });
-    bind('aAction', 'action'); bind('aAdmin', 'admin'); bind('aFrom', 'from'); bind('aTo', 'to');
+    bind('aAction', 'action'); bind('aAdmin', 'admin'); wireRange('aRange', af, () => go('audit'));
   }
 
 
@@ -418,7 +511,9 @@
   let sock = null, sockLoading = null, openTicket = null, commTab = 'conversations';
   const cf = { status: 'active', department: '', restaurantId: '', search: '' };
   const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting', resolved: 'Resolved', closed: 'Closed' };
-  function leaveLive() { openTicket = null; if (sock) { try { sock.disconnect(); } catch (e) { /* ignore */ } sock = null; } }
+  function leaveLive() { openTicket = null; }
+  function closeLive() { openTicket = null; setOnline(false); if (sock) { try { sock.disconnect(); } catch (e) { /* ignore */ } sock = null; } }
+  function liveChange() { if (page !== 'communication') return; if (!openTicket && commTab === 'conversations') renderTicketList().catch(() => {}); else if (openTicket) renderThread(openTicket, true).catch(() => {}); }
   async function refreshBadge() {
     try {
       const r = await pf('GET', '/support/unread');
@@ -443,11 +538,12 @@
     });
     return sockLoading;
   }
-  async function connectLive(onChange) {
+  async function connectLive() {
     try { await loadClient(); } catch (e) { return; }
     if (sock || !token) return;
     sock = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'platform', token }, reconnectionAttempts: 3 });
-    sock.on('ticket:changed', (d) => { refreshBadge(); onChange(d); });
+    sock.on('connect', () => setOnline(true)); sock.on('disconnect', () => setOnline(false)); sock.on('connect_error', () => setOnline(false));
+    sock.on('ticket:changed', (d) => { refreshBadge(); liveChange(d); });
   }
 
   async function renderCommunication() {
@@ -472,18 +568,18 @@
         <select class="field-select" id="cDept" aria-label="Department"><option value="">All departments</option>${['technical', 'finance', 'general'].map(x => `<option${cf.department === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
         <select class="field-select" id="cRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${cf.restaurantId === r.id ? ' selected' : ''}>${esc(r.displayName || r.name)}</option>`).join('')}</select>
       </div>
-      ${d.tickets.length ? tbl(['', 'Subject', 'Restaurant', 'Type', 'Department', 'Priority', 'Status', 'Last message', 'Assigned'], d.tickets.map(t => `<tr class="pf-tr" data-id="${t.id}" tabindex="0"><td>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</td><td><strong>${esc(t.subject)}</strong></td><td>${esc(dn(t.restaurantId, t.restaurant))}</td><td>${esc(t.type)}</td><td>${esc(t.department)}</td><td>${esc(t.priority)}</td><td><span class="status-chip">${esc(STATUS_LABEL[t.status])}</span></td><td>${esc(when(t.lastMessageAt))}</td><td>${esc(t.assignedTo || '-')}</td></tr>`).join('')) : ''}
+      ${d.tickets.length ? tbl(['', 'Subject', 'Restaurant', 'Type', 'Department', 'Priority', 'Status', 'Last message', 'Assigned'], d.tickets.map(t => `<tr class="pf-tr" data-id="${t.id}" tabindex="0"><td>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</td><td><strong>${esc(t.subject)}</strong></td><td>${esc(dn(t.restaurantId, t.restaurant))}</td><td>${esc(t.type)}</td><td>${esc(t.department)}</td><td>${esc(t.priority)}</td><td>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</td><td>${esc(when(t.lastMessageAt))}</td><td>${esc(t.assignedTo || '-')}</td></tr>`).join('')) : ''}
       <div class="pf-list pf-only-phone">${d.tickets.map(t => `
         <button class="wait-card pf-row" data-id="${t.id}" type="button">
-          <div class="pf-row-top">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}<strong>${esc(t.subject)}</strong><span class="status-chip">${esc(STATUS_LABEL[t.status])}</span></div>
+          <div class="pf-row-top">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}<strong>${esc(t.subject)}</strong>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</div>
           <div class="wait-sub">${esc(dn(t.restaurantId, t.restaurant))} - ${esc(t.type)} - ${esc(t.department)}${t.priority !== 'normal' ? ' - ' + esc(t.priority) : ''}</div>
           <div class="wait-sub">${esc(when(t.lastMessageAt))}${t.assignedTo ? ' - ' + esc(t.assignedTo) : ''}</div>
-        </button>`).join('')}</div>${d.tickets.length ? '' : emptyBox('No conversations match.')}`;
+        </button>`).join('')}</div>${d.tickets.length ? '' : emptyBox('No conversations match.', 'Try the "All" status or clear the search.')}`;
     let timer = null; const s = document.getElementById('cSearch');
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { cf.search = s.value.trim(); renderTicketList().catch(() => {}); }, 350); });
     [['cStatus', 'status'], ['cDept', 'department'], ['cRest', 'restaurantId']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { cf[k] = e.target.value; renderTicketList().catch(() => {}); }));
     rowClicks(body, '[data-id]', (b) => renderThread(b.dataset.id));
-    connectLive(() => { if (!openTicket && page === 'communication' && commTab === 'conversations') renderTicketList().catch(() => {}); else if (openTicket) renderThread(openTicket, true).catch(() => {}); });
+    connectLive();
   }
 
   async function renderThread(id, quiet) {
@@ -536,7 +632,7 @@
         <label class="field-label" for="aEnds">Ends (optional)</label><input class="field-input" id="aEnds" type="datetime-local">
         <div class="field-help pf-err" id="aErr" role="alert"></div>
         <button class="btn btn-gold" id="aSave" type="button">Publish</button></div>
-      <div class="pf-list">${d.announcements.map(a => `<div class="wait-card"><div class="pf-row-top"><strong>${esc(a.level)}</strong><span class="status-chip">${a.active ? 'active' : 'off'}</span></div>
+      <div class="pf-list">${d.announcements.map(a => `<div class="wait-card"><div class="pf-row-top"><strong>${esc(a.level)}</strong>${pill(a.active ? 'active' : 'off', a.active ? 'good' : 'muted')}</div>
         <div style="overflow-wrap:anywhere;">${esc(a.message)}</div><div class="wait-sub">${esc(when(a.startsAt))}${a.endsAt ? ' to ' + esc(when(a.endsAt)) : ''}</div>
         <div class="pf-actions"><button class="btn btn-ghost btn-small" data-tog="${a.id}" data-on="${a.active ? 1 : 0}" type="button">${a.active ? 'Turn off' : 'Turn on'}</button>
         <button class="btn btn-danger btn-small" data-del="${a.id}" type="button">Delete</button></div></div>`).join('') || '<div class="sales-state-box">No announcements.</div>'}</div>`;
@@ -558,7 +654,7 @@
     document.getElementById('loadingScreen').classList.add('fade-out');
     root().classList.remove('hidden');
     shell();
-    Promise.all([loadNames(), loadAdmins()]).then(() => go('restaurants'));
+    Promise.all([loadNames(), loadAdmins()]).then(() => { connectLive(); go('restaurants'); });
   }
   window.PlatformAdmin = { start, go };
 })();
