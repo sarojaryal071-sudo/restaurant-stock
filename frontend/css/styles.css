@@ -4931,3 +4931,74 @@ button.pf-tile { cursor: pointer; }
 .pf-tile-n { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--paper); line-height: 1.1; }
 .pf-stack { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .pf-hcards { margin-top: var(--space-2); }
+
+/* ======================================================================
+   Platform admin layout (phone below 768px as before; sidebar + tables from 768px).
+   Every selector starts with #platformRoot or .pf-, so the restaurant app cannot change.
+   ====================================================================== */
+#platformRoot .pf-sidebar { display: none; }
+#platformRoot .pf-only-desktop { display: none; }
+#platformRoot .pf-pagehead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+#platformRoot .pf-pagehead-t { min-width: 0; flex: 1 1 240px; }
+#platformRoot .pf-pagehead .pf-h1 { margin: var(--space-2) 0 2px; }
+#platformRoot .pf-headactions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+#platformRoot .pf-headactions .btn { flex: none; width: auto; }
+#platformRoot .pf-actions .btn { flex: none; width: auto; }
+#platformRoot .pf-backbtn { flex: none; width: auto; margin-top: var(--space-2); }
+#platformRoot .pf-group-label { margin-top: var(--space-4); }
+#platformRoot .pf-dashlist { margin-top: var(--space-3); }
+#platformRoot .pf-thread-h { font-size: var(--fs-lg); margin: var(--space-3) 0 2px; }
+#platformRoot .pf-detail-grid > .pf-card { margin-bottom: var(--space-3); }
+#platformRoot .pf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+#platformRoot .pf-table th { position: sticky; top: 0; z-index: 2; background: var(--charcoal-1); text-align: left; padding: 10px 12px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper-faint); border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+#platformRoot .pf-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+#platformRoot .pf-table tbody tr:last-child td { border-bottom: none; }
+#platformRoot .pf-table tr[data-id], #platformRoot .pf-table tr[data-fp] { cursor: pointer; }
+#platformRoot .pf-table tbody tr:hover td { background: var(--charcoal-2); }
+#platformRoot .pf-table tbody tr:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
+#platformRoot .pf-table .pf-num { text-align: right; font-variant-numeric: tabular-nums; }
+#platformRoot .pf-table td .pf-dot { vertical-align: middle; }
+
+@media (min-width: 768px) {
+  #platformRoot .pf-sidebar { display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; width: 220px; z-index: 35; box-sizing: border-box;
+    background: var(--charcoal-1); border-right: 1px solid var(--line); padding: var(--space-4) var(--space-3); gap: var(--space-3); overflow-y: auto; }
+  #platformRoot .pf-side-brand .brand-name { white-space: normal; }
+  #platformRoot .pf-side-brand .pf-label { margin: 6px 0 0; display: inline-block; }
+  #platformRoot .pf-side-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  #platformRoot .pf-side-btn { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--tap); padding: 0 var(--space-3); background: none; border: none;
+    border-radius: var(--radius-md); color: var(--paper-faint); font: inherit; font-weight: 600; cursor: pointer; text-align: left; position: relative; }
+  #platformRoot .pf-side-btn svg { width: 20px; height: 20px; flex: none; }
+  #platformRoot .pf-side-btn:hover { background: var(--charcoal-2); color: var(--paper); }
+  #platformRoot .pf-side-btn.active { background: var(--charcoal-2); color: var(--gold-bright); }
+  #platformRoot .pf-side-btn .pf-badge { position: static; margin-left: auto; }
+  #platformRoot .pf-body { margin-left: 220px; }
+  /* the restaurant app reserves its own sidebar/header space on <body> from 900px; only while the admin shell is shown, give that back */
+  body:has(#platformRoot:not(.hidden)) { padding: 0; }
+  #platformRoot .pf-phone-header, #platformRoot .bottom-nav { display: none; }
+  #platformRoot .pf-main { max-width: 1200px; margin: 0 auto; padding: var(--space-5) var(--space-5) var(--space-5); }
+  #platformRoot .pf-only-desktop { display: block; }
+  #platformRoot .pf-only-phone { display: none; }
+  #platformRoot .pf-table-wrap { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); overflow: auto; max-height: calc(100vh - 200px); }
+  #platformRoot .pf-t-health td:nth-child(4) { min-width: 150px; }
+  /* compact filter row: search ~320, dropdowns ~180, dates ~150, wrapping only when needed */
+  #platformRoot .pf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+  #platformRoot .pf-toolbar input[type="search"] { width: 320px; max-width: 100%; }
+  #platformRoot .pf-toolbar input[type="text"], #platformRoot .pf-toolbar input:not([type]) { width: 180px; }
+  #platformRoot .pf-toolbar select { width: 180px; }
+  #platformRoot .pf-toolbar #cStatus { width: 215px; }
+  #platformRoot .pf-toolbar input[type="date"] { width: 150px; }
+  #platformRoot .pf-toolbar .pf-check { margin-left: var(--space-2); }
+  #platformRoot .pf-tiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #platformRoot .pf-tiles-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #platformRoot .pf-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); align-items: start; }
+  #platformRoot .pf-ctl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--space-3); }
+  #platformRoot .pf-ctl-grid .field-label { grid-row: 1; }
+  #platformRoot .pf-ctl-grid .field-select { grid-row: 2; }
+  #platformRoot .sup-thread, #platformRoot #tReply { max-width: 820px; }
+  #platformRoot .pf-dashlist { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}
+
+/* narrow desktop / tablet: drop the least important Health columns (still on the detail page) */
+@media (min-width: 768px) and (max-width: 1099px) {
+  #platformRoot .pf-t-health th:nth-child(n+5), #platformRoot .pf-t-health td:nth-child(n+5) { display: none; }
+}
