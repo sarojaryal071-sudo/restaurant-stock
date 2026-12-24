@@ -108,7 +108,7 @@ app.get('/api/getConfig', async (req, res) => {
   try {
     const settingRes = await pool.query(`SELECT value FROM settings WHERE key = 'requireAuth'`);
     const requireAuthSetting = settingRes.rows.length > 0 ? settingRes.rows[0].value : 'false';
-    if (requireAuthSetting !== 'true') {
+    if (process.env.NODE_ENV !== 'production' && requireAuthSetting !== 'true') {
       const restRes = await pool.query(`SELECT display_name, name FROM restaurants ORDER BY created_at LIMIT 1`);
       const name = restRes.rows.length > 0
         ? (restRes.rows[0].display_name || restRes.rows[0].name || 'Stock Counter')

@@ -254,6 +254,8 @@ async function logout(req, res) {
 // Middleware: requireAuth
 // -------------------------------------------------------------------
 async function getRequireAuthSetting() {
+  // Fail CLOSED in production: whatever the stored value is (missing, 'false', garbage), a token is required.
+  if (process.env.NODE_ENV === 'production') return 'true';
   const now = Date.now();
   if (settingCache.value !== null && (now - settingCache.cachedAt) < CACHE_TTL_MS) {
     return settingCache.value;
