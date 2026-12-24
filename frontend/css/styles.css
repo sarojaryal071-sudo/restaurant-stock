@@ -4921,3 +4921,13 @@ details[open] > .config-group-label::after {
 .pf-badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--ember-1); color: var(--paper); font-size: 0.65rem; line-height: 18px; text-align: center; font-weight: 700; }
 .pf-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
 .pf-check input { width: 22px; height: 22px; }
+
+.pf-dotbtn { min-width: var(--tap); min-height: var(--tap); display: inline-flex; align-items: center; justify-content: center; background: none; border: none; cursor: pointer; padding: 0; }
+.pf-namebtn { min-height: var(--tap); background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: var(--paper); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pf-reason { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); font-size: var(--fs-sm); }
+.pf-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.pf-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: var(--tap); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font: inherit; color: inherit; text-align: left; }
+button.pf-tile { cursor: pointer; }
+.pf-tile-n { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--paper); line-height: 1.1; }
+.pf-stack { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.pf-hcards { margin-top: var(--space-2); }

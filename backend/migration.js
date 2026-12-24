@@ -873,6 +873,24 @@ async function runMigrations() {
     `);
     // Finland is seeded WITHOUT VAT values (filled in from the admin UI).
     await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format) VALUES ('FI', 'Finland', 'Europe/Helsinki', 'EUR', 'dmy') ON CONFLICT (code) DO NOTHING;`);
+    // ---- Platform error log (5xx only; filled by src/platform/errors.js, purged after 30 days)
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_errors (
+        id BIGSERIAL PRIMARY KEY,
+        restaurant_id UUID REFERENCES restaurants(id) ON DELETE SET NULL,
+        route TEXT NOT NULL,
+        method TEXT NOT NULL,
+        status INT NOT NULL,
+        message TEXT,
+        stack TEXT,
+        fingerprint TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_errors_created_idx ON platform_errors (created_at DESC);`);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_errors_restaurant_idx ON platform_errors (restaurant_id, created_at DESC);`);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_errors_fp_idx ON platform_errors (fingerprint, created_at DESC);`);
+
     // ---- Communication: support tickets, messages, announcements (used only when the platform feature is on)
     await tx(`
       CREATE TABLE IF NOT EXISTS support_tickets (

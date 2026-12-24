@@ -43,3 +43,28 @@
     responses; dismissal is stored in sessionStorage per announcement id; no polling.
 20. The unread dot is refreshed on page navigation (max once per 10 s) and when the Help list/thread loads; the admin Messages
     badge refreshes on each admin navigation and when a socket event arrives while Messages is open.
+
+## Section 4 decisions
+
+21. **Error log.** A response middleware (mounted only when the feature is on) records every response with status >= 500: restaurant
+    (from the session, if any), route pattern (query string removed, uuids and numbers collapsed to `:id`), method, status, a
+    sanitized message (<= 300 chars) and the first 4 stack lines. Never stored: bodies, headers, query strings, tokens, PINs
+    (messages are scrubbed of `token=`/`pin:`/`password=` values, long hex/base64 strings, emails and database URLs). The
+    global Express error handler hands the error to the middleware; 5xx answered directly by a route (no error object) are
+    logged as "Server error (500)". Max 200 inserts/minute so an error flood cannot become a second outage. Rows older than
+    30 days are deleted when the Errors screen opens and at most every 6 hours when a new error is logged (no scheduler).
+    Grouping: sha1 of method + route pattern + message with ids/numbers collapsed.
+22. **Health dot rules** (single place: `health.service.js` `evaluate`; thresholds in `THRESHOLDS`). Suspended is always red.
+    - RED: 5 or more server errors in 24 h; 50 or more unmatched + unresolved sales lines (last 30 days); 10 or more items below zero stock.
+    - AMBER: 1-4 server errors in 24 h; 10-49 unmatched + unresolved lines; 1-9 items below zero; no activity yet or none for 7 days;
+      items exist but no stock count for 14 days (or never); 1 or more failed/duplicate import attempts in 7 days.
+    - GREEN: none of the above. The dot's tap text lists every reason, worst first.
+23. **Definitions.** Activity = any row in the restaurant's activity log. Count = a saved stock count (`inventory_adjustments`).
+    Unmatched / unresolved sales lines = the exact numbers on the restaurant's Sales Overview (`overviewTotals`, last 30 days
+    in the restaurant's timezone); computed only for restaurants that imported something in 30 days, 4 at a time.
+    Duplicate import attempt = activity log `SALES_IMPORT_DUPLICATE`. Failed import attempt = a logged 5xx on a route containing
+    `/import` (the app keeps no other record of failed imports, so this is only as complete as the error log).
+24. **Dashboard** is computed in one request when opened. "High unmatched lines" uses the amber threshold (10+). "Silent for 7 days"
+    ignores suspended restaurants; a restaurant never active counts once it is 7 days old. Open conversations = open, in progress, waiting.
+25. **Admin UI escaping.** `esc()` in `platform-admin.js` escapes quotes as well as `<>&`, so values are safe inside attributes
+    (found while building the dot buttons: JSON in a `data-` attribute broke on quotes).

@@ -7,7 +7,8 @@
   let token = null, admin = null, page = 'restaurants', navBusy = false;
   const root = () => document.getElementById('platformRoot');
   const main = () => document.getElementById('pfMain');
-  const esc = (s) => escapeHtml(String(s == null ? '' : s));
+  // Escapes quotes too, so the value is safe both as text and inside an HTML attribute.
+  const esc = (s) => escapeHtml(String(s == null ? '' : s)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const date = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'never');
   const when = (iso) => (iso ? date(iso) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-');
 
@@ -52,7 +53,7 @@
     document.querySelectorAll('#pfNav .bottom-nav-btn').forEach(b => b.addEventListener('click', () => go(b.dataset.p)));
   }
 
-  const PAGES = { dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderSoon, errors: renderSoon, audit: renderAudit };
+  const PAGES = { dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
   function go(p, arg) {
     page = p;
     if (p !== 'communication') leaveLive();
@@ -69,13 +70,36 @@
   async function renderSoon() {
     main().innerHTML = heading(NAV.find(n => n[0] === page)[1]) + '<div class="sales-state-box">This area is not available yet.</div>';
   }
-  async function renderDashboard() {
-    main().innerHTML = heading('Dashboard') + '<div class="sales-state-box">Open Restaurants to manage restaurants.</div>';
-  }
-
   // ---------------- Restaurants ----------------
   const filt = { search: '', status: '' };
   const dot = (d, why) => `<span class="pf-dot pf-dot-${d}" role="img" aria-label="${esc(why)}" title="${esc(why)}"></span>`;
+  // Tap the dot to read why it has that colour (a real button: 44px target, keyboard and screen-reader friendly).
+  const dotBtn = (d, reasons) => `<button class="pf-dotbtn" type="button" aria-expanded="false" aria-label="${esc('Health ' + d + ': ' + reasons[0])}" data-reasons="${esc(JSON.stringify(reasons))}">${dot(d, reasons[0])}</button>`;
+  function wireDots(scope) {
+    scope.querySelectorAll('.pf-dotbtn').forEach(b => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const host = b.closest('.pf-dotwrap') || b.parentElement.parentElement;
+      let box = host.querySelector('.pf-reason');
+      if (box) { box.remove(); b.setAttribute('aria-expanded', 'false'); return; }
+      box = document.createElement('ul'); box.className = 'pf-reason'; box.setAttribute('role', 'status');
+      JSON.parse(b.dataset.reasons).forEach(r => { const li = document.createElement('li'); li.textContent = r; box.appendChild(li); });
+      host.appendChild(box); b.setAttribute('aria-expanded', 'true');
+    }));
+  }
+  const healthCards = (h) => `
+    <div class="pf-card"><div class="field-label">Activity</div>
+      <div class="pf-kv"><span class="wait-sub">Last activity</span><span>${esc(when(h.activity.lastActivity))}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Imports, last 7 days</span><span>${h.activity.importsLast7Days}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Counts, last 7 days</span><span>${h.activity.countsLast7Days}</span></div></div>
+    <div class="pf-card"><div class="field-label">Data quality</div>
+      <div class="pf-kv"><span class="wait-sub">Unmatched sales lines</span><span>${h.dataQuality.unmatchedSalesLines}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Unresolved sales lines</span><span>${h.dataQuality.unresolvedSalesLines}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Failed imports, 7 days</span><span>${h.dataQuality.failedImportAttempts7Days}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Duplicate imports, 7 days</span><span>${h.dataQuality.duplicateImportAttempts7Days}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Days since last count</span><span>${h.dataQuality.daysSinceLastCount == null ? 'never' : h.dataQuality.daysSinceLastCount}</span></div>
+      <div class="pf-kv"><span class="wait-sub">Items below zero</span><span>${h.dataQuality.itemsBelowZero}</span></div></div>
+    <div class="pf-card"><div class="field-label">Errors</div>
+      <div class="pf-kv"><span class="wait-sub">Server errors, 24 hours</span><span>${h.errors.serverErrors24Hours}</span></div></div>`;
   async function renderRestaurants(id) {
     if (id) return renderDetail(id);
     const qs = new URLSearchParams(); if (filt.search) qs.set('search', filt.search); if (filt.status) qs.set('status', filt.status);
@@ -88,18 +112,19 @@
       <div class="pf-actions"><button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>
         <button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button></div>
       <div class="pf-list">${d.restaurants.map(r => `
-        <button class="wait-card pf-row" data-id="${r.id}" type="button">
-          <div class="pf-row-top">${dot(r.dot, r.reason)}<strong>${esc(r.name)}</strong><span class="status-chip">${esc(r.status)}</span></div>
+        <div class="wait-card pf-row pf-dotwrap" data-id="${r.id}">
+          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-open="${r.id}">${esc(r.name)}</button><span class="status-chip">${esc(r.status)}</span></div>
           <div class="wait-sub">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
           <div class="wait-sub">Last activity ${esc(date(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
           <div class="wait-sub">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
-        </button>`).join('') || '<div class="sales-state-box">No restaurants match.</div>'}</div>`;
+        </div>`).join('') || '<div class="sales-state-box">No restaurants match.</div>'}</div>`;
     const s = document.getElementById('pfSearch'); let timer = null;
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { filt.search = s.value.trim(); go('restaurants'); }, 350); });
     document.getElementById('pfStatus').addEventListener('change', (e) => { filt.status = e.target.value; go('restaurants'); });
     document.getElementById('pfNew').addEventListener('click', openCreate);
     document.getElementById('pfPresets').addEventListener('click', openPresets);
-    main().querySelectorAll('.pf-row').forEach(b => b.addEventListener('click', () => go('restaurants', b.dataset.id)));
+    main().querySelectorAll('.pf-row[data-id]').forEach(b => b.addEventListener('click', () => go('restaurants', b.dataset.id)));
+    wireDots(main());
   }
 
   async function renderDetail(id) {
@@ -107,9 +132,10 @@
     const kv = (k, v) => `<div class="pf-kv"><span class="wait-sub">${esc(k)}</span><span>${esc(v == null || v === '' ? '-' : v)}</span></div>`;
     const st = d.settings || {};
     main().innerHTML = `<button class="btn btn-ghost btn-small" id="pfBack" type="button">&larr; Restaurants</button>
-      <h1 class="pf-h1">${dot(d.dot, d.reason)} ${esc(d.name)}</h1>
+      <div class="pf-dotwrap"><h1 class="pf-h1 pf-row-top">${dotBtn(d.dot, d.reasons)} ${esc(d.name)}</h1></div>
       <div class="pf-card">${kv('Status', d.status)}${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}</div>
-      <div class="pf-card"><div class="field-label">Activity</div>${kv('Last activity', when(d.lastActivity))}${kv('Last import', when(d.lastImport))}${kv('Last count', when(d.lastCount))}${kv('Users', d.users)}${kv('Items', d.items)}${kv('Recipes', d.counts.recipes)}${kv('Categories', d.counts.categories)}${kv('Imports', d.counts.imports)}${kv('Sales lines', d.counts.salesLines)}${kv('Serving units', d.counts.servingUnits)}</div>
+      ${healthCards(d.health)}
+      <div class="pf-card"><div class="field-label">Totals</div>${kv('Last activity', when(d.lastActivity))}${kv('Last import', when(d.lastImport))}${kv('Last count', when(d.lastCount))}${kv('Users', d.users)}${kv('Items', d.items)}${kv('Recipes', d.counts.recipes)}${kv('Categories', d.counts.categories)}${kv('Imports', d.counts.imports)}${kv('Sales lines', d.counts.salesLines)}${kv('Serving units', d.counts.servingUnits)}</div>
       <div class="pf-card"><div class="field-label">Owner account</div>${kv('Username', d.owner ? d.owner.username : 'none')}${kv('Login', d.owner ? (d.owner.active ? 'on' : 'off') : '-')}</div>
       <div class="pf-card"><div class="field-label">Internal note</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(d.internalNote || 'No note.')}</div></div>
       <div class="pf-card"><div class="field-label">Settings (read only)</div>
@@ -123,6 +149,7 @@
         ${d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : '<button class="btn btn-danger btn-small" id="pfSuspend" type="button">Suspend</button>'}
         <button class="btn btn-ghost btn-small" id="pfReset" type="button">Reset owner PIN</button>
         <button class="btn btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button></div>`;
+    wireDots(main());
     const reload = () => go('restaurants', id);
     document.getElementById('pfBack').addEventListener('click', () => go('restaurants'));
     document.getElementById('pfEdit').addEventListener('click', () => openEdit(d, reload));
@@ -229,6 +256,75 @@
       const del = e.q('#cDel');
       if (del) del.addEventListener('click', async () => { try { await pf('DELETE', '/country-presets/' + p.code); await loadPresets(); e.close(); draw(); } catch (x) { e.err(x.message); } });
     }
+  }
+
+
+  // ---------------- Dashboard ----------------
+  async function renderDashboard() {
+    const d = (await pf('GET', '/dashboard')).dashboard;
+    const tile = (n, label, attrs) => `<${attrs ? 'button type="button" ' + attrs : 'div'} class="pf-tile"><span class="pf-tile-n">${n}</span><span class="wait-sub">${esc(label)}</span></${attrs ? 'button' : 'div'}>`;
+    const att = d.needsAttention;
+    const group = (title, body) => `<div class="field-label" style="margin-top:var(--space-4);">${esc(title)}</div><div class="pf-tiles">${body}</div>`;
+    main().innerHTML = heading('Dashboard', 'Worked out when you open this page.') +
+      group('Restaurants', tile(d.restaurants.active, 'Active') + tile(d.restaurants.trial, 'Trial') + tile(d.restaurants.suspended, 'Suspended') + tile(d.restaurants.newThisMonth, 'New this month')) +
+      group('Activity', tile(d.activity.activeThisWeek, 'Active this week') + tile(d.activity.importsThisWeek, 'Imports this week') + tile(d.activity.countsThisWeek, 'Counts this week')) +
+      group('Needs attention', tile(att.openTickets, 'Open conversations', 'data-go="communication"') +
+        tile(att.withErrors24h.count, 'With errors, 24 hours', 'data-list="withErrors24h"') +
+        tile(att.silent7Days.count, 'Silent for 7 days', 'data-list="silent7Days"') +
+        tile(att.highUnmatched.count, 'High unmatched lines', 'data-list="highUnmatched"')) +
+      '<div id="dashList"></div>';
+    main().querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+    main().querySelectorAll('[data-list]').forEach(b => b.addEventListener('click', () => {
+      const g = att[b.dataset.list]; const box = document.getElementById('dashList');
+      box.innerHTML = g.restaurants.length ? `<div class="pf-list" style="margin-top:var(--space-3);">${g.restaurants.map(r => `<button class="wait-card pf-row" data-r="${r.id}" type="button">${esc(r.name)}</button>`).join('')}</div>` : '<div class="sales-state-box">None right now.</div>';
+      box.querySelectorAll('[data-r]').forEach(x => x.addEventListener('click', () => go('restaurants', x.dataset.r)));
+      if (b.dataset.list === 'withErrors24h') box.insertAdjacentHTML('beforeend', '<div class="pf-actions"><button class="btn btn-ghost btn-small" id="dashErr" type="button">Open the error log</button></div>');
+      const e = document.getElementById('dashErr'); if (e) e.addEventListener('click', () => go('errors'));
+    }));
+  }
+
+  // ---------------- Health ----------------
+  async function renderHealth() {
+    const d = await pf('GET', '/health');
+    main().innerHTML = heading('Health', 'Worst first. Tap the dot for the reason, the name for the details.') +
+      `<div class="pf-list">${d.restaurants.map(r => `<div class="wait-card pf-dotwrap" data-hid="${r.id}">
+        <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<button class="pf-namebtn" type="button" data-hopen="${r.id}">${esc(r.name)}</button><span class="status-chip">${esc(r.status)}</span></div>
+        <div class="wait-sub">${esc(r.reason)}</div><div class="pf-hcards hidden"></div></div>`).join('') || '<div class="sales-state-box">No restaurants yet.</div>'}</div>`;
+    wireDots(main());
+    main().querySelectorAll('[data-hopen]').forEach(b => b.addEventListener('click', () => {
+      const r = d.restaurants.find(x => x.id === b.dataset.hopen); const box = b.closest('.wait-card').querySelector('.pf-hcards');
+      if (box.classList.contains('hidden')) { box.innerHTML = healthCards(r.cards) + `<button class="btn btn-ghost btn-small" data-det="${r.id}" type="button">Open restaurant</button>`; box.classList.remove('hidden'); box.querySelector('[data-det]').addEventListener('click', () => go('restaurants', r.id)); }
+      else box.classList.add('hidden');
+    }));
+  }
+
+  // ---------------- Errors ----------------
+  const ef = { restaurantId: '', route: '', status: '', from: '', to: '', group: true };
+  async function renderErrors() {
+    const qs = new URLSearchParams(); ['restaurantId', 'route', 'status', 'from', 'to'].forEach(k => { if (ef[k]) qs.set(k, ef[k]); }); if (!ef.group) qs.set('group', '0');
+    const [d, rs] = await Promise.all([pf('GET', '/errors?' + qs), pf('GET', '/restaurants')]);
+    main().innerHTML = heading('Errors', 'Server errors (5xx) only, kept for ' + d.keepDays + ' days. No request data is stored.') + `
+      <div class="pf-toolbar">
+        <select class="field-select" id="eRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${ef.restaurantId === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+        <input class="field-input" id="eRoute" placeholder="Route contains" value="${esc(ef.route)}" autocomplete="off">
+        <select class="field-select" id="eStatus" aria-label="Status code"><option value="">Any status</option>${[500, 502, 503, 504].map(c => `<option${String(ef.status) === String(c) ? ' selected' : ''}>${c}</option>`).join('')}</select>
+        <input class="field-input" id="eFrom" type="date" aria-label="From" value="${esc(ef.from)}"><input class="field-input" id="eTo" type="date" aria-label="To" value="${esc(ef.to)}">
+        <label class="pf-check"><input type="checkbox" id="eGroup"${ef.group ? ' checked' : ''}> Group repeated errors</label>
+      </div>
+      <div class="pf-list">${d.errors.map(x => ef.group
+        ? `<button class="wait-card pf-row" data-fp="${esc(x.fingerprint)}" type="button"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong><span class="status-chip">${x.count} x</span></div>
+            <div class="wait-sub" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="wait-sub">${x.restaurants} restaurant${x.restaurants === 1 ? '' : 's'} - last ${esc(when(x.lastSeen))}</div></button>`
+        : `<div class="wait-card"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong><span class="status-chip">${x.status}</span></div>
+            <div class="wait-sub" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="wait-sub">${esc(x.restaurant || 'No restaurant')} - ${esc(when(x.at))}</div></div>`).join('') || '<div class="sales-state-box">No errors. Good.</div>'}</div>`;
+    const bind = (id, k, ev) => document.getElementById(id).addEventListener(ev || 'change', (e) => { ef[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim(); go('errors'); });
+    bind('eRest', 'restaurantId'); bind('eRoute', 'route'); bind('eStatus', 'status'); bind('eFrom', 'from'); bind('eTo', 'to'); bind('eGroup', 'group');
+    main().querySelectorAll('[data-fp]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const o = (await pf('GET', '/errors/' + b.dataset.fp)).occurrences;
+        const m = modal('Occurrences', `<div class="pf-list">${o.map(x => `<div class="wait-card"><div class="wait-sub">${esc(x.restaurant || 'No restaurant')} - ${esc(when(x.at))} - ${x.status}</div><pre class="pf-stack">${esc(x.stack || x.message)}</pre></div>`).join('')}</div>`, '<button class="btn btn-gold" id="oClose" type="button">Close</button>');
+        m.q('#oClose').addEventListener('click', m.close);
+      } catch (e) { toast(e.message, true); }
+    }));
   }
 
   // ---------------- Audit log ----------------

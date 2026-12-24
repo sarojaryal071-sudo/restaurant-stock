@@ -4,6 +4,8 @@ const svc = require('./restaurants.service');
 const { requirePlatformAuth, logout } = require('./platformAuth');
 const { audit } = require('./audit');
 const support = require('../support/support.service');
+const health = require('./health.service');
+const errors = require('./errors');
 const hub = require('../support/hub');
 const { limited } = require('./rateLimit');
 
@@ -111,5 +113,12 @@ router.delete('/announcements/:id', h(async (req, res) => {
   await audit(A(req), 'ANNOUNCEMENT_DELETED', null, { id: req.params.id }, req.platform.ip);
   res.json({ ok: true });
 }));
+
+
+// ---------------- Health, errors, dashboard (computed when the page opens; no background work) ----------------
+router.get('/dashboard', h(async (req, res) => res.json({ ok: true, dashboard: await health.dashboard() })));
+router.get('/health', h(async (req, res) => res.json({ ok: true, restaurants: await health.overview(), thresholds: health.THRESHOLDS })));
+router.get('/errors', h(async (req, res) => res.json({ ok: true, keepDays: errors.KEEP_DAYS, errors: req.query.group === '0' ? await errors.listFlat(req.query) : await errors.listGrouped(req.query) })));
+router.get('/errors/:fingerprint', h(async (req, res) => res.json({ ok: true, ...(await errors.occurrences(req.params.fingerprint)) })));
 
 module.exports = router;

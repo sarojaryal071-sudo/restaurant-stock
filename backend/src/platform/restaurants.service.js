@@ -11,15 +11,7 @@ const DATE_FORMATS = ['auto', 'dmy', 'mdy', 'ymd'];
 const STATUSES = ['trial', 'active', 'suspended'];
 const slug = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
 
-// ---- the status dot on the list (section 4 replaces this with the full health rules)
-function dotFor(r) {
-  if (r.status === 'suspended') return { dot: 'red', reason: 'Suspended' };
-  const last = r.last_activity ? new Date(r.last_activity).getTime() : 0;
-  const days = last ? (Date.now() - last) / 86400000 : Infinity;
-  if (!last) return { dot: 'amber', reason: 'No activity yet' };
-  if (days > 7) return { dot: 'amber', reason: 'No activity for ' + Math.floor(days) + ' days' };
-  return { dot: 'green', reason: 'Active this week' };
-}
+const health = require('./health.service');
 
 const LIST_SQL = `
   SELECT r.id, r.name, r.display_name, r.country, r.timezone, r.status, r.created_at, r.restaurant_code,
@@ -33,15 +25,17 @@ const LIST_SQL = `
 const shape = (r) => ({
   id: r.id, name: r.name, displayName: r.display_name || r.name, code: r.restaurant_code, country: r.country, timezone: r.timezone,
   status: r.status, createdAt: r.created_at, lastActivity: r.last_activity, users: r.users, items: r.items,
-  lastImport: r.last_import, lastCount: r.last_count, ...dotFor(r)
+  lastImport: r.last_import, lastCount: r.last_count, dot: 'green', reason: ''
 });
+const withDot = (o, m) => { const e = health.evaluate(m); o.dot = e.dot; o.reason = e.reasons[0]; o.reasons = e.reasons; return o; };
 
 async function list(q = {}) {
   const where = []; const params = [];
   if (q.status && STATUSES.includes(q.status)) where.push(`r.status = $${params.push(q.status)}`);
   if (q.search) where.push(`(r.name ILIKE $${params.push('%' + String(q.search).replace(/[\\%_]/g, '\\$&') + '%')} OR r.display_name ILIKE $${params.length})`);
   const res = await query(`${LIST_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY lower(r.name) LIMIT 500`, params);
-  return res.rows.map(shape);
+  const metrics = await health.metricsFor(res.rows.map(r => r.id));
+  return res.rows.map(r => withDot(shape(r), metrics.get(r.id)));
 }
 
 async function getRow(id) {
@@ -65,8 +59,9 @@ async function detail(id) {
             (SELECT COUNT(*)::int FROM sales_imports WHERE restaurant_id = $1) AS imports,
             (SELECT COUNT(*)::int FROM pos_sales WHERE restaurant_id = $1) AS sales_lines`, [row.id]);
   const units = await query(`SELECT COUNT(*)::int AS n FROM serving_units WHERE restaurant_id = $1`, [row.id]);
+  const hm = await health.forRestaurant(row.id);
   return {
-    ...shape(row), currency: full.rows[0].currency, posType: full.rows[0].pos_type, internalNote: full.rows[0].internal_note,
+    ...shape(row), dot: hm.dot, reason: hm.reason, reasons: hm.reasons, health: hm.cards, currency: full.rows[0].currency, posType: full.rows[0].pos_type, internalNote: full.rows[0].internal_note,
     owner: owner.rows[0] ? { username: owner.rows[0].username, active: owner.rows[0].is_active } : null,
     counts: { recipes: counts.rows[0].recipes, categories: counts.rows[0].categories, imports: counts.rows[0].imports, salesLines: counts.rows[0].sales_lines, servingUnits: units.rows[0].n },
     settings

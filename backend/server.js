@@ -57,6 +57,8 @@ app.use(cors({
 app.use(compression());
 
 app.use(express.json());
+// Platform error log (dormant unless PLATFORM_ADMIN_ENABLED=true): records 5xx responses only, never bodies/headers/tokens.
+if (process.env.PLATFORM_ADMIN_ENABLED === 'true') app.use(require('./src/platform/errors').capture);
 
 // ---------------------------------------------------------------
 // Health endpoint – now includes permissions for session restoration
@@ -651,6 +653,7 @@ app.patch('/api/staff/:id', (req, res, next) => {
 // ---------------------------------------------------------------
 app.use((err, req, res, next) => {
   console.error(err);
+  res.locals.platformError = err;
   res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message || 'Internal server error' });
 });
 
