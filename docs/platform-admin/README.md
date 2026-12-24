@@ -10,6 +10,7 @@ login, no banner/Help/permission appears, and the 5xx log is not written. (Table
 | `PLATFORM_ADMIN_ENABLED` | `true` switches the whole feature on. Anything else = off. |
 | `PLATFORM_ADMIN_PASSWORD` | Used only by the CLI below to set an admin password. **Remove it from the environment afterwards.** |
 | `SESSION_IDLE_MINUTES` | Existing; also the idle expiry for platform sessions and sockets (default 15). |
+| `NODE_ENV` | Must be `production` in deployment (makes `requireAuth` fail closed). |
 | `FRONTEND_URL` | Existing; also the allowed origin for the socket connection. |
 
 ## Create the first admin
@@ -54,8 +55,11 @@ login screen with the username and password; the platform shell opens instead of
 - [ ] Watch Errors and Health for the first day.
 
 ## Known risks and limits
-- If the global setting `requireAuth` is not `true`, the existing app treats every request as the first restaurant's staff with no
-  token (pre-existing behaviour, see isolation-audit.md). Keep it `true` in production.
+- The global `requireAuth` setting (table `settings`, key `requireAuth`, seeded `false`) now fails closed: with `NODE_ENV=production`
+  a token is always required, whatever the stored value. Deployments MUST set `NODE_ENV=production`. Without it the legacy
+  no-token mode still applies when the setting is not `true`.
+- A temporary owner PIN (create / reset by the platform admin) must be replaced at first login (`users.must_change_pin`,
+  `POST /api/change-pin`); every other restaurant call answers `PIN_CHANGE_REQUIRED` until then.
 - A suspended restaurant's cached sessions can survive up to 30 s on *other* server instances (this instance clears at once).
 - Rate limits and login lockout counters (in-memory limiters) are per process; the account lockout itself is stored in the database.
 - Restaurant PINs remain the app's unsalted SHA-256 (existing); only platform passwords use salted scrypt.
@@ -68,4 +72,4 @@ login screen with the username and password; the platform shell opens instead of
 - No accessibility audit tool run; basics (labels, 44px targets, 16px inputs, roles on alerts) checked by hand only. Contrast of the
   existing colours was not re-measured and nothing was changed.
 - Health "failed import" counts rely on the 5xx log (no other failed-import record exists).
-- Existing pre-existing test failures (11) on main were not touched.
+- The 11 tests that failed on main are fixed (stale mocks/assertions); full suite is green.

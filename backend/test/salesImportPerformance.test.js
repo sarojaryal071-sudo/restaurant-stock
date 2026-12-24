@@ -141,8 +141,10 @@ test('Structural: previewSales resolves rows via the bulk maps, not per-row awai
     path.join(__dirname, '..', 'src', 'posSalesImport', 'posSalesImport.service.js'),
     'utf8'
   );
-  const fnMatch = src.match(/async function previewSales[\s\S]*?\n}/);
+  // previewSales is a thin wrapper around previewSalesTimed now; check both functions together
+  const fnMatch = src.match(/async function previewSales(?:Timed)?[\s\S]*?\n}/g);
   assert.ok(fnMatch, 'previewSales not found');
+  fnMatch[0] = fnMatch.join('\n');
   assert.match(fnMatch[0], /bulkResolveSalesProducts/, 'previewSales must use the bulk resolver');
   assert.ok(!/await getItemDetails/.test(fnMatch[0]), 'previewSales must not call getItemDetails per row anymore');
   assert.ok(!/await salesResolver\.resolveSalesProduct/.test(fnMatch[0]), 'previewSales must not call resolveSalesProduct per row anymore');

@@ -44,6 +44,10 @@ function makeMockTx({ hasRecipeRef = false, deps = {}, stockQuantity = 0 } = {})
     calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
     const s = sql.replace(/\s+/g, ' ').trim();
 
+    // deleteItem first checks whether the item is a house-made prep (added after these mocks were written)
+    if (s.startsWith('SELECT prep_recipe_id FROM items')) {
+      return { rows: [{ prep_recipe_id: null }] };
+    }
     if (s.startsWith('SELECT id FROM recipe_ingredients')) {
       return { rows: hasRecipeRef ? [{ id: 'ri1' }] : [] };
     }

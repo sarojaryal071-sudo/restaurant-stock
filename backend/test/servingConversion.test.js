@@ -62,12 +62,13 @@ test('Test 5b - applyImport hardening: throws instead of silently falling back',
   // The configured-serving branch (Unit selected == item's own
   // serving_name) must throw SERVING_CONVERSION_FAILED on a failed
   // conversion rather than falling through to stockReduction = quantitySold.
-  const branchMatch = src.match(/if \(isConfiguredServing\)[\s\S]*?\n    \}/);
+  // (the helper now RETURNS { stockReduction: null, errorCode: 'SERVING_CONVERSION_FAILED' } instead of throwing; callers refuse the line)
+  const branchMatch = src.match(/else if \(isConfiguredServing\) \{[\s\S]*?\n  \} else/);
   assert.ok(branchMatch, 'configured-serving conversion branch not found in applyImport');
   assert.match(
     branchMatch[0],
-    /throw \{\s*code: 'SERVING_CONVERSION_FAILED'/,
-    'branch must throw SERVING_CONVERSION_FAILED on a failed conversion rather than falling through to stockReduction = quantitySold'
+    /stockReduction: null,[\s\S]*errorCode: 'SERVING_CONVERSION_FAILED'/,
+    'branch must report SERVING_CONVERSION_FAILED on a failed conversion rather than falling through to stockReduction = quantitySold'
   );
 });
 

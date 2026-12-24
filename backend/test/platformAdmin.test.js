@@ -78,6 +78,9 @@ test('create restaurant: owner, roles, serving units, one-time PIN, audit withou
   assert.deepStrictEqual(info.rows[0], { timezone: 'Europe/Helsinki', currency: 'EUR', country: 'FI', status: 'active' });
   // the owner can log in with the temporary PIN and has manager rights
   const l = await login(username, temporaryPin);
+  assert.strictEqual(l.body.mustChangePin, true);
+  assert.strictEqual((await t.call(l.body.token, 'POST', '/api/change-pin', { currentPin: temporaryPin, newPin: '482913' })).body.ok, true);
+  const changedPin = '482913';
   assert.strictEqual(l.body.ok, true, JSON.stringify(l.body));
   assert.strictEqual(l.body.user.role, 'manager');
   const stock = await t.call(l.body.token, 'GET', '/api?action=loadStock');
@@ -91,7 +94,7 @@ test('create restaurant: owner, roles, serving units, one-time PIN, audit withou
   // another restaurant's data is not visible to the new owner
   const lists = await t.call(l.body.token, 'GET', '/api/staff');
   assert.ok(!JSON.stringify(lists.body).includes('Alpha Owner'));
-  t.gamma = { id, username, pin: temporaryPin, token: l.body.token };
+  t.gamma = { id, username, pin: changedPin, token: l.body.token };
 });
 
 test('suspend ends sessions and blocks login with a clear message; reactivate restores', async (tc) => {
