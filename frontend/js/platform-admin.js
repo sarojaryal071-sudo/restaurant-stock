@@ -35,10 +35,21 @@
     });
   }
   let confirmObs = null;
+  // Browser chrome (iOS status bar, address bar) follows the admin's base colour in either theme; restored for the restaurant app on sign-out.
+  let metaOrig = null, themeObs = null;
+  function chromeColour(on) {
+    const m = document.querySelector('meta[name="theme-color"]'); if (!m) return;
+    if (themeObs) { themeObs.disconnect(); themeObs = null; }
+    if (!on) { if (metaOrig != null) m.setAttribute('content', metaOrig); metaOrig = null; return; }
+    if (metaOrig == null) metaOrig = m.getAttribute('content');
+    const sync = () => { const v = getComputedStyle(document.documentElement).getPropertyValue('--charcoal-0').trim(); if (v) m.setAttribute('content', v); };
+    sync(); themeObs = new MutationObserver(sync); themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sync);
+  }
   function signOut(msg) {
     closeLive(); token = null; admin = null;
     try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    root().classList.add('hidden'); root().innerHTML = ''; isolate(false);
+    root().classList.add('hidden'); root().innerHTML = ''; isolate(false); chromeColour(false);
     if (typeof showLogin === 'function') showLogin();
     if (msg) document.getElementById('authError').textContent = msg;
   }
@@ -309,10 +320,10 @@
     const charts = firstRun ? '' : `<div class="pf-grid-21">
       ${card('Revenue vs costs', `<div class="pf-cardsub"><div id="fmMonthsWrap">${seg('fmMonths', [[3, '3 months'], [6, '6 months'], [12, '12 months']], fm.months)}</div></div><div class="pf-chartbox" id="pfFinChart"></div>`, '', 'trend')}
       ${card('MRR trend', '<div class="pf-chartbox" id="pfMrrChart"></div><p class="pf-muted pf-note-sm">' + esc(tr.mrrNote) + '</p>', '', 'trend')}</div>`;
-    const empty = firstRun ? card('Finance', emptyState('Set a monthly fee for each restaurant to start', 'Invoices, collected money and margin appear here once fees are set. Nothing is shown until then.', '<button class="btn btn-gold btn-small" id="pfFinStart" type="button">Set monthly fees</button>')) : '';
+    const empty = firstRun ? `<section class="pf-card">${emptyState('Set a monthly fee for each restaurant to start', 'Invoices, collected money and margin appear here once fees are set. Nothing is shown until then.', '<button class="btn btn-gold btn-small" id="pfFinStart" type="button">Set monthly fees</button>')}</section>` : '';
     main().innerHTML = pagehead('Finance', null,
       `<label class="pf-sr" for="fmMonth">Month</label><select class="field-select pf-monthsel" id="fmMonth">${monthOpts(fm.month)}</select>` +
-      (manage ? `<button class="btn btn-ghost btn-small" id="pfFinGen" type="button">Generate invoices for ${esc(mlabel(fm.month))}</button><button class="btn btn-gold btn-small" id="pfFinAddExp" type="button">+ Add expense</button>` : '')) +
+      (manage ? `<button class="btn btn-gold btn-small" id="pfFinGen" type="button">Generate invoices for ${esc(mlabel(fm.month))}</button><button class="btn btn-ghost btn-small" id="pfFinAddExp" type="button">+ Add expense</button>` : '')) +
       empty + kpis + charts +
       `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Finance">${[['restaurants', 'Restaurants'], ['invoices', 'Invoices'], ['expenses', 'Expenses']].map(t => `<button type="button" role="tab" data-ft="${t[0]}" aria-selected="${fm.tab === t[0]}">${t[1]}</button>`).join('')}</div><div id="pfFinBody"></div>`;
     document.getElementById('fmMonth').addEventListener('change', (e) => { fm.month = e.target.value; fm.inv.page = 1; go('finance'); });
@@ -1203,7 +1214,7 @@
     document.getElementById('authScreen').classList.add('hidden');
     document.getElementById('app').classList.add('hidden');
     document.getElementById('loadingScreen').classList.add('fade-out');
-    root().classList.remove('hidden'); isolate(true);
+    root().classList.remove('hidden'); isolate(true); chromeColour(true);
     shell();
     Promise.all([has('restaurants.view') ? loadNames() : null, has('messages.use') ? loadAdmins() : null]).then(() => { if (has('messages.use')) connectLive(); go(firstPage()); });
   }

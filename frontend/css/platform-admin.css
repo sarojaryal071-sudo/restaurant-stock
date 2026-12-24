@@ -210,7 +210,14 @@
 #platformRoot .pf-phone-header { position: sticky; background: var(--charcoal-1); backdrop-filter: none; }
 #platformRoot .pf-phone-header .brand-name { white-space: nowrap; }
 /* The restaurant app pads <body> for ITS taller bottom bar (nav + up to 120px). That padding stacked on top of ours = the blank scroll area. Admin owns the whole page, so zero it. */
-body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; }
+body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; background: none; }
+/* ONE continuous background. The restaurant app paints its gradient on <body>; with the body no longer forced to full height that gradient
+   was sized to the content and ended early (a visible seam, worst on short pages). Here the base colour sits on html + body + root, and the
+   decorative glow lives on a fixed full-viewport layer behind the content, so it never ends, bounces or tiles. */
+html:has(#platformRoot:not(.hidden)) { background-color: var(--charcoal-0); }
+#platformRoot:not(.hidden) { min-height: 100vh; min-height: 100dvh; }
+#platformRoot:not(.hidden)::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 900px 500px at 15% -10%, rgba(224, 89, 42, 0.08), transparent 60%), radial-gradient(ellipse 700px 600px at 100% 0%, rgba(212, 175, 55, 0.05), transparent 55%); }
 #platformRoot { --pf-bar: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px)); }
 #platformRoot .bottom-nav { height: var(--pf-bar); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
 #platformRoot .pf-main { padding: var(--space-3) var(--space-3) calc(var(--pf-bar) + var(--space-4)); max-width: 100%; margin: 0 auto; }
@@ -505,3 +512,45 @@ body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; }
 #platformRoot .pf-sheet-foot .pf-who { display: flex; align-items: center; gap: 10px; padding: 6px 14px; color: var(--paper-dim); min-height: 36px; }
 #platformRoot .pf-sheet-foot .pf-who svg { width: 18px; height: 18px; }
 @media (min-width: 768px) { #platformRoot .pf-sheet-ov { display: none !important; } }
+
+/* ---------- Fix: native date / time / month inputs behave like every other field ---------- */
+:root[data-theme="dark"] #platformRoot { color-scheme: dark; }
+:root[data-theme="light"] #platformRoot { color-scheme: light; }
+#platformRoot input[type="date"], #platformRoot input[type="month"], #platformRoot input[type="time"], #platformRoot input[type="datetime-local"],
+.pf-invite input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block; position: relative; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+  min-height: var(--tap); height: var(--tap); margin: 0; padding: 0 44px 0 14px; text-align: left; font: inherit; font-size: 16px; line-height: 1.2;
+  background-color: var(--charcoal-1); color: var(--paper); border: 1px solid var(--line-strong); border-radius: 10px;
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 18px 18px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a8f7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E");
+}
+#platformRoot input[type="time"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a8f7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
+#platformRoot input[type="date"]::-webkit-date-and-time-value, #platformRoot input[type="month"]::-webkit-date-and-time-value,
+#platformRoot input[type="time"]::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; margin: 0; padding: 0; }
+#platformRoot input[type="date"]::-webkit-datetime-edit, #platformRoot input[type="month"]::-webkit-datetime-edit { padding: 0; }
+/* the browser's own picker icon stretches over the whole field (invisible) so a tap anywhere opens the picker; ours is the visible one */
+#platformRoot input[type="date"]::-webkit-calendar-picker-indicator, #platformRoot input[type="month"]::-webkit-calendar-picker-indicator,
+#platformRoot input[type="time"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+#platformRoot input[type="date"]:focus, #platformRoot input[type="month"]:focus { border-color: var(--gold-bright); }
+#platformRoot .pf-toolbar > *, #platformRoot .pf-inl > *, #platformRoot .pf-modal > *, #platformRoot .pf-range > *, #platformRoot .pf-custom > * { min-width: 0; }
+#platformRoot .pf-inl { min-width: 0; max-width: 100%; }
+
+/* ---------- Fix: modals keep a 16px margin, scroll inside, keep their buttons reachable ---------- */
+#platformRoot .modal-overlay { padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+#platformRoot .pf-modal { width: 100%; max-width: min(460px, 100%); min-width: 0; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overflow-x: hidden; }
+#platformRoot .pf-modal .modal-actions { position: sticky; bottom: calc(-1 * var(--space-4)); margin: var(--space-3) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4) var(--space-4); background: linear-gradient(to bottom, transparent, var(--charcoal-1) 14px); }
+#platformRoot .pf-modal .field-input, #platformRoot .pf-modal .field-select { max-width: 100%; box-sizing: border-box; }
+
+/* ---------- Fix: primary buttons pass AA in both themes (same gold fill + dark text everywhere) ---------- */
+#platformRoot .btn-gold, .pf-invite .btn-gold { background: linear-gradient(135deg, #f0cf6b, #d4af37); color: #1c1305; }
+#platformRoot .btn-gold:hover:not(:disabled) { background: linear-gradient(135deg, #f6d97d, #deb942); color: #1c1305; }
+#platformRoot .btn-gold:active:not(:disabled) { background: linear-gradient(135deg, #e6c45a, #c9a22e); color: #1c1305; }
+#platformRoot .btn-gold:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+#platformRoot .btn-gold:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Finance KPI cards: one column inside the card so a money value never wraps ("EUR 148 .00"), sparkline sits underneath */
+#platformRoot .pf-kpi-money { grid-template-columns: minmax(0, 1fr); align-items: start; }
+#platformRoot .pf-kpi-money .pf-kpi-n { white-space: nowrap; overflow-wrap: normal; font-size: clamp(1.25rem, 5.4vw, 1.7rem); }
+#platformRoot .pf-kpi-money svg { justify-self: start; }
+/* the custom date range inside the Audit / Errors popover is narrower than a form field: keep text clear of the icon */
+#platformRoot .pf-pop .pf-custom input[type="date"] { padding: 0 34px 0 10px; min-height: 40px; height: 40px; background-position: right 10px center; background-size: 16px 16px; font-size: 16px; }
