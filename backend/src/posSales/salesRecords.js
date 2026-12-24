@@ -17,7 +17,7 @@ const FROM_SQL = `
   LEFT JOIN LATERAL (
     SELECT m.item_id, m.recipe_id, m.is_sales_name, m.sales_volume, m.sales_volume_unit
     FROM sales_product_mappings m
-    WHERE m.restaurant_id = ps.restaurant_id
+    WHERE m.restaurant_id = ps.restaurant_id AND ps.resolved_type IS NULL
       AND (m.item_id IS NOT NULL OR m.recipe_id IS NOT NULL)
       AND ${NORM('m.source_product_name')} = ${NORM('ps.product_name')}
     ORDER BY m.is_sales_name DESC, m.updated_at DESC
@@ -33,19 +33,26 @@ const FROM_SQL = `
          AND ${NORM('x.name')} = ${NORM('ps.product_name')}) AS rc,
       (SELECT x.id FROM recipes x WHERE x.restaurant_id = ps.restaurant_id AND x.kind = 'drink'
          AND ${NORM('x.name')} = ${NORM('ps.product_name')} LIMIT 1) AS rid
-    WHERE m.item_id IS NULL AND m.recipe_id IS NULL
+    WHERE m.item_id IS NULL AND m.recipe_id IS NULL AND ps.resolved_type IS NULL
   ) n ON TRUE
   LEFT JOIN LATERAL (
     -- Same rules as the importer: a mapping first, then a single item with
     -- that name, then a single recipe; 2+ matches (or item AND recipe) = unresolved.
-    SELECT COALESCE(m.item_id, CASE WHEN n.ic = 1 AND n.rc = 0 THEN n.iid END) AS item_id,
-           COALESCE(m.recipe_id, CASE WHEN n.rc = 1 AND n.ic = 0 THEN n.rid END) AS recipe_id
+    -- A line that was applied is FROZEN: its stored item/recipe wins and today's names are never consulted.
+    SELECT COALESCE(ps.resolved_item_id, m.item_id, CASE WHEN n.ic = 1 AND n.rc = 0 THEN n.iid END) AS item_id,
+           COALESCE(ps.resolved_recipe_id, m.recipe_id, CASE WHEN n.rc = 1 AND n.ic = 0 THEN n.rid END) AS recipe_id
   ) e ON TRUE
   LEFT JOIN items it ON it.id = e.item_id
   LEFT JOIN categories ic ON ic.id = it.category_id
   LEFT JOIN recipes rc ON rc.id = e.recipe_id
   LEFT JOIN recipe_categories rcc ON rcc.id = rc.category_id
 `;
+
+// Serving size of a line: the one stored when it was applied, else (unapplied lines only) today's mapping.
+const MAP_IS = `(CASE WHEN ps.resolved_type IS NOT NULL THEN ps.serving_amount IS NOT NULL
+                      ELSE (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) END)`;
+const MAP_VOL = `COALESCE(ps.serving_amount, m.sales_volume)::float`;
+const MAP_VOL_UNIT = `COALESCE(ps.serving_unit, m.sales_volume_unit)`;
 
 const SORTS = {
   date: DATE_EXPR,
@@ -82,7 +89,7 @@ async function buildWhere(restaurantId, q) {
 
   const cat = q.category;
   if (cat === 'unmapped') {
-    where.push(`e.item_id IS NULL AND e.recipe_id IS NULL`);
+    where.push(`e.item_id IS NULL AND e.recipe_id IS NULL AND ps.resolved_type IS NULL`);
   } else if (cat === 'recipes-uncategorised') {
     where.push(`e.recipe_id IS NOT NULL AND rc.category_id IS NULL`);
   } else if (isUuid(cat)) {
@@ -97,8 +104,8 @@ async function buildWhere(restaurantId, q) {
 const ITEM_COLS = `e.item_id AS "itemId", e.recipe_id AS "recipeId", it.name AS "itemName", rc.name AS "recipeName",
          it.unit AS "itemUnit", it.volume::float AS "itemVolume", it.volume_unit AS "itemVolumeUnit",
          it.sales_volume::float AS "itemSalesVolume", it.sales_volume_unit AS "itemSalesVolumeUnit", it.serving_name AS "servingName",
-         (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) AS "mapSalesName",
-         m.sales_volume::float AS "mapSalesVolume", m.sales_volume_unit AS "mapSalesVolumeUnit"`;
+         ${MAP_IS} AS "mapSalesName",
+         ${MAP_VOL} AS "mapSalesVolume", ${MAP_VOL_UNIT} AS "mapSalesVolumeUnit"`;
 
 const SELECT_SQL = `
   SELECT to_char(${DATE_EXPR}, 'YYYY-MM-DD') AS "salesDate",
@@ -111,8 +118,11 @@ const SELECT_SQL = `
          ps.waiting_reason AS "waitingReason",
          ps.sales_import_id AS "importId",
          u.name AS "importedByName",
-         CASE WHEN ps.status <> 'applied' THEN 'unmapped' WHEN e.item_id IS NOT NULL THEN 'inventory' WHEN e.recipe_id IS NOT NULL THEN 'recipe' ELSE 'unmapped' END AS "matchedType",
-         CASE WHEN ps.status = 'applied' THEN COALESCE(it.name, rc.name) END AS "matchedName",
+         CASE WHEN ps.status <> 'applied' THEN 'unmapped' WHEN e.item_id IS NOT NULL THEN 'inventory' WHEN e.recipe_id IS NOT NULL THEN 'recipe'
+              WHEN ps.resolved_type IS NOT NULL THEN ps.resolved_type ELSE 'unmapped' END AS "matchedType",
+         CASE WHEN ps.status = 'applied' THEN COALESCE(it.name, rc.name, ps.resolved_name) END AS "matchedName",
+         ps.resolved_name AS "snapName",
+         (ps.resolved_type IS NOT NULL) AS frozen,
          CASE WHEN ps.status <> 'applied' THEN 'Unmapped'
               WHEN e.item_id IS NOT NULL THEN COALESCE(ic.name, 'Uncategorised')
               WHEN e.recipe_id IS NOT NULL THEN COALESCE(rcc.name, 'Uncategorised recipe')
@@ -187,14 +197,15 @@ async function groupSales(restaurantId, q, opts = {}) {
             ${opts.byMonth ? `to_char(${DATE_EXPR}, 'YYYY-MM') AS month,` : ''}
             it.name AS "itemName", it.unit AS "itemUnit", it.volume::float AS "itemVolume", it.volume_unit AS "itemVolumeUnit",
             it.sales_volume::float AS "itemSalesVolume", it.sales_volume_unit AS "itemSalesVolumeUnit", it.serving_name AS "servingName",
-            (m.is_sales_name IS TRUE AND m.item_id IS NOT NULL AND m.item_id = e.item_id) AS "mapSalesName",
-            m.sales_volume::float AS "mapSalesVolume", m.sales_volume_unit AS "mapSalesVolumeUnit",
+            ${MAP_IS} AS "mapSalesName",
+            ${MAP_VOL} AS "mapSalesVolume", ${MAP_VOL_UNIT} AS "mapSalesVolumeUnit",
+            ps.resolved_name AS "snapName", (ps.resolved_type IS NOT NULL) AS frozen,
             rc.name AS "recipeName", COALESCE(ic.name, 'Uncategorised') AS "itemCategory", COALESCE(rcc.name, 'Uncategorised recipe') AS "recipeCategory",
             (SELECT SUM(ef.stock_reduction)::float FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effSum",
             (SELECT COUNT(*)::int FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effN"
      ${FROM_SQL} WHERE ${where}
      GROUP BY e.item_id, e.recipe_id, ps.product_name, ps.unit, ps.status, ps.sales_import_id, it.id, rc.id, ic.id, rcc.id,
-              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit${opts.byMonth ? `, to_char(${DATE_EXPR}, 'YYYY-MM')` : ''}`, params);
+              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit, ps.resolved_type, ps.resolved_name, ps.serving_amount, ps.serving_unit${opts.byMonth ? `, to_char(${DATE_EXPR}, 'YYYY-MM')` : ''}`, params);
   if (opts.byMonth) {
     const by = new Map();
     pre.rows.forEach(r => { if (!by.has(r.month)) by.set(r.month, []); by.get(r.month).push(r); });
@@ -231,7 +242,11 @@ function aggregateGroups(preRows) {
   for (const r of preRows) {
     const resolved = r.status === 'applied' && (r.itemId || r.recipeId);
     let g;
-    if (!resolved) {
+    if (!resolved && r.status === 'applied' && r.frozen && r.snapName) {
+      // Applied to an item/recipe that has since been deleted: keep showing the stored name.
+      g = get('s:' + String(r.snapName).toLowerCase(), { type: 'name', refId: null, name: r.snapName, notMatched: false, categoryName: 'Deleted item', qty: 0 });
+      g.qty += r.qty;
+    } else if (!resolved) {
       g = get('n:' + String(r.productName).toLowerCase().trim(), { type: 'name', refId: null, name: r.productName, notMatched: true, categoryName: 'Unresolved', qty: 0 });
       g.qty += r.qty;
     } else if (r.recipeId) {

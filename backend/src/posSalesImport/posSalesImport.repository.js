@@ -289,6 +289,12 @@ async function importExists(restaurantId, fileHash) {
  *   3. otherwise - normal stock-unit sale; quantitySold is deducted
  *      directly against the item's stock unit.
  */
+// [type, itemId, recipeId, name, servingAmount, servingUnit, servingName] for the pos_sales columns.
+function frozenParams(f) {
+  if (!f) return [null, null, null, null, null, null, null];
+  return [f.type, f.itemId || null, f.recipeId || null, f.name || null, f.servingAmount !== undefined ? f.servingAmount : null, f.servingUnit || null, f.servingName || null];
+}
+
 async function applyImport(tx, importId, restaurantId, userId, items, fileHash, periodStart, periodEnd, fingerprint = null) {
   await tx(
     `INSERT INTO sales_imports (id, restaurant_id, imported_by, source, period_start, period_end, file_hash, sales_date_from, sales_date_to, content_fingerprint)
@@ -316,9 +322,11 @@ async function applyImport(tx, importId, restaurantId, userId, items, fileHash, 
 
     const r = await deductLineTx(tx, importId, restaurantId, userId, item);
     await tx(
-      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date, status, stock_applied_at)
-       VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7, 'applied', NOW())`,
-      [restaurantId, productName, item.quantitySold, r.displayUnit || null, importId, soldAt, periodEnd]
+      `INSERT INTO pos_sales (restaurant_id, provider, product_name, quantity, sold_at, unit, sales_import_id, sales_date, status, stock_applied_at,
+                              resolved_type, resolved_item_id, resolved_recipe_id, resolved_name, serving_amount, serving_unit, serving_name)
+       VALUES ($1, 'flatpay', $2, $3, $6, $4, $5, $7, 'applied', NOW(), $8, $9, $10, $11, $12, $13, $14)`,
+      [restaurantId, productName, item.quantitySold, r.displayUnit || null, importId, soldAt, periodEnd,
+        ...frozenParams(r.frozen)]
     );
     summary.applied += 1;
     summary.changes.push(...r.changes);
@@ -354,7 +362,10 @@ async function deductLineTx(tx, importId, restaurantId, userId, item) {
         );
       }
 
-      return { displayUnit: null, changes: deductions.map(d => ({ itemId: d.itemId, name: d.name || null, delta: -d.deduction })) };
+      const rn = await tx(`SELECT name FROM recipes WHERE id = $1 AND restaurant_id = $2`, [item.recipeId, restaurantId]);
+      return { displayUnit: null,
+        frozen: { type: 'recipe', recipeId: item.recipeId, name: (rn.rows[0] && rn.rows[0].name) || productName },
+        changes: deductions.map(d => ({ itemId: d.itemId, name: d.name || null, delta: -d.deduction })) };
     }
 
     // Direct inventory item sale.
@@ -441,6 +452,11 @@ async function deductLineTx(tx, importId, restaurantId, userId, item) {
 
     return {
       displayUnit,
+      // What this line was applied to, kept on the line so later renames never change history.
+      frozen: { type: 'inventory', itemId, name: dbItem.name,
+        servingAmount: salesNameMatch && salesNameMatch.sales_volume !== null ? salesNameMatch.sales_volume : null,
+        servingUnit: salesNameMatch && salesNameMatch.sales_volume !== null ? salesNameMatch.sales_volume_unit : null,
+        servingName: dbItem.serving_name || null },
       changes: [{ itemId, name: dbItem.name, unit: dbItem.unit, before: current, after: Math.max(0, newQty), delta: -stockReduction }]
     };
 }
@@ -674,6 +690,7 @@ module.exports = {
   importExists,
   applyImport,
   deductLineTx,
+  frozenParams,
   cancelImport,
   findOverlappingImports,
   findDuplicateImport,

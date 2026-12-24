@@ -832,6 +832,50 @@ async function runMigrations() {
     // existing row defaults to FALSE and keeps its old behaviour exactly.
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS is_sales_name BOOLEAN NOT NULL DEFAULT FALSE;`);
 
+    // --- Frozen history: what an APPLIED sales line was applied to, stored on the line itself,
+    // so renaming an item or changing its sales names never changes old lines.
+    const NORM_SQL = (col) => `lower(regexp_replace(regexp_replace(btrim(${col}), '\\s+', ' ', 'g'), '(\\d)\\s+(cl|ml|dl|l)\\y', '\\1\\2', 'gi'))`;
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_type TEXT;`);          // 'inventory' | 'recipe'
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_item_id UUID REFERENCES items(id) ON DELETE SET NULL;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_recipe_id UUID REFERENCES recipes(id) ON DELETE SET NULL;`);
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS resolved_name TEXT;`);          // name snapshot
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_amount NUMERIC;`);      // serving size used
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_unit TEXT;`);           // its volume unit (ml/cl/dl/l)
+    await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_name TEXT;`);           // serving unit name used
+    // Idempotent backfill from what the importer stored: sales_import_items = the item deducted for a
+    // line. A recipe line is frozen only when one of the recipe's ingredients was actually deducted by
+    // that import (sales_import_effects). Anything else stays as it is.
+    await tx(`
+      UPDATE pos_sales ps SET resolved_type = 'inventory', resolved_item_id = x.item_id, resolved_name = x.name
+      FROM (SELECT DISTINCT ON (sii.import_id, lower(sii.source_product_name))
+                   sii.import_id, lower(sii.source_product_name) AS lname, sii.item_id, i.name
+            FROM sales_import_items sii JOIN items i ON i.id = sii.item_id
+            ORDER BY sii.import_id, lower(sii.source_product_name), sii.created_at) x
+      WHERE ps.status = 'applied' AND ps.resolved_type IS NULL AND ps.sales_import_id = x.import_id
+        AND lower(ps.product_name) = x.lname`);
+    await tx(`
+      UPDATE pos_sales ps SET serving_amount = m.sales_volume, serving_unit = m.sales_volume_unit
+      FROM sales_product_mappings m
+      WHERE ps.resolved_type = 'inventory' AND ps.serving_amount IS NULL
+        AND m.restaurant_id = ps.restaurant_id AND m.item_id = ps.resolved_item_id AND m.is_sales_name = TRUE
+        AND m.sales_volume IS NOT NULL
+        AND ${NORM_SQL('m.source_product_name')} = ${NORM_SQL('ps.product_name')}`);
+    await tx(`
+      UPDATE pos_sales ps SET resolved_type = 'recipe', resolved_recipe_id = c.rid, resolved_name = c.name
+      FROM (SELECT p.id AS psid, r.id AS rid, r.name
+            FROM pos_sales p
+            JOIN LATERAL (
+              SELECT COALESCE(
+                (SELECT m.recipe_id FROM sales_product_mappings m WHERE m.restaurant_id = p.restaurant_id AND m.recipe_id IS NOT NULL
+                   AND ${NORM_SQL('m.source_product_name')} = ${NORM_SQL('p.product_name')} ORDER BY m.updated_at DESC LIMIT 1),
+                (SELECT x.id FROM recipes x WHERE x.restaurant_id = p.restaurant_id AND x.kind = 'drink'
+                   AND ${NORM_SQL('x.name')} = ${NORM_SQL('p.product_name')} LIMIT 1)) AS recipe_id) cand ON cand.recipe_id IS NOT NULL
+            JOIN recipes r ON r.id = cand.recipe_id
+            WHERE p.status = 'applied' AND p.resolved_type IS NULL AND p.sales_import_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM recipe_ingredients ri JOIN sales_import_effects ef ON ef.item_id = ri.inventory_item_id
+                          WHERE ri.recipe_id = r.id AND ef.import_id = p.sales_import_id)) c
+      WHERE ps.id = c.psid`);
+
         // =================================================================
     // Product Barcode Cache (restaurant-scoped)
     // =================================================================

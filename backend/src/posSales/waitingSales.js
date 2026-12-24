@@ -132,6 +132,7 @@ async function runDeductions(tx, restaurantId, userId, groups, resolutions) {
     for (const line of g.lines) {
       const out = await importRepo.deductLineTx(tx, line.sales_import_id, restaurantId, userId, toImportItem(line, r));
       line.displayUnit = out.displayUnit;
+      line.frozen = out.frozen;
       for (const c of out.changes) {
         const cur = per.get(c.itemId) || { itemId: c.itemId, name: c.name || null, unit: c.unit || null, before: c.before, after: c.after, delta: 0 };
         if (cur.before === undefined) cur.before = c.before;
@@ -225,8 +226,10 @@ async function apply(req, res) {
       const details = await runDeductions(tx, restaurantId, userId, toApply, resolutions);
       for (const d of details) {
         for (const line of d.group.lines) {
-          await tx(`UPDATE pos_sales SET status = 'applied', stock_applied_at = NOW(), resolved_by = $2, unit = COALESCE($3, unit), waiting_reason = NULL
-                    WHERE id = $1 AND status = 'waiting'`, [line.id, userId, line.displayUnit || null]);
+          // The line is frozen at this moment: what it was applied to is stored on it for good.
+          await tx(`UPDATE pos_sales SET status = 'applied', stock_applied_at = NOW(), resolved_by = $2, unit = COALESCE($3, unit), waiting_reason = NULL,
+                           resolved_type = $4, resolved_item_id = $5, resolved_recipe_id = $6, resolved_name = $7, serving_amount = $8, serving_unit = $9, serving_name = $10
+                    WHERE id = $1 AND status = 'waiting'`, [line.id, userId, line.displayUnit || null, ...importRepo.frozenParams(line.frozen)]);
         }
         result.applied += d.group.lines.length;
         logs.push({ action: 'WAITING_SALES_APPLIED', text: `Waiting sales applied: "${d.group.productName}" x${d.group.quantity}`,
