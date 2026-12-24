@@ -14,8 +14,7 @@ function validateName(name) {
 }
 
 function validatePin(pin) {
-  if (!pin || !/^\d{4,6}$/.test(String(pin))) throw { code: 'VALIDATION_ERROR', error: 'PIN must be 4–6 digits.' };
-  return String(pin);
+  return require('../pin').assertPin(pin);
 }
 
 /**

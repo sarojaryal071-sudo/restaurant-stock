@@ -68,8 +68,8 @@ async function detail(id) {
   };
 }
 
-function randomPin() { return String(crypto.randomInt(100000, 1000000)); }
-const pinHash = (pin) => crypto.createHash('sha256').update(String(pin)).digest('hex');
+const { randomPin, assertPin } = require('../pin');
+const pinHash = (pin) => crypto.createHash('sha256').update(assertPin(pin)).digest('hex');
 
 async function uniqueCode(tx, name) {
   const base = slug(name).slice(0, 20) || 'restaurant';
