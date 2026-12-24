@@ -115,7 +115,7 @@ window.PfCharts = (function () {
   const hideTip = () => { if (tip) tip.hidden = true; };
   function mount(el, draw) {
     if (!el) return;
-    const render = () => { el.innerHTML = draw(Math.floor(el.clientWidth) || 300); };
+    const render = () => { hideTip(); el.innerHTML = draw(Math.floor(el.clientWidth) || 300); };
     render();
     let last = el.clientWidth;
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (el.isConnected && Math.abs(el.clientWidth - last) > 2) { last = el.clientWidth; render(); } }); ro.observe(el); }
@@ -125,5 +125,7 @@ window.PfCharts = (function () {
     el.addEventListener('focusout', hideTip);
   }
 
-  return { spark, miniBars, area, bars, donut, mount, dlabel, niceMax };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+  window.addEventListener('scroll', hideTip, { passive: true });
+  return { spark, miniBars, area, bars, donut, mount, dlabel, niceMax, hideTip };
 })();

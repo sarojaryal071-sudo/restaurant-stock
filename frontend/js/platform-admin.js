@@ -23,10 +23,22 @@
     return d;
   }
 
+  // While the admin is shown, the restaurant app's hidden dialogs must not take keyboard focus.
+  function isolate(on) {
+    const keep = ['platformRoot', 'confirmOverlay', 'toastStack'];
+    const co = document.getElementById('confirmOverlay');   // shared confirm dialog: focusable only while open
+    if (confirmObs) { confirmObs.disconnect(); confirmObs = null; }
+    if (co) { if (on) { const sync = () => { co.inert = !co.classList.contains('open'); }; sync(); confirmObs = new MutationObserver(sync); confirmObs.observe(co, { attributes: true, attributeFilter: ['class'] }); } else co.inert = false; }
+    [...document.body.children].forEach(el => {
+      if (on) { if (!keep.includes(el.id) && !/^(SCRIPT|STYLE|LINK)$/.test(el.tagName) && !el.inert) { el.inert = true; el.setAttribute('data-pf-inert', ''); } }
+      else if (el.hasAttribute('data-pf-inert')) { el.inert = false; el.removeAttribute('data-pf-inert'); }
+    });
+  }
+  let confirmObs = null;
   function signOut(msg) {
     closeLive(); token = null; admin = null;
     try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    root().classList.add('hidden'); root().innerHTML = '';
+    root().classList.add('hidden'); root().innerHTML = ''; isolate(false);
     if (typeof showLogin === 'function') showLogin();
     if (msg) document.getElementById('authError').textContent = msg;
   }
@@ -154,6 +166,7 @@
 
   const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
   function go(p, arg) {
+    if (window.PfCharts) PfCharts.hideTip();
     page = p;
     if (p !== 'communication') leaveLive();
     refreshBadge();
@@ -192,7 +205,7 @@
   async function renderFinance() {
     const items = ['Monthly revenue', 'Paying restaurants', 'Invoices', 'Expenses'];
     main().innerHTML = pagehead('Finance', 'Coming soon.') + card('What will live here', `<p class="pf-muted" style="margin:12px 0 0;">Finance is not built yet, so nothing is shown. It will hold:</p>
-      <div class="pf-soon">${items.map(i => `<div class="pf-soon-i">${ic('check')}<span>${esc(i)}</span></div>`).join('')}</div>`, '', 'trend');
+      <div class="pf-soon">${items.map(i => `<div class="pf-soon-i"><i class="pf-soon-dot" aria-hidden="true"></i><span>${esc(i)}</span></div>`).join('')}</div>`, '', 'trend');
   }
   // ---------------- Restaurants ----------------
   const filt = { search: '', status: '' };
@@ -346,9 +359,22 @@
     o.innerHTML = `<div class="modal-card pf-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-title">${esc(title)}</div>${body}<div class="field-help pf-err" id="pfErr" role="alert"></div><div class="modal-actions">${actionsHtml}</div></div>`;
     root().appendChild(o);                                   // inside #platformRoot so the admin-scoped styles apply
     if (opts && opts.wide) o.firstElementChild.classList.add('pf-modal-wide');
-    const remove = () => { closeModal(o); setTimeout(() => o.remove(), 200); };
+    const opener = document.activeElement;
+    const remove = () => { o.removeEventListener('keydown', onKey); closeModal(o); setTimeout(() => o.remove(), 200); if (opener && opener.isConnected && opener.focus) opener.focus(); };
+    const focusables = () => [...o.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(e => !e.disabled && e.offsetParent !== null);
+    function onKey(e) {                                      // keep Tab inside the dialog; Esc closes (not for one-time secrets)
+      if (e.key === 'Escape' && !(opts && opts.noEsc)) { e.stopPropagation(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const f = focusables(); if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (!o.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    o.addEventListener('keydown', onKey);
     openModal(o);
     let close = remove, done = remove;
+    setTimeout(() => { const f = focusables(); const pick = o.querySelector('input:not([type=hidden]), select, textarea') || f[0]; if (pick) pick.focus(); }, 30);
     if (opts && opts.guard && typeof pushBackGuard === 'function') {
       const snap = () => JSON.stringify([...o.querySelectorAll('input,select,textarea')].map(e => (e.type === 'checkbox' ? e.checked : e.value)));
       const initial = snap();
@@ -362,7 +388,7 @@
   function showPin(title, username, pin) {
     const m = modal(title, `<p>Username: <b>${esc(username)}</b></p><p>Temporary PIN: <b class="pf-pin" id="pfPinVal">${esc(pin)}</b></p>
       <div class="field-help pf-warnbox">Shown only once and not stored. Give it to the owner; they must choose a new PIN when they sign in.</div>`,
-      '<button class="btn btn-ghost" id="pfCopy" type="button">Copy PIN</button><button class="btn btn-gold" id="pfOk" type="button">Done</button>');
+      '<button class="btn btn-ghost" id="pfCopy" type="button">Copy PIN</button><button class="btn btn-gold" id="pfOk" type="button">Done</button>', { noEsc: true });
     m.q('#pfOk').addEventListener('click', m.close);
     m.q('#pfCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(pin); toast('PIN copied.'); } catch (e) { toast('Could not copy. Select the PIN and copy it.', true); } });
   }
@@ -772,7 +798,7 @@
     document.getElementById('authScreen').classList.add('hidden');
     document.getElementById('app').classList.add('hidden');
     document.getElementById('loadingScreen').classList.add('fade-out');
-    root().classList.remove('hidden');
+    root().classList.remove('hidden'); isolate(true);
     shell();
     Promise.all([loadNames(), loadAdmins()]).then(() => { connectLive(); go('restaurants'); });
   }

@@ -412,3 +412,19 @@
 #platformRoot .pf-modal.pf-modal-wide { width: 100%; max-width: 760px; }
 #platformRoot .pf-why { min-width: 150px; max-width: 220px; }
 #platformRoot .pf-table.pf-health th, #platformRoot .pf-table.pf-health td { padding-left: 10px; padding-right: 10px; }
+#platformRoot .pf-allclear svg { width: 24px; height: 24px; flex: none; }
+#platformRoot .pf-online { display: inline-flex; align-items: center; gap: 8px; }
+#platformRoot .pf-online[hidden] { display: none; }
+#platformRoot .pf-online i { width: 9px; height: 9px; border-radius: 50%; background: var(--qty-good); }
+#platformRoot .pf-soon-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--paper-faint); flex: none; }
+/* long names: wrap instead of widening the table or pushing the dot onto its own line */
+#platformRoot .pf-table .pf-name { white-space: normal; overflow-wrap: anywhere; max-width: 300px; }
+#platformRoot .pf-row-top .pf-namebtn { flex: 1 1 0; min-width: 0; }
+#platformRoot .pf-row-top > strong { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+#platformRoot .pf-row-top > strong + .pf-pill, #platformRoot .pf-row-top > .pf-namebtn + .pf-pill { flex: none; }
+@media (min-width: 768px) and (max-width: 1099px) {
+  #platformRoot .pf-grid-3 { grid-template-columns: 1fr 1fr; }
+  #platformRoot .pf-grid-3 > :first-child { grid-column: 1 / -1; }
+}
+#platformRoot .pf-kpi { min-width: 0; overflow: hidden; }
+#platformRoot .pf-kpi svg { max-width: 100%; height: auto; }
