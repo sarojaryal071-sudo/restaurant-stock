@@ -53,7 +53,7 @@ window.PfCharts = (function () {
     const all = [].concat.apply([], S.map((s) => s.v)), max = Math.max.apply(null, all.concat([0]));
     const nm = niceMax(max), x = (i) => m.l + (n > 1 ? (i * iw) / (n - 1) : iw / 2), y = (val) => m.t + ih - (val / nm.top) * ih;
     const grid = nm.ticks.map((t) => `<line class="pf-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="pf-axis" x="${m.l - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${t}</text>`).join('');
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 62))));
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 76))));
     const xl = labels.map((l, i) => (i % every === 0)
       ? `<text class="pf-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : 'middle'}">${esc(dlabel(l))}</text>` : '').join('');
     const paths = S.map((s) => {
@@ -79,7 +79,7 @@ window.PfCharts = (function () {
     const m = { l: 30, r: 6, t: 8, b: 24 }, iw = W - m.l - m.r, ih = H - m.t - m.b, max = Math.max.apply(null, v.concat([0])), nm = niceMax(max), word = cfg.valueWord || 'value';
     const y = (val) => m.t + ih - (val / nm.top) * ih, slot = n ? iw / n : iw, bw = Math.max(2, Math.min(18, slot * 0.62));
     const grid = nm.ticks.map((t) => `<line class="pf-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="pf-axis" x="${m.l - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${t}</text>`).join('');
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 58))));
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 70))));
     const cls = cfg.cls || 'pf-bar-fill';
     const rects = v.map((val, i) => {
       const cx = m.l + slot * i + slot / 2, bh = Math.max(val ? 2 : 0, ih - (y(val) - m.t)), tip = dlabel(labels[i]) + ' - ' + val + ' ' + word + (val === 1 ? '' : 's');

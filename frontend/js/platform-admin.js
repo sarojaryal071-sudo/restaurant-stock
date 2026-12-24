@@ -283,46 +283,58 @@
     wireDots(main());
   }
 
+  const AUDIT_LABEL = {
+    ADMIN_LOGIN: 'Admin sign-in', RESTAURANT_CREATED: 'Restaurant created', RESTAURANT_UPDATED: 'Profile updated', RESTAURANT_SUSPENDED: 'Restaurant suspended',
+    RESTAURANT_REACTIVATED: 'Restaurant reactivated', OWNER_PIN_RESET: 'Owner PIN reset', OWNER_UNLOCKED: 'Owner login unlocked', COUNTRY_PRESET_SAVED: 'Country preset saved',
+    COUNTRY_PRESET_DELETED: 'Country preset deleted', SUPPORT_TICKET_UPDATED: 'Conversation updated', ANNOUNCEMENT_CREATED: 'Announcement published',
+    ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted'
+  };
+  const auditLabel = (c) => AUDIT_LABEL[c] || String(c || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
+  const EVENT_LABEL = { import: 'Import completed', count: 'Stock counted', signin: 'User signed in' };
+  const eventLabel = (t) => t.indexOf('platform:') === 0 ? auditLabel(t.slice(9)) : (EVENT_LABEL[t] || t);
+  let pendingThread = null;
+
   async function renderDetail(id) {
-    const d = (await pf('GET', '/restaurants/' + id)).restaurant;
-    const title = d.displayName || d.name;
-    const kv = (k, v) => `<div class="pf-kv"><span class="wait-sub">${esc(k)}</span><span>${esc(v == null || v === '' ? '-' : v)}</span></div>`;
+    const [dd, ins, tk] = await Promise.all([pf('GET', '/restaurants/' + id), pf('GET', `/restaurants/${id}/insights?days=30`), pf('GET', '/support/tickets?restaurantId=' + id).catch(() => ({ tickets: [] }))]);
+    const d = dd.restaurant, title = d.displayName || d.name;
+    setCrumbs([['Home', 'dashboard'], ['Restaurants', 'restaurants'], [title]]);
+    const kv = (k, v) => `<div class="pf-kv"><span>${esc(k)}</span><span>${esc(v == null || v === '' ? '-' : v)}</span></div>`;
     const st = d.settings || {};
-    main().innerHTML = `<button class="btn btn-ghost btn-small pf-backbtn" id="pfBack" type="button">&larr; Restaurants</button>
+    const locked = d.owner && !d.owner.active;
+    const activeDays = ins.series.labels.filter((l, i) => ins.series.imports[i] + ins.series.counts[i] > 0).length;
+    const toolbar = `<button class="btn pf-btn-ghost btn-small" id="pfEdit" type="button">${ic('pencil')}Edit profile</button>
+      <button class="btn pf-btn-ghost btn-small" id="pfReset" type="button">${ic('lock')}Reset owner PIN</button>
+      ${locked ? `<button class="btn pf-btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>` : ''}
+      ${d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
+    const profile = card('Profile', `${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}${kv('Owner login', d.owner ? d.owner.username + (d.owner.active ? ' (on)' : ' (off)') : 'none')}
+      <div class="pf-kv" style="display:block;"><span class="pf-muted">Internal note</span><div class="pf-note">${d.internalNote ? esc(d.internalNote) : '<i class="pf-faint">No note available.</i>'}</div></div>`,
+      '<button class="pf-link" id="pfEdit2" type="button">Edit</button>');
+    const activity = card('Activity, last 30 days', `<div class="pf-fig3"><div><b>${ins.totals.imports}</b><span>Imports</span></div><div><b>${ins.totals.counts}</b><span>Counts</span></div><div><b>${activeDays}</b><span>Active days</span></div></div><div class="pf-chartbox" id="pfDetChart"></div><p class="pf-faint" style="font-size:var(--fs-sm);margin:6px 0 0;">UTC days.</p>`);
+    const usage = card('Usage', `<div class="pf-usage">${[['Users', ins.usage.users], ['Items', ins.usage.items], ['Recipes', ins.usage.recipes]].map(u => `<div class="pf-usage-h"><span>${u[0]}</span><b>${u[1]}</b></div>`).join('')}</div>`);
+    const sigCard = card('Health signals', `<ul class="pf-sigs">${ins.signals.map(sg => `<li><span class="pf-dot pf-dot-${sg.dot}"></span><span>${esc(sg.sentence)}</span><b>${sg.value}</b></li>`).join('')}</ul>`);
+    const evCard = card('Recent events', ins.events.length ? `<ul class="pf-timeline">${ins.events.map(e => `<li><time datetime="${esc(e.at)}">${esc(when(e.at))}</time><span>${esc(eventLabel(e.type))}</span></li>`).join('')}</ul>` : emptyState('Nothing has happened yet.', 'Imports, counts and sign-ins show up here.'));
+    const convCard = card('Conversations', tk.tickets.length ? `<ul class="pf-sigs pf-convs">${tk.tickets.slice(0, 5).map(t => `<li class="pf-conv" data-t="${t.id}" tabindex="0" role="button"><span>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ic('mail')}</span><span>${esc(t.subject)}<br><small class="pf-faint">${esc(rel(t.lastMessageAt))}</small></span>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</li>`).join('')}</ul>` : emptyState('No conversations yet.', 'Messages from this restaurant appear here.'));
+    const settings = card('Settings (read only)', `${kv('Sales report date format', st.salesReport && st.salesReport.dateFormat)}${kv('Ignored words', (st.salesReport && st.salesReport.ignoreWords || []).join(', '))}${kv('Read size from names', st.salesReport && st.salesReport.readSizeFromName === false ? 'off' : 'on')}${kv('Negative stock allowed', st.inventoryBehaviour && st.inventoryBehaviour.negativeStockAllowed ? 'yes' : 'no')}${kv('POS integration', st.posIntegration && (st.posIntegration.provider + ' - ' + st.posIntegration.status))}`);
+    main().innerHTML = `<div class="pf-mobilecrumb"><button class="pf-link" id="pfBack" type="button">&larr; Restaurants</button></div>
       <div class="pf-pagehead pf-detailhead">
-        <div class="pf-pagehead-t pf-dotwrap">
-          <h1 class="pf-h1 pf-row-top">${dotBtn(d.dot, d.reasons)}<span>${esc(title)}</span>${statusPill(d.status)}</h1>
-          ${d.name !== title ? `<div class="wait-sub">Internal name: ${esc(d.name)}</div>` : ''}
-        </div>
-        <div class="pf-headactions">
-          <button class="btn btn-gold btn-small" id="pfEdit" type="button">Edit profile</button>
-          ${d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : '<button class="btn btn-danger btn-small" id="pfSuspend" type="button">Suspend</button>'}
-          <button class="btn btn-ghost btn-small" id="pfReset" type="button">Reset owner PIN</button>
-          <button class="btn btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>
-        </div>
+        <div class="pf-pagehead-t"><div class="pf-pagehead-row"><h1 class="pf-h1">${esc(title)}</h1>${statusPill(d.status, true)}${healthPill(d.dot)}</div>
+          ${d.name !== title ? `<div class="pf-sub">Internal name: ${esc(d.name)}</div>` : ''}${d.dot !== 'green' ? `<div class="pf-sub">${esc(d.reasons.join('; '))}</div>` : ''}</div>
+        <div class="pf-headactions">${toolbar}</div>
       </div>
-      <div class="pf-detail-grid">
-      <div class="pf-card"><div class="field-label">Profile</div>${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}</div>
-      ${healthCards(d.health)}
-      <div class="pf-card"><div class="field-label">Totals</div>${kv('Last activity', when(d.lastActivity))}${kv('Last import', when(d.lastImport))}${kv('Last count', when(d.lastCount))}${kv('Users', d.users)}${kv('Items', d.items)}${kv('Recipes', d.counts.recipes)}${kv('Categories', d.counts.categories)}${kv('Imports', d.counts.imports)}${kv('Sales lines', d.counts.salesLines)}${kv('Serving units', d.counts.servingUnits)}</div>
-      <div class="pf-card"><div class="field-label">Owner account</div>${kv('Username', d.owner ? d.owner.username : 'none')}${kv('Login', d.owner ? (d.owner.active ? 'on' : 'off') : '-')}</div>
-      <div class="pf-card"><div class="field-label">Internal note</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(d.internalNote || 'No note.')}</div></div>
-      <div class="pf-card"><div class="field-label">Settings (read only)</div>
-        ${kv('Sales report date format', st.salesReport && st.salesReport.dateFormat)}
-        ${kv('Ignored words', (st.salesReport && st.salesReport.ignoreWords || []).join(', '))}
-        ${kv('Read size from names', st.salesReport && st.salesReport.readSizeFromName === false ? 'off' : 'on')}
-        ${kv('Negative stock allowed', st.inventoryBehaviour && st.inventoryBehaviour.negativeStockAllowed ? 'yes' : 'no')}
-        ${kv('POS', st.posIntegration && (st.posIntegration.provider + ' - ' + st.posIntegration.status))}</div>
-      </div>`;
-    wireDots(main());
+      <div class="pf-detail-top">${profile}${activity}${usage}</div>
+      <div class="pf-grid-111">${sigCard}${evCard}${convCard}</div>
+      ${settings}`;
+    PfCharts.mount(document.getElementById('pfDetChart'), (w) => PfCharts.area({ labels: ins.series.labels, series: [{ name: 'Imports', values: ins.series.imports }, { name: 'Counts', values: ins.series.counts }], height: 190 }, w));
     const reload = () => go('restaurants', id);
     document.getElementById('pfBack').addEventListener('click', () => go('restaurants'));
-    document.getElementById('pfEdit').addEventListener('click', () => openEdit(d, reload));
-    const sus = document.getElementById('pfSuspend'), rea = document.getElementById('pfReact');
+    const edit = () => openEdit(d, reload);
+    document.getElementById('pfEdit').addEventListener('click', edit); document.getElementById('pfEdit2').addEventListener('click', edit);
+    const sus = document.getElementById('pfSuspend'), rea = document.getElementById('pfReact'), unl = document.getElementById('pfUnlock');
     if (sus) sus.addEventListener('click', () => actSuspend(id, title, reload));
     if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
+    if (unl) unl.addEventListener('click', () => actUnlock(id, reload));
     document.getElementById('pfReset').addEventListener('click', () => actReset(id));
-    document.getElementById('pfUnlock').addEventListener('click', () => actUnlock(id, reload));
+    rowClicks(main(), '.pf-conv', (r) => { pendingThread = r.dataset.t; cf.restaurantId = ''; cf.status = ''; commTab = 'conversations'; go('communication'); });
   }
 
   // ---------------- modals (existing .modal-overlay / .modal-card pattern) ----------------
@@ -346,9 +358,11 @@
     return { o, close, done, err: (m) => { o.querySelector('#pfErr').textContent = m || ''; }, q: (s) => o.querySelector(s) };
   }
   function showPin(title, username, pin) {
-    const m = modal(title, `<p>Username: <b>${esc(username)}</b></p><p>Temporary PIN: <b class="pf-pin">${esc(pin)}</b></p>
-      <div class="field-help">This is shown only once and is not stored. Give it to the owner and ask them to change it.</div>`, '<button class="btn btn-gold" id="pfOk" type="button">Done</button>');
+    const m = modal(title, `<p>Username: <b>${esc(username)}</b></p><p>Temporary PIN: <b class="pf-pin" id="pfPinVal">${esc(pin)}</b></p>
+      <div class="field-help pf-warnbox">Shown only once and not stored. Give it to the owner; they must choose a new PIN when they sign in.</div>`,
+      '<button class="btn btn-ghost" id="pfCopy" type="button">Copy PIN</button><button class="btn btn-gold" id="pfOk" type="button">Done</button>');
     m.q('#pfOk').addEventListener('click', m.close);
+    m.q('#pfCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(pin); toast('PIN copied.'); } catch (e) { toast('Could not copy. Select the PIN and copy it.', true); } });
   }
 
   let presetCache = [];
@@ -641,6 +655,7 @@
     [['cStatus', 'status'], ['cDept', 'department'], ['cRest', 'restaurantId']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { cf[k] = e.target.value; renderTicketList().catch(() => {}); }));
     rowClicks(body, '[data-id]', (b) => renderThread(b.dataset.id));
     connectLive();
+    if (pendingThread) { const t0 = pendingThread; pendingThread = null; renderThread(t0).catch(e => toast(e.message, true)); }
   }
 
   async function renderThread(id, quiet) {
