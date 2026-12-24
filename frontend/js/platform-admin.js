@@ -408,27 +408,61 @@
 
 
   // ---------------- Dashboard ----------------
+  let dashDays = 30;
+  const ATTN = {
+    errors: (n) => n + ' server error' + (n === 1 ? '' : 's') + ' in the last 24 hours',
+    unmatched: (n) => n + ' unmatched or unresolved sales line' + (n === 1 ? '' : 's'),
+    silent: (n) => 'No activity for ' + n + ' day' + (n === 1 ? '' : 's'),
+    no_activity: () => 'No activity yet',
+    never_counted: () => 'Stock has never been counted',
+    stale_count: (n) => 'No stock count for ' + n + ' days',
+    awaiting_reply: (n) => n + (n === 1 ? ' conversation is' : ' conversations are') + ' waiting for your reply'
+  };
+  const delta = (now, prev, unit) => {
+    const diff = now - prev;
+    if (diff === 0) return '<span class="pf-kpi-d pf-flat">no change</span>';
+    const pct = prev > 0 && unit !== 'abs' ? Math.round((diff / prev) * 100) : null;
+    const txt = pct != null ? (diff > 0 ? '+' : '') + pct + '%' : (diff > 0 ? '+' : '') + diff;
+    return `<span class="pf-kpi-d ${diff > 0 ? 'pf-up' : 'pf-down'}">${diff > 0 ? '&#9650;' : '&#9660;'} ${txt}</span>`;
+  };
   async function renderDashboard() {
-    const d = (await pf('GET', '/dashboard')).dashboard;
-    const tile = (n, label, attrs) => `<${attrs ? 'button type="button" ' + attrs : 'div'} class="pf-tile"><span class="pf-tile-n">${n}</span><span class="wait-sub">${esc(label)}</span></${attrs ? 'button' : 'div'}>`;
-    const att = d.needsAttention;
-    const group = (title, cls, body) => `<div class="field-label pf-group-label">${esc(title)}</div><div class="pf-tiles ${cls}">${body}</div>`;
-    main().innerHTML = heading('Dashboard', 'Worked out when you open this page.') +
-      group('Restaurants', 'pf-tiles-4', tile(d.restaurants.active, 'Active') + tile(d.restaurants.trial, 'Trial') + tile(d.restaurants.suspended, 'Suspended') + tile(d.restaurants.newThisMonth, 'New this month')) +
-      group('Activity', 'pf-tiles-3', tile(d.activity.activeThisWeek, 'Active this week') + tile(d.activity.importsThisWeek, 'Imports this week') + tile(d.activity.countsThisWeek, 'Counts this week')) +
-      group('Needs attention', 'pf-tiles-4', tile(att.openTickets, 'Open conversations', 'data-go="communication"') +
-        tile(att.withErrors24h.count, 'With errors, 24 hours', 'data-list="withErrors24h"') +
-        tile(att.silent7Days.count, 'Silent for 7 days', 'data-list="silent7Days"') +
-        tile(att.highUnmatched.count, 'High unmatched lines', 'data-list="highUnmatched"')) +
-      '<div id="dashList"></div>';
-    main().querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
-    main().querySelectorAll('[data-list]').forEach(b => b.addEventListener('click', () => {
-      const g = att[b.dataset.list]; const box = document.getElementById('dashList');
-      box.innerHTML = g.restaurants.length ? `<div class="pf-list pf-dashlist">${g.restaurants.map(r => `<button class="wait-card pf-row" data-r="${r.id}" type="button">${esc(dn(r.id, r.name))}</button>`).join('')}</div>` : emptyBox('None right now.');
-      box.querySelectorAll('[data-r]').forEach(x => x.addEventListener('click', () => go('restaurants', x.dataset.r)));
-      if (b.dataset.list === 'withErrors24h') box.insertAdjacentHTML('beforeend', '<div class="pf-actions"><button class="btn btn-ghost btn-small" id="dashErr" type="button">Open the error log</button></div>');
-      const e = document.getElementById('dashErr'); if (e) e.addEventListener('click', () => go('errors'));
-    }));
+    const [ser, ex, rl] = await Promise.all([pf('GET', '/dashboard/series?days=' + dashDays), pf('GET', '/dashboard/extras'), pf('GET', '/restaurants')]);
+    const k = ex.kpis, last = (a, n) => a.slice(-n);
+    const kpi = (title, now, prev, sparkSvg, unit) => `<div class="pf-kpi"><h2 class="pf-cardtitle">${esc(title)}</h2><div><span class="pf-kpi-n">${now}</span>${delta(now, prev, unit)}</div>${sparkSvg}</div>`;
+    const kpis = `<div class="pf-kpis">
+      ${kpi('Active restaurants', k.activeRestaurants.value, k.activeRestaurants.previous, PfCharts.spark(ex.activeRestaurantsWeekly.values, { w: 120, h: 36, label: 'Active restaurants per week, last 8 weeks' }), 'abs')}
+      ${kpi('Imports this week', k.imports.value, k.imports.previous, PfCharts.spark(last(ser.imports, 14), { w: 120, h: 36, label: 'Imports per day, last 14 days' }))}
+      ${kpi('Counts this week', k.counts.value, k.counts.previous, PfCharts.spark(last(ser.counts, 14), { w: 120, h: 36, label: 'Counts per day, last 14 days' }))}</div>`;
+    const items = ex.needsAttention;
+    const attnRow = (i) => `<li><span class="pf-dot pf-dot-${i.severity === 'red' ? 'red' : i.severity === 'amber' ? 'amber' : 'grey'}"></span><span>${esc(ATTN[i.type](i.count))}</span><button class="pf-link" type="button" data-attn="${i.type}" data-r="${i.restaurantId}">Open</button><span class="pf-attn-r">${esc(i.restaurantName)}</span></li>`;
+    const attnBody = items.length ? `<ul class="pf-attn" id="pfAttn">${items.slice(0, 6).map(attnRow).join('')}</ul>`
+      : `<div class="pf-allclear">${ic('check')}<span>All clear</span></div><div class="pf-muted" style="padding-bottom:10px;">No restaurant needs attention right now.</div>`;
+    const attn = card('Needs attention', attnBody, items.length > 6 ? `<button class="pf-link" id="pfAttnAll" type="button">View all (${items.length}) &rarr;</button>` : '', 'warn');
+    const rests = rl.restaurants;
+    const restBody = rests.length ? rests.slice(0, 8).map(r => `<button class="pf-rest-row" type="button" data-open="${r.id}"><span class="pf-name">${esc(r.displayName)}</span><span class="pf-row-top">${dot(r.dot, r.reason)}${statusPill(r.status)}</span>${PfCharts.miniBars(r.activity, { w: 84, h: 26, label: 'Imports and counts per day, last 14 days' })}</button>`).join('')
+      : emptyState('No restaurants yet.', 'Create the first restaurant to start.', '<button class="btn btn-gold btn-small" id="pfDashNew" type="button">+ New restaurant</button>');
+    const restCard = card('Restaurants', restBody, rests.length > 8 ? '<button class="pf-link" id="pfRestAll" type="button">View all &rarr;</button>' : '', 'rest');
+    const cs = ex.conversationsByStatus, csSeg = [
+      { name: 'Open', value: cs.open + cs.in_progress, cls: 'pf-c-low' }, { name: 'Waiting', value: cs.waiting, cls: 'pf-c-blue' }, { name: 'Resolved', value: cs.resolved + cs.closed, cls: 'pf-c-good' }];
+    const donutCard = card('Conversations by status', `<div class="pf-donutrow">${PfCharts.donut(csSeg, { centreLabel: 'Total', size: 112 })}<ul class="pf-donutlegend">${csSeg.map(x => `<li><span class="pf-sw pf-c-${x.cls.slice(5)}"></span>${esc(x.name)}<b>${x.value}</b></li>`).join('')}</ul></div>`);
+    const errTotal = last(ser.errors, 7).reduce((a, b) => a + b, 0);
+    main().innerHTML = pagehead('Dashboard', new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })) + kpis +
+      `<div class="pf-grid-21">${attn}${restCard}</div>
+       <div class="pf-grid-3">
+         ${card('Activity, last ' + dashDays + ' days', '<div class="pf-chartbox" id="pfActChart"></div>', seg('pfPeriod', [[7, '7D'], [30, '30D'], [90, '90D']], dashDays), 'trend')}
+         ${card('Errors per day', `<p class="pf-muted" style="margin:10px 0 0;">${errTotal} error${errTotal === 1 ? '' : 's'} this week</p><div class="pf-chartbox" id="pfErrChart"></div>`, '', 'warn')}
+         ${donutCard}
+       </div>`;
+    PfCharts.mount(document.getElementById('pfActChart'), (w) => PfCharts.area({ labels: ser.labels, series: [{ name: 'Imports', values: ser.imports }, { name: 'Counts', values: ser.counts }], height: 210 }, w));
+    PfCharts.mount(document.getElementById('pfErrChart'), (w) => PfCharts.bars({ labels: last(ser.labels, 7), values: last(ser.errors, 7), valueWord: 'error', title: 'Errors per day', cls: 'pf-bar-err', height: 170 }, w));
+    document.querySelectorAll('#pfPeriod button').forEach(b => b.addEventListener('click', () => { dashDays = Number(b.dataset.v); go('dashboard'); }));
+    const openAttn = (b) => { if (b.dataset.attn === 'awaiting_reply') { cf.restaurantId = b.dataset.r; cf.status = 'active'; commTab = 'conversations'; go('communication'); } else go('restaurants', b.dataset.r); };
+    const wireAttn = () => main().querySelectorAll('[data-attn]').forEach(b => b.addEventListener('click', () => openAttn(b)));
+    wireAttn();
+    const all = document.getElementById('pfAttnAll'); if (all) all.addEventListener('click', () => { document.getElementById('pfAttn').innerHTML = items.map(attnRow).join(''); all.remove(); wireAttn(); });
+    const ra = document.getElementById('pfRestAll'); if (ra) ra.addEventListener('click', () => go('restaurants'));
+    const dn2 = document.getElementById('pfDashNew'); if (dn2) dn2.addEventListener('click', () => go('restaurants'));
+    main().querySelectorAll('.pf-rest-row[data-open]').forEach(b => b.addEventListener('click', () => go('restaurants', b.dataset.open)));
   }
 
   // ---------------- Health ----------------

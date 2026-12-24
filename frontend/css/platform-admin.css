@@ -291,3 +291,21 @@
   #platformRoot .pf-grid-3, #platformRoot .pf-grid-111, #platformRoot .pf-detail-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #platformRoot .pf-grid-21 { grid-template-columns: 1fr; }
 }
+
+#platformRoot .pf-donutrow { display: flex; align-items: center; gap: 22px; padding: 14px 0 6px; flex-wrap: wrap; }
+#platformRoot .pf-donutlegend { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 120px; flex: 1; }
+#platformRoot .pf-donutlegend li { display: flex; align-items: center; gap: 10px; color: var(--paper-dim); }
+#platformRoot .pf-donutlegend b { margin-left: auto; color: var(--paper); font-weight: 600; }
+#platformRoot .pf-sw.pf-c-low { background: var(--qty-low); } #platformRoot .pf-sw.pf-c-good { background: var(--qty-good); } #platformRoot .pf-sw.pf-c-blue { background: var(--paper-dim); }
+#platformRoot .pf-kpi svg { justify-self: end; }
+
+#platformRoot .pf-link { min-height: var(--tap); }
+@media (min-width: 768px) {
+  #platformRoot .pf-link { min-height: 32px; }
+  #platformRoot .pf-attn li { grid-template-columns: 14px minmax(0, 1fr) minmax(90px, 160px) auto; }
+  #platformRoot .pf-attn .pf-attn-r { grid-column: 3; grid-row: 1; }
+  #platformRoot .pf-attn .pf-link { grid-column: 4; grid-row: 1; }
+  #platformRoot .pf-grid-3 { grid-template-columns: 1.7fr 1fr 1fr; }
+  #platformRoot .pf-donutrow { flex-wrap: nowrap; gap: 14px; }
+}
+#platformRoot .pf-attn .pf-link { justify-self: end; }
