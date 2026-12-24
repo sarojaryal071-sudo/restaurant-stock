@@ -120,7 +120,7 @@ async function create(b) {
       }
     }
     await tx(
-      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6)`,
+      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id, must_change_pin) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6,TRUE)`,
       [uid, ownerName, username, rid, pinHash(pin), mgr]);
     if (preset && preset.date_format && preset.date_format !== 'auto') {
       await tx(`INSERT INTO restaurant_settings (id, restaurant_id, key, value) VALUES (gen_random_uuid(), $1, 'salesReport', $2::jsonb)`,
@@ -192,7 +192,7 @@ async function resetOwnerPin(id) {
   const owner = await ownerOf(row.id);
   if (!owner) fail('NOT_FOUND', 'This restaurant has no owner account.');
   const pin = randomPin();
-  await query(`UPDATE users SET password_hash = $1, is_active = TRUE WHERE id = $2 AND restaurant_id = $3`, [pinHash(pin), owner.id, row.id]);
+  await query(`UPDATE users SET password_hash = $1, is_active = TRUE, must_change_pin = TRUE WHERE id = $2 AND restaurant_id = $3`, [pinHash(pin), owner.id, row.id]);
   await query(`DELETE FROM sessions WHERE user_id = $1`, [owner.id]);
   auth.clearSessionsForUser(owner.id);
   return { restaurant: row, username: owner.username, temporaryPin: pin };

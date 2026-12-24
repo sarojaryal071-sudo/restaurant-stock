@@ -4,7 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
-const { login, logout, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
+const { login, logout, changePin, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
 const requirePermission = require('./src/middleware/requirePermission');
 const inventory = require('./inventory');
 const recipes = require('./recipes');
@@ -74,7 +74,7 @@ app.get('/api/health', async (req, res) => {
       const session = await validateSession(token);
       if (session) {
         const userRes = await pool.query(
-          `SELECT u.id, u.name, u.username, u.role, u.role_id, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+          `SELECT u.id, u.name, u.username, u.role, u.role_id, u.must_change_pin, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
            FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`, [session.userId]);
         const user = userRes.rows[0] || null;
         if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
@@ -89,6 +89,7 @@ app.get('/api/health', async (req, res) => {
           user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
           permissions,
+          ...(user && user.must_change_pin ? { mustChangePin: true } : {}),
           ...(await require('./src/support/extras').forSession(session.restaurantId, permissions))
         });
       } else {
@@ -170,6 +171,7 @@ app.get('/api/config', async (req, res) => {
   }
 });
 app.post('/api/logout', logout);
+app.post('/api/change-pin', (req, res, next) => requireAuth(req, res, () => changePin(req, res).catch(next)));
 // Keep-alive: requireAuth refreshes the session; force the write so it always lands.
 app.post('/api/session/touch', requireAuth, (req, res) => {
   if (req.sessionToken) touchSession(req.sessionToken, 0, true);

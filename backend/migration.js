@@ -873,6 +873,8 @@ async function runMigrations() {
     `);
     // Finland is seeded WITHOUT VAT values (filled in from the admin UI).
     await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format) VALUES ('FI', 'Finland', 'Europe/Helsinki', 'EUR', 'dmy') ON CONFLICT (code) DO NOTHING;`);
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pin BOOLEAN NOT NULL DEFAULT FALSE;`);
+
     // ---- Platform error log (5xx only; filled by src/platform/errors.js, purged after 30 days)
     await tx(`
       CREATE TABLE IF NOT EXISTS platform_errors (

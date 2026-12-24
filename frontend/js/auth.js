@@ -167,6 +167,7 @@ loginBtn.addEventListener('click', async () => {
       userPermissions = r.permissions || {};
       savePermissions(userPermissions);
       supportInit(r);
+      if (r.mustChangePin) { await requirePinChange(pin); authSc.classList.remove('hidden'); showAuthLoading(); }
       if (r.restaurant) applyBranding(r.restaurant);
       if (r.user && r.user.name) document.getElementById('brandSub').textContent = r.user.name;
       // Bug A fix: identify whose draft this device should read/write.
@@ -254,3 +255,41 @@ window.showAuthLoading = showAuthLoading;
 window.hideAuthLoading = hideAuthLoading;
 window.preloadWorkspace = preloadWorkspace;
 window.clearAuth = clearAuth;
+
+// A temporary PIN (given out by the platform admin) must be replaced before the app opens.
+// Resolves once the new PIN is saved; "Sign out" reloads to the login screen instead.
+function requirePinChange(knownCurrent) {
+  return new Promise((resolve) => {
+    hideAuthLoading();
+    document.getElementById('authScreen').classList.add('hidden');
+    const o = document.createElement('div');
+    o.className = 'modal-overlay';
+    o.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cpTitle">
+      <div class="modal-title" id="cpTitle">Choose a new PIN</div>
+      <p class="field-help">You signed in with a temporary PIN. Choose your own PIN (4 to 6 digits) to continue.</p>
+      ${knownCurrent ? '' : '<label class="field-label" for="cpCur">Temporary PIN</label><input class="field-input" id="cpCur" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">'}
+      <label class="field-label" for="cpNew">New PIN</label><input class="field-input" id="cpNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <label class="field-label" for="cpNew2">New PIN again</label><input class="field-input" id="cpNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <div class="field-help" id="cpErr" role="alert" style="color:var(--danger);min-height:1.2em;"></div>
+      <div class="modal-actions"><button class="btn btn-ghost" id="cpOut" type="button">Sign out</button><button class="btn btn-gold" id="cpSave" type="button">Save PIN</button></div></div>`;
+    o.querySelectorAll('.field-input').forEach(i => { i.style.fontSize = '16px'; i.style.minHeight = 'var(--tap)'; });
+    document.body.appendChild(o);
+    o.classList.add('open');
+    const q = (id) => o.querySelector('#' + id);
+    q('cpOut').addEventListener('click', () => { try { api.logout(); } catch (e) { /* ignore */ } clearAuth(); location.reload(); });
+    q('cpSave').addEventListener('click', async () => {
+      const cur = knownCurrent || (q('cpCur') ? q('cpCur').value : ''), a = q('cpNew').value, b = q('cpNew2').value;
+      const err = q('cpErr'); err.textContent = '';
+      if (!/^\d{4,6}$/.test(a)) { err.textContent = 'The PIN must be 4 to 6 digits.'; return; }
+      if (a !== b) { err.textContent = 'The two PINs do not match.'; return; }
+      q('cpSave').disabled = true;
+      try {
+        const r = await apiCall('POST', '/change-pin', { currentPin: cur, newPin: a });
+        if (r && r.ok) { o.remove(); toast('PIN changed.'); resolve(); return; }
+        err.textContent = (r && r.error) || 'Could not change the PIN.';
+      } catch (e) { err.textContent = e.message; }
+      q('cpSave').disabled = false;
+    });
+    (q('cpCur') || q('cpNew')).focus();
+  });
+}
