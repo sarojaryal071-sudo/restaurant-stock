@@ -139,8 +139,48 @@
   let isOnline = false;
   const setOnline = (on) => { isOnline = !!on; ['pfOnline', 'pfOnline2'].forEach(id => { const o = document.getElementById(id); if (o) o.hidden = !on; }); };
 
+  // Phone bottom bar: the first 4 allowed items of the priority list, the rest under "More". Up to 5 allowed items = show them all.
+  const BAR_PRIORITY = ['dashboard', 'restaurants', 'communication', 'finance'];
+  function barModel() {
+    if (NAV.length <= 5) return { primary: NAV, more: [] };
+    const prim = BAR_PRIORITY.map(k => NAV.find(n => n[0] === k)).filter(Boolean).slice(0, 4);
+    if (prim.length < 4) NAV.forEach(n => { if (prim.length < 4 && !prim.includes(n)) prim.push(n); });
+    return { primary: NAV.filter(n => prim.includes(n)), more: NAV.filter(n => !prim.includes(n)) };
+  }
+  let moreKeys = [], sheetOpen = false;
+  function sheetFocusables() { return [...document.querySelectorAll('#pfSheet button')].filter(b => !b.disabled); }
+  function openSheet() {
+    const ov = document.getElementById('pfSheetOv'); if (!ov) return;
+    sheetOpen = true; ov.hidden = false; document.getElementById('pfMore').setAttribute('aria-expanded', 'true');
+    const sh = document.getElementById('pfSheet'); sh.scrollTop = 0;
+    root().querySelectorAll('.pf-sheet-item[data-p]').forEach(b => { const cur = b.dataset.p === page; b.classList.toggle('active', cur); if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    const first = sh.querySelector('.pf-sheet-item.active') || sh.querySelector('.pf-sheet-item'); if (first) first.focus({ preventScroll: true });
+  }
+  function closeSheet(returnFocus) {
+    const ov = document.getElementById('pfSheetOv'); if (!ov || ov.hidden) return;
+    sheetOpen = false; ov.hidden = true;
+    const m = document.getElementById('pfMore'); if (m) { m.setAttribute('aria-expanded', 'false'); if (returnFocus) m.focus({ preventScroll: true }); }
+  }
+  function wireSheet() {
+    const m = document.getElementById('pfMore'); if (!m) { moreKeys = []; return; }
+    moreKeys = [...document.querySelectorAll('.pf-sheet-item[data-p]')].map(b => b.dataset.p);
+    m.addEventListener('click', () => (sheetOpen ? closeSheet(true) : openSheet()));
+    const ov = document.getElementById('pfSheetOv');
+    ov.addEventListener('click', (e) => { if (e.target === ov) closeSheet(true); });
+    root().querySelectorAll('.pf-sheet-item').forEach(b => b.addEventListener('click', () => closeSheet(false)));
+    ov.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); closeSheet(true); return; }
+      if (e.key !== 'Tab') return;
+      const f = sheetFocusables(); if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    window.addEventListener('resize', () => { if (sheetOpen && window.innerWidth >= 768) closeSheet(false); });
+  }
   function shell() {
     // Phone (< 768 px): header + bottom bar. Desktop: sidebar + top bar. Both are in the DOM; CSS picks one.
+    const bar = barModel();
+    const barBtn = (n) => `<button class="bottom-nav-btn" data-p="${n[0]}" type="button">${ic1(n[2])}<span>${n[1]}</span></button>`;
     const sideBtn = (n) => `<button class="pf-side-btn" data-p="${n[0]}" type="button" aria-label="${n[1]}" title="${n[1]}">${ic1(n[2])}<span>${n[1]}</span></button>`;
     root().innerHTML = `
       <aside class="pf-sidebar" aria-label="Platform admin">
@@ -165,10 +205,15 @@
         </div></header>
         <div class="container pf-main" id="pfMain"></div>
       </div>
-      <nav class="bottom-nav" id="pfNav">${NAV.map(n => `<button class="bottom-nav-btn" data-p="${n[0]}" type="button">${ic1(n[2])}<span>${n[1]}</span></button>`).join('')}</nav>`;
+      <nav class="bottom-nav" id="pfNav" aria-label="Sections">${bar.primary.map(barBtn).join('')}${bar.more.length ? `<button class="bottom-nav-btn" id="pfMore" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pfSheet">${ic1('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>More</span></button>` : ''}</nav>
+      ${bar.more.length ? `<div class="pf-sheet-ov" id="pfSheetOv" hidden><div class="pf-sheet" id="pfSheet" role="dialog" aria-modal="true" aria-label="More sections" tabindex="-1">
+        <div class="pf-sheet-grab" aria-hidden="true"></div>
+        <div class="pf-sheet-list">${bar.more.map(n => `<button class="pf-sheet-item" data-p="${n[0]}" type="button">${ic1(n[2])}<span>${n[1]}</span><i class="pf-sheet-dot" hidden></i></button>`).join('')}</div>
+        <div class="pf-sheet-foot"><div class="pf-who">${ic('user')}<span>${esc(admin.username)}</span></div><button class="pf-sheet-item pf-logout" type="button">${ic1(ICON.out)}<span>Sign out</span></button></div></div></div>` : ''}`;
     root().querySelectorAll('.pf-logout').forEach(b => b.addEventListener('click', async () => { try { await pf('POST', '/logout', {}); } catch (e) { /* signed out anyway */ } signOut(); }));
     root().querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => go(b.dataset.p)));
     wireTopbar();
+    wireSheet();
   }
   // icon from a raw path string (nav) or from the ICON table
   function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
@@ -195,6 +240,7 @@
     if (p !== 'communication') leaveLive();
     refreshBadge();
     root().querySelectorAll('[data-p]').forEach(b => b.classList.toggle('active', b.dataset.p === p));
+    const mb = document.getElementById('pfMore'); if (mb) mb.classList.toggle('active', moreKeys.includes(p));
     setCrumbs(p === 'dashboard' ? [['Home', 'dashboard'], ['Dashboard']] : [['Home', 'dashboard'], [(NAV.find(n => n[0] === p) || [0, p])[1]]]);
     main().innerHTML = '<div class="pf-skel" aria-busy="true"><i></i><i></i><i></i></div>';
     (PAGES[p] || renderSoon)(arg).then(() => { if (page !== p) return; if (top) { toTop(); focusTitle(); } else if (keepY) window.scrollTo(0, keepY); }).catch(e => { main().innerHTML = errorBox(e.message, () => go(p, arg)); wireRetry(); });
@@ -834,6 +880,8 @@
           badge.setAttribute('aria-label', r.unread + ' unread');
         } else if (badge) badge.remove();
       });
+      const mb = document.getElementById('pfMore');   // unread count hidden inside More: show a dot on the button instead
+      if (mb) mb.classList.toggle('has-dot', r.unread > 0 && moreKeys.includes('communication'));
     } catch (e) { /* badge is optional */ }
   }
   function loadClient() {

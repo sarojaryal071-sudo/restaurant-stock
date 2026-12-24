@@ -483,7 +483,25 @@ body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; }
 
 /* invoices: drop the Issued column on tablets so the action menu is never cut off; tighter phone nav labels (8 items at 360 px) */
 @media (max-width: 1100px) { #platformRoot .pf-inv-t th:nth-child(5), #platformRoot .pf-inv-t td:nth-child(5) { display: none; } }
-#platformRoot .bottom-nav-btn span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-@media (max-width: 420px) { #platformRoot .bottom-nav-btn { min-width: 0; padding-left: 0; padding-right: 0; } #platformRoot .bottom-nav-btn span { font-size: 0.62rem; } }
+#platformRoot .bottom-nav-btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
+#platformRoot .bottom-nav-btn span { white-space: nowrap; font-size: 0.68rem; }
 
 #platformRoot .pf-h1:focus { outline: none; }
+
+/* ---------- phone "More" sheet ---------- */
+#platformRoot .bottom-nav-btn.active { color: var(--gold-bright); }
+#platformRoot .bottom-nav-btn.has-dot::after { top: 6px; left: calc(50% + 8px); }
+#platformRoot .pf-sheet-ov { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.5); display: flex; align-items: flex-end; }
+#platformRoot .pf-sheet-ov[hidden] { display: none; }
+#platformRoot .pf-sheet { width: 100%; max-height: min(80vh, 80dvh); overflow-y: auto; overscroll-behavior: contain; background: var(--charcoal-1); border: 1px solid var(--line-strong); border-bottom: 0; border-radius: 20px 20px 0 0; padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px)); outline: none; }
+#platformRoot .pf-sheet-grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); margin: 4px auto 10px; }
+#platformRoot .pf-sheet-list { display: grid; gap: 4px; }
+#platformRoot .pf-sheet-item { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0 14px; background: none; border: 0; border-radius: 12px; color: var(--paper); font: inherit; font-size: var(--fs-base); text-align: left; cursor: pointer; }
+#platformRoot .pf-sheet-item svg { width: 22px; height: 22px; flex: none; }
+#platformRoot .pf-sheet-item.active { background: rgba(212, 175, 55, 0.12); color: var(--gold-bright); font-weight: 600; }
+#platformRoot .pf-sheet-item:active { background: var(--charcoal-2); }
+#platformRoot .pf-sheet-dot { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--ember-1); }
+#platformRoot .pf-sheet-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+#platformRoot .pf-sheet-foot .pf-who { display: flex; align-items: center; gap: 10px; padding: 6px 14px; color: var(--paper-dim); min-height: 36px; }
+#platformRoot .pf-sheet-foot .pf-who svg { width: 18px; height: 18px; }
+@media (min-width: 768px) { #platformRoot .pf-sheet-ov { display: none !important; } }
