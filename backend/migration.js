@@ -860,6 +860,45 @@ async function runMigrations() {
       );
     `);
     await tx(`CREATE INDEX IF NOT EXISTS platform_audit_created_idx ON platform_audit_log (created_at DESC);`);
+    // ---- Platform finance (the platform owner's OWN billing; never restaurant sales). Money is integer cents; v1 = EUR.
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS monthly_fee_cents INTEGER;`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS billing_start_date DATE;`);
+    await tx(`CREATE TABLE IF NOT EXISTS platform_invoice_seq (year INTEGER PRIMARY KEY, last_no INTEGER NOT NULL DEFAULT 0);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_invoices (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id),
+        period TEXT NOT NULL CHECK (period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+        invoice_no TEXT NOT NULL UNIQUE,
+        currency TEXT NOT NULL DEFAULT 'EUR',
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+        status TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued','paid','void')),
+        issued_on DATE NOT NULL,
+        due_on DATE NOT NULL,
+        paid_on DATE,
+        note TEXT,
+        created_by UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS platform_invoices_period_uq ON platform_invoices (restaurant_id, period) WHERE status <> 'void';`);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_invoices_status_idx ON platform_invoices (status, due_on);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_expenses (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        spent_on DATE NOT NULL,
+        category TEXT NOT NULL CHECK (category IN ('hosting','database','domain','tools','other')),
+        description TEXT NOT NULL DEFAULT '',
+        currency TEXT NOT NULL DEFAULT 'EUR',
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        recurring TEXT NOT NULL DEFAULT 'none' CHECK (recurring IN ('none','monthly')),
+        end_on DATE,
+        created_by UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
     // Invitations for new platform admins. Only the sha256 of the 32-byte token is stored; the raw token is shown once.
     await tx(`
       CREATE TABLE IF NOT EXISTS platform_admin_invites (

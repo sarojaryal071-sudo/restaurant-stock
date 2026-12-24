@@ -3,6 +3,7 @@ const express = require('express');
 const svc = require('./restaurants.service');
 const { requirePlatformAuth, logout } = require('./platformAuth');
 const team = require('./team.service');
+const fin = require('./finance.service');
 const { CURRENCY } = require('./finance.constants');
 const { audit } = require('./audit');
 const support = require('../support/support.service');
@@ -177,5 +178,53 @@ router.post('/account/password', need('account.self'), h(async (req, res) => {
   res.json({ ok: true });
 }));
 router.get('/platform-info', need('settings.platform'), h(async (req, res) => res.json({ ok: true, finance: { currency: CURRENCY }, inviteHours: team.INVITE_HOURS, frontendUrlSet: !!process.env.FRONTEND_URL })));
+
+// ---------------- Finance (the platform owner's own billing; no restaurant sales data) ----------------
+const money = (n) => ({ amountCents: n });
+router.get('/finance/summary', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.summary(req.query.month)) })));
+router.get('/finance/trend', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.trend(req.query.months, req.query.end)) })));
+router.get('/finance/restaurants', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.restaurantsTable(req.query.month)) })));
+router.patch('/finance/restaurants/:id/fee', need('finance.manage'), h(async (req, res) => {
+  const r = await fin.setFee(req.params.id, req.body || {});
+  await audit(A(req), 'FEE_CHANGED', r.restaurant, { from: r.from, to: r.to }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.get('/finance/invoices', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.listInvoices(req.query)) })));
+router.post('/finance/invoices/generate', need('finance.manage'), h(async (req, res) => {
+  const r = await fin.generate(A(req), (req.body || {}).period);
+  await audit(A(req), 'INVOICES_GENERATED', null, { period: r.period, created: r.createdCount, skipped: r.skippedCount, invoices: r.created.slice(0, 100).map(x => ({ id: x.id, invoiceNo: x.invoiceNo, amountCents: x.amountCents })) }, req.platform.ip);
+  res.json({ ok: true, period: r.period, createdCount: r.createdCount, skippedCount: r.skippedCount });
+}));
+router.post('/finance/invoices/:id/pay', need('finance.manage'), h(async (req, res) => {
+  const r = await fin.markPaid(req.params.id, (req.body || {}).paidOn);
+  await audit(A(req), 'INVOICE_PAID', { id: r.invoice.restaurantId, name: r.invoice.restaurant }, { id: r.invoice.id, invoiceNo: r.invoice.invoiceNo, period: r.invoice.period, amountCents: r.invoice.amountCents, paidOn: r.paidOn }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/finance/invoices/:id/void', need('finance.manage'), h(async (req, res) => {
+  const r = await fin.voidInvoice(req.params.id);
+  await audit(A(req), 'INVOICE_VOIDED', { id: r.invoice.restaurantId, name: r.invoice.restaurant }, { id: r.invoice.id, invoiceNo: r.invoice.invoiceNo, period: r.invoice.period, amountCents: r.invoice.amountCents }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.patch('/finance/invoices/:id', need('finance.manage'), h(async (req, res) => {
+  const r = await fin.setNote(req.params.id, (req.body || {}).note);
+  await audit(A(req), 'INVOICE_NOTE_CHANGED', { id: r.invoice.restaurantId, name: r.invoice.restaurant }, { id: r.invoice.id, invoiceNo: r.invoice.invoiceNo }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.get('/finance/expenses', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.listExpenses(req.query.month)) })));
+router.post('/finance/expenses', need('finance.manage'), h(async (req, res) => {
+  const e = await fin.createExpense(A(req), req.body || {});
+  await audit(A(req), 'EXPENSE_CREATED', null, { id: e.id, category: e.category, amountCents: e.amountCents, spentOn: e.spentOn, recurring: e.recurring }, req.platform.ip);
+  res.json({ ok: true, expense: e });
+}));
+router.patch('/finance/expenses/:id', need('finance.manage'), h(async (req, res) => {
+  const e = await fin.updateExpense(req.params.id, req.body || {});
+  await audit(A(req), 'EXPENSE_UPDATED', null, { id: e.id, category: e.category, amountCents: e.amountCents, spentOn: e.spentOn, recurring: e.recurring }, req.platform.ip);
+  res.json({ ok: true, expense: e });
+}));
+router.delete('/finance/expenses/:id', need('finance.manage'), h(async (req, res) => {
+  const e = await fin.deleteExpense(req.params.id);
+  await audit(A(req), 'EXPENSE_DELETED', null, e, req.platform.ip);
+  res.json({ ok: true });
+}));
 
 module.exports = router;
