@@ -704,7 +704,7 @@ async function loadSalesSummary(period) {
   const overviewDiv = document.getElementById('salesOverviewContent');
   if (!overviewDiv) return;
 
-  const cacheKey = CACHE_KEYS.salesSummary + ':' + period;
+  const cacheKey = CACHE_KEYS.salesSummary + ':v2:' + period;
   const cached = getSessionCache(cacheKey);
   if (cached) {
     renderSalesOverview(cached);
@@ -715,34 +715,36 @@ async function loadSalesSummary(period) {
 
   try {
     const data = await api.getSalesSummary(period);
-    const summary = (data && data.summary && Array.isArray(data.summary)) ? data.summary : [];
-
-    setSessionCache(cacheKey, summary);
-    renderSalesOverview(summary);
+    const totals = (data && data.totals) || null;
+    if (!totals) throw new Error('no totals');
+    setSessionCache(cacheKey, totals);
+    renderSalesOverview(totals);
   } catch (err) {
-    overviewDiv.innerHTML = '<div class="sales-state-box">Failed to load sales data.</div>';
+    overviewDiv.innerHTML = '<div class="sales-state-box">Failed to load sales data. <button class="btn btn-ghost btn-small" id="ovRetry" type="button">Retry</button></div>';
+    const rb = document.getElementById('ovRetry'); if (rb) rb.addEventListener('click', () => loadSalesSummary(period));
   }
 }
 
-function renderSalesOverview(summary) {
+function renderSalesOverview(t) {
   const overviewDiv = document.getElementById('salesOverviewContent');
   if (!overviewDiv) return;
-
-  const totalUnits = summary.reduce((sum, s) => sum + (parseFloat(s.quantity) || 0), 0);
-  const totalProducts = summary.length;
-
-  overviewDiv.innerHTML = `
-    <div class="sales-overview-grid">
-      <div class="sales-overview-card">
-        <div class="sales-overview-num">${totalProducts}</div>
-        <div class="sales-overview-label">Products Sold</div>
-      </div>
-      <div class="sales-overview-card">
-        <div class="sales-overview-num">${totalUnits}</div>
-        <div class="sales-overview-label">Units Sold</div>
-      </div>
-    </div>
-  `;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const tile = (num, label, sub, warn, tap) => `<${tap ? 'button type="button" data-tap="1"' : 'div'} class="sales-overview-card${warn && num > 0 ? ' warn' : ''}${num === 0 ? ' zero' : ''}" style="${num === 0 ? 'opacity:.75;' : ''}${warn && num > 0 ? 'border-color:var(--warn,#c9892b);' : ''}${tap ? 'text-align:left;font:inherit;color:inherit;cursor:pointer;' : ''}">
+      <div class="sales-overview-num"${warn && num > 0 ? ' style="color:var(--warn,#c9892b);"' : ''}>${num}</div>
+      <div class="sales-overview-label">${label}</div>
+      <div class="wait-sub">${sub}</div></${tap ? 'button' : 'div'}>`;
+  const items = Math.round(n(t.items) * 10) / 10;
+  overviewDiv.innerHTML = `<div class="sales-overview-grid" style="grid-template-columns:1fr 1fr;">
+    ${tile(n(t.products), 'Products sold', 'Different products', false, false)}
+    ${tile(items, 'Items sold', 'Sales counted' + (n(t.itemsExcludedLines) ? ` (${n(t.itemsExcludedLines)} line${n(t.itemsExcludedLines) === 1 ? '' : 's'} without a serving size left out)` : ''), false, false)}
+    ${tile(n(t.unresolved), 'Unresolved', 'Waiting lines, stock not deducted', true, true)}
+    ${tile(n(t.unmatched), 'Unmatched', 'Products with no item or recipe', true, false)}
+  </div>`;
+  const w = overviewDiv.querySelector('[data-tap]');
+  if (w) w.addEventListener('click', () => {
+    const blk = document.getElementById('salesUnmappedBlock');
+    if (blk) { blk.open = true; blk.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
 }
 
 const importPeriod = periodNewState();

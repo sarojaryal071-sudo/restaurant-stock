@@ -494,4 +494,34 @@ async function unmapped(req, res) {
   }
 }
 
-module.exports = { list, exportCsv, groupLines, staff, categories, unmapped, importLines, lineSold, FROM_SQL, DATE_EXPR, groupSales, unitTotals, lineStock, aggregateGroups };
+// The four Sales Overview tiles, for one date range, from the SAME lines and grouping as the By product view.
+// products  = distinct products (same merge and same count as the footer); items = sale count (never adds cl/ml);
+// unresolved = lines waiting; unmatched = distinct POS names with no item/recipe that are not waiting.
+async function overviewTotals(restaurantId, range) {
+  const q = { dateFrom: range.from, dateTo: range.to };
+  const products = (await groupSales(restaurantId, q)).length;
+  const { sql: where, params } = await buildWhere(restaurantId, q);
+  const r = await query(
+    `SELECT ps.status, ps.product_name AS "productName", ps.unit, e.item_id AS "itemId", e.recipe_id AS "recipeId",
+            (ps.resolved_type IS NOT NULL) AS frozen, SUM(ps.quantity)::float AS qty, COUNT(*)::int AS n,
+            ${MAP_VOL} AS "svol", ${MAP_VOL_UNIT} AS "sunit",
+            it.sales_volume::float AS "itemSv", it.sales_volume_unit AS "itemSvUnit"
+     ${FROM_SQL} WHERE ${where}
+     GROUP BY ps.status, ps.product_name, ps.unit, e.item_id, e.recipe_id, ps.resolved_type, ps.serving_amount, ps.serving_unit,
+              m.sales_volume, m.sales_volume_unit, it.sales_volume, it.sales_volume_unit`, params);
+  let items = 0, noSize = 0, unresolved = 0;
+  const unmatched = new Set();
+  for (const x of r.rows) {
+    if (x.status === 'waiting') unresolved += x.n;
+    else if (!x.itemId && !x.recipeId && !x.frozen) unmatched.add(String(x.productName).toLowerCase().trim());
+    // Sale count of this group of lines: a counted unit (or a stored serving size) means qty already counts sales;
+    // a bare volume amount is divided by the serving size when one is known, otherwise it cannot be counted.
+    const volLine = isVolUnit(x.unit);
+    if (!volLine || num(x.svol) > 0) items += x.qty;
+    else if (num(x.itemSv) > 0 && isVolUnit(x.itemSvUnit)) items += (x.qty * VOL_CL[String(x.unit).toLowerCase()]) / (x.itemSv * VOL_CL[String(x.itemSvUnit).toLowerCase()]);
+    else noSize += x.n;
+  }
+  return { products, items: Math.round(items * 100) / 100, unresolved, unmatched: unmatched.size, itemsExcludedLines: noSize };
+}
+
+module.exports = { overviewTotals, list, exportCsv, groupLines, staff, categories, unmapped, importLines, lineSold, FROM_SQL, DATE_EXPR, groupSales, unitTotals, lineStock, aggregateGroups };

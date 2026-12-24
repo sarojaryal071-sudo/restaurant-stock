@@ -67,12 +67,15 @@ function resolveDateRange(period, customStart, customEnd) {
 async function getSummary(restaurantId, period, customStart, customEnd) {
   const { start, end } = resolveDateRange(period, customStart, customEnd);
   const summary = await repository.getSummary(restaurantId, start, end);
+  const ymd = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const totals = await require('./salesRecords').overviewTotals(restaurantId, { from: ymd(start), to: ymd(end) });
 
   return {
     period: period || 'today',
     start,
     end,
-    summary
+    summary,
+    totals
   };
 }
 
