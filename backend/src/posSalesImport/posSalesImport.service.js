@@ -8,6 +8,7 @@ const { detectPeriod, isValidDateString } = require('./salesPeriod');
 const { logActivity } = require('../audit/audit.service');
 const settingsService = require('../settings/settings.service');
 const fp = require('./fingerprint');
+const nameMatcher = require('./nameMatcher');
 
 /**
  * Normalize a header value for safe column-name matching.
@@ -535,6 +536,32 @@ function makeTimer(label) {
   };
 }
 
+// Second chance for names the exact lookup could not place: same words in another order, a size written in
+// the name, or suggestions for the user to confirm. Mutates the resolutions in place.
+async function applyNameMatcher(restaurantId, resolutions) {
+  const todo = resolutions.filter(r => !r.matched && (r.type === 'unresolved' || r.type === 'ambiguous'));
+  if (!todo.length) return resolutions;
+  const [catalog, opts] = await Promise.all([repository.loadMatchCatalog(restaurantId), repository.getMatchSettings(restaurantId)]);
+  for (const r of todo) {
+    const m = nameMatcher.match(r.sourceProductName, catalog, opts);
+    r.parsedSize = m.size;
+    if (m.status === 'matched') {
+      Object.assign(r, { matched: true, autoMatched: true, matchedVia: m.via, newSize: !!m.newSize, type: m.type === 'item' ? 'inventory' : 'recipe' });
+      if (m.type === 'item') {
+        Object.assign(r, { itemId: m.itemId, itemName: m.name, recipeId: null, recipeName: null });
+        if (m.servingSize) { r.unit = m.servingSize.unit; r.salesVolume = m.servingSize.amount; }
+      } else {
+        Object.assign(r, { recipeId: m.recipeId, recipeName: m.name, itemId: null, itemName: null, unit: null });
+      }
+    } else if (m.status === 'ambiguous') {
+      r.type = 'ambiguous'; r.candidates = m.candidates;
+    } else {
+      r.suggestions = m.suggestions;
+    }
+  }
+  return resolutions;
+}
+
 async function previewSales(restaurantId, file) {
   const tm = makeTimer('sales-preview');
   try {
@@ -559,6 +586,7 @@ async function previewSalesTimed(restaurantId, file, tm) {
     mappings[repository.normalizeSalesName(sale.productName)] || null,
     maps
   ));
+  await tm.step('nameMatcher', () => applyNameMatcher(restaurantId, items));
 
   const section = await tm.step('settings', () => settingsService.getSection(restaurantId, 'salesReport'));
   const detectedPeriod = parsed.xlsxPeriod
@@ -781,8 +809,9 @@ async function resolveProductsNow(restaurantId, products) {
   const mappings = await repository.getMappings(restaurantId);
   const names = Array.from(new Set(products.map(p => p.name)));
   const maps = await bulkResolveSalesProducts(restaurantId, mappings, names);
-  return products.map(p => resolveSaleFromMaps(p.name, p.quantity, p.unit || null,
+  const out = products.map(p => resolveSaleFromMaps(p.name, p.quantity, p.unit || null,
     mappings[repository.normalizeSalesName(p.name)] || null, maps));
+  return applyNameMatcher(restaurantId, out);
 }
 
 /**
@@ -790,6 +819,31 @@ async function resolveProductsNow(restaurantId, products) {
  * - one of itemId or recipeId is provided, never both
  * - item/recipe belongs to the authenticated restaurant
  */
+// Confirm suggestions: each POS name is ADDED as a sales name on the chosen item (with its serving size),
+// or mapped to a recipe. Existing names are never removed or replaced. Nothing is learned without this call.
+async function confirmNames(restaurantId, userId, confirmations) {
+  if (!Array.isArray(confirmations) || !confirmations.length || confirmations.length > 500) {
+    throw { code: 'VALIDATION_ERROR', error: 'Nothing to confirm.' };
+  }
+  let saved = 0, skipped = 0;
+  for (const c of confirmations) {
+    const name = String(c.name || '').trim();
+    if (!name) { skipped++; continue; }
+    if (c.recipeId) {
+      const rec = await query(`SELECT 1 FROM recipes WHERE id = $1 AND restaurant_id = $2`, [c.recipeId, restaurantId]);
+      if (!rec.rows.length) { skipped++; continue; }
+      await repository.saveProductMapping(restaurantId, name, null, c.recipeId, null);
+      saved++;
+    } else if (c.itemId) {
+      const vol = Number(c.salesVolume) > 0 && ['ml', 'cl', 'L'].includes(c.salesVolumeUnit) ? Number(c.salesVolume) : null;
+      (await repository.addSalesNameForItem(restaurantId, c.itemId, name, vol, c.salesVolumeUnit)) ? saved++ : skipped++;
+    } else skipped++;
+  }
+  await logActivity(restaurantId, userId, 'SALES_NAMES_CONFIRMED', `Sales names confirmed: ${saved} saved${skipped ? ', ' + skipped + ' already known' : ''}`,
+    { entity: 'salesMapping', extra: { saved, skipped } });
+  return { saved, skipped };
+}
+
 async function saveProductMapping(restaurantId, sourceProductName, itemId = null, recipeId = null, unit = null) {
   if (!sourceProductName || !String(sourceProductName).trim()) {
     throw { code: 'VALIDATION_ERROR', error: 'sourceProductName is required.' };
@@ -893,6 +947,7 @@ module.exports = {
   updateImportPeriod,
   saveProductMapping,
   resolveProductsNow,
+  confirmNames,
   // Exported for testing the bulk-resolution logic without a live DB
   // (resolveSaleFromMaps is a pure function once the Maps are built).
   resolveSaleFromMaps,

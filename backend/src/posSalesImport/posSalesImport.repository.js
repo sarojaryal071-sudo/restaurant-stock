@@ -254,6 +254,48 @@ async function saveSalesNamesForItem(restaurantId, itemId, salesNames, source = 
 /**
  * Check if an import with the given file hash already exists.
  */
+// Per-restaurant matching settings (Settings > Sales report). Neutral defaults; cached for a few seconds.
+const matchSettingsCache = new Map();
+async function getMatchSettings(restaurantId) {
+  const c = matchSettingsCache.get(restaurantId);
+  if (c && Date.now() - c.at < 10000) return c.v;
+  let v = { ignoreWords: [], readSizeFromName: true };
+  try {
+    const sec = await require('../settings/settings.service').getSection(restaurantId, 'salesReport');
+    v = { ignoreWords: Array.isArray(sec && sec.ignoreWords) ? sec.ignoreWords : [], readSizeFromName: !sec || sec.readSizeFromName !== false };
+  } catch (e) { /* defaults */ }
+  matchSettingsCache.set(restaurantId, { at: Date.now(), v });
+  return v;
+}
+
+// Items (with their sales names) and drink recipes of one restaurant, for the matcher.
+async function loadMatchCatalog(restaurantId) {
+  const items = await query(
+    `SELECT id, name, unit, sales_volume, sales_volume_unit FROM items WHERE restaurant_id = $1 AND is_deleted = FALSE`, [restaurantId]);
+  const recipes = await query(`SELECT id, name FROM recipes WHERE restaurant_id = $1 AND kind = 'drink'`, [restaurantId]);
+  const sn = await listSalesNamesForRestaurant(restaurantId);
+  return {
+    items: items.rows.map(i => {
+      const names = sn.get(i.id) || [];
+      const used = names.filter(n => n.salesVolume && n.salesVolumeUnit).map(n => ({ amount: n.salesVolume, unit: n.salesVolumeUnit }));
+      if (i.sales_volume && i.sales_volume_unit) used.push({ amount: parseFloat(i.sales_volume), unit: i.sales_volume_unit });
+      return { id: i.id, name: i.name, salesNames: names.map(n => ({ name: n.sourceProductName, salesVolume: n.salesVolume, salesVolumeUnit: n.salesVolumeUnit })), usedSizes: used };
+    }),
+    recipes: recipes.rows
+  };
+}
+
+// ADD one sales name to an item (never removes or replaces existing names; an existing identical name is kept).
+async function addSalesNameForItem(restaurantId, itemId, name, salesVolume, salesVolumeUnit, source = 'flatpay') {
+  const own = await query(`SELECT 1 FROM items WHERE id = $1 AND restaurant_id = $2 AND is_deleted = FALSE`, [itemId, restaurantId]);
+  if (!own.rows.length) throw { code: 'ITEM_NOT_FOUND', error: 'Item not found.' };
+  const r = await query(
+    `INSERT INTO sales_product_mappings (restaurant_id, source, source_product_name, item_id, sales_volume, sales_volume_unit, is_sales_name)
+     VALUES ($1, $2, $3, $4, $5, $6, TRUE) ON CONFLICT (restaurant_id, source, source_product_name) DO NOTHING RETURNING id`,
+    [restaurantId, source, String(name).trim(), itemId, salesVolume || null, salesVolume ? salesVolumeUnit : null]);
+  return r.rows.length > 0;
+}
+
 async function importExists(restaurantId, fileHash) {
   const res = await query(
     `SELECT id FROM sales_imports WHERE restaurant_id = $1 AND file_hash = $2`,
@@ -397,9 +439,13 @@ async function deductLineTx(tx, importId, restaurantId, userId, item) {
       [restaurantId, itemId]
     );
     const normalizedIncoming = normalizeSalesName(productName);
-    const salesNameMatch = salesNameRows.rows.find(
+    let salesNameMatch = salesNameRows.rows.find(
       r => normalizeSalesName(r.source_product_name) === normalizedIncoming
     );
+    // Same name in another word order, or a size written in the name (per-restaurant matching settings).
+    if (!salesNameMatch) {
+      salesNameMatch = require('./nameMatcher').rowFor(productName, salesNameRows.rows, dbItem.name, await getMatchSettings(restaurantId)) || undefined;
+    }
 
     const calc = computeInventoryLineReduction(dbItem, quantitySold, salesUnit, salesNameMatch);
     if (calc.errorCode) throw { code: calc.errorCode, error: calc.error };
@@ -690,6 +736,9 @@ module.exports = {
   importExists,
   applyImport,
   deductLineTx,
+  getMatchSettings,
+  loadMatchCatalog,
+  addSalesNameForItem,
   frozenParams,
   cancelImport,
   findOverlappingImports,

@@ -542,6 +542,9 @@ app.delete('/api/packages/:id', (req, res, next) => {
 });
 
 // ---------- Serving units (read: any signed-in user, write: settings manager) ----------
+app.post('/api/pos/sales/import/confirm-names', (req, res) => {
+  requireAuth(req, res, () => requirePermission('settings', 'manage')(req, res, () => posSalesImportActions.confirmNames(req, res)));
+});
 app.get('/api/serving-units', (req, res) => { requireAuth(req, res, () => servingUnits.list(req, res)); });
 [['post', '/api/serving-units', 'create'], ['put', '/api/serving-units/:id', 'update'], ['delete', '/api/serving-units/:id', 'remove']].forEach(([method, route, fn]) => {
   app[method](route, (req, res) => {

@@ -124,6 +124,16 @@ async function history(req, res) {
   }
 }
 
+async function confirmNames(req, res) {
+  try {
+    const r = await service.confirmNames(req.auth.restaurantId, req.auth.userId, req.body.confirmations);
+    res.json({ ok: true, saved: r.saved, skipped: r.skipped });
+  } catch (err) {
+    if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+  }
+}
+
 async function overlaps(req, res) {
   try {
     const { from, to, excludeId } = req.query;
@@ -154,6 +164,7 @@ async function updatePeriod(req, res) {
 
 module.exports = {
   overlaps,
+  confirmNames,
   updatePeriod,
   preview,
   saveMapping,

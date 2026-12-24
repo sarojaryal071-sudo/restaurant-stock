@@ -6,7 +6,9 @@ const DEFAULTS = {
     showNegativeWarning: true
   },
   salesReport: {
-    dateFormat: 'auto'
+    dateFormat: 'auto',
+    ignoreWords: [],          // words removed from both sides when matching POS names
+    readSizeFromName: true    // "12 cl" in a POS name is read as the serving size
   },
   posIntegration: {
     provider: 'None',
