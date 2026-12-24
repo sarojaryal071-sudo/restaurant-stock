@@ -175,6 +175,7 @@ async function suspend(id) {
   await query(`UPDATE restaurants SET status = 'suspended', updated_at = NOW() WHERE id = $1`, [row.id]);
   const ended = await query(`DELETE FROM sessions WHERE restaurant_id = $1`, [row.id]);   // existing sessions end now
   auth.clearAllAuthCaches();
+  require('../support/hub').disconnectRestaurant(row.id);
   return { restaurant: row, endedSessions: ended.rowCount };
 }
 async function reactivate(id) {

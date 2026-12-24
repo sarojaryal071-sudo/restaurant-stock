@@ -52,9 +52,11 @@
     document.querySelectorAll('#pfNav .bottom-nav-btn').forEach(b => b.addEventListener('click', () => go(b.dataset.p)));
   }
 
-  const PAGES = { dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderSoon, health: renderSoon, errors: renderSoon, audit: renderAudit };
+  const PAGES = { dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderSoon, errors: renderSoon, audit: renderAudit };
   function go(p, arg) {
     page = p;
+    if (p !== 'communication') leaveLive();
+    refreshBadge();
     document.querySelectorAll('#pfNav .bottom-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.p === p));
     main().innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
     (PAGES[p] || renderSoon)(arg).catch(e => { main().innerHTML = errorBox(e.message, () => go(p, arg)); wireRetry(); });
@@ -247,6 +249,141 @@
     bind('aAction', 'action'); bind('aAdmin', 'admin'); bind('aFrom', 'from'); bind('aTo', 'to');
   }
 
+
+  // ---------------- Communication ----------------
+  let sock = null, sockLoading = null, openTicket = null, commTab = 'conversations';
+  const cf = { status: 'active', department: '', restaurantId: '', search: '' };
+  const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting', resolved: 'Resolved', closed: 'Closed' };
+  function leaveLive() { openTicket = null; if (sock) { try { sock.disconnect(); } catch (e) { /* ignore */ } sock = null; } }
+  async function refreshBadge() {
+    try {
+      const r = await pf('GET', '/support/unread');
+      const b = document.querySelector('#pfNav [data-p="communication"]');
+      if (!b) return;
+      let badge = b.querySelector('.pf-badge');
+      if (r.unread > 0) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'pf-badge'; b.appendChild(badge); }
+        badge.textContent = r.unread > 99 ? '99+' : String(r.unread);
+        badge.setAttribute('aria-label', r.unread + ' unread');
+      } else if (badge) badge.remove();
+    } catch (e) { /* badge is optional */ }
+  }
+  function loadClient() {
+    if (window.io) return Promise.resolve();
+    if (sockLoading) return sockLoading;
+    sockLoading = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = API_BASE.replace(/\/api\/?$/, '') + '/socket.io/socket.io.js';
+      el.onload = resolve; el.onerror = () => { sockLoading = null; reject(new Error('live updates unavailable')); };
+      document.head.appendChild(el);
+    });
+    return sockLoading;
+  }
+  async function connectLive(onChange) {
+    try { await loadClient(); } catch (e) { return; }
+    if (sock || !token) return;
+    sock = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'platform', token }, reconnectionAttempts: 3 });
+    sock.on('ticket:changed', (d) => { refreshBadge(); onChange(d); });
+  }
+
+  async function renderCommunication() {
+    main().innerHTML = heading('Messages') + `<div class="pf-actions">
+      <button class="btn ${commTab === 'conversations' ? 'btn-gold' : 'btn-ghost'} btn-small" id="cTabC" type="button">Conversations</button>
+      <button class="btn ${commTab === 'announcements' ? 'btn-gold' : 'btn-ghost'} btn-small" id="cTabA" type="button">Announcements</button></div><div id="commBody"></div>`;
+    document.getElementById('cTabC').addEventListener('click', () => { commTab = 'conversations'; go('communication'); });
+    document.getElementById('cTabA').addEventListener('click', () => { commTab = 'announcements'; go('communication'); });
+    if (commTab === 'announcements') { leaveLive(); return renderAnnouncements(); }
+    return renderTicketList();
+  }
+
+  async function renderTicketList() {
+    openTicket = null;
+    const qs = new URLSearchParams(); Object.keys(cf).forEach(k => { if (cf[k]) qs.set(k, cf[k]); });
+    const [d, rs] = await Promise.all([pf('GET', '/support/tickets?' + qs), pf('GET', '/restaurants')]);
+    const body = document.getElementById('commBody'); if (!body) return;
+    body.innerHTML = `
+      <div class="pf-toolbar">
+        <input class="field-input" id="cSearch" type="search" placeholder="Search messages" value="${esc(cf.search)}" autocomplete="off">
+        <select class="field-select" id="cStatus" aria-label="Status"><option value="active"${cf.status === 'active' ? ' selected' : ''}>Open conversations</option><option value=""${cf.status === '' ? ' selected' : ''}>All</option>${['open', 'in_progress', 'waiting', 'resolved', 'closed'].map(x => `<option value="${x}"${cf.status === x ? ' selected' : ''}>${STATUS_LABEL[x]}</option>`).join('')}</select>
+        <select class="field-select" id="cDept" aria-label="Department"><option value="">All departments</option>${['technical', 'finance', 'general'].map(x => `<option${cf.department === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+        <select class="field-select" id="cRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${cf.restaurantId === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+      </div>
+      <div class="pf-list">${d.tickets.map(t => `
+        <button class="wait-card pf-row" data-id="${t.id}" type="button">
+          <div class="pf-row-top">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}<strong>${esc(t.subject)}</strong><span class="status-chip">${esc(STATUS_LABEL[t.status])}</span></div>
+          <div class="wait-sub">${esc(t.restaurant)} - ${esc(t.type)} - ${esc(t.department)}${t.priority !== 'normal' ? ' - ' + esc(t.priority) : ''}</div>
+          <div class="wait-sub">${esc(when(t.lastMessageAt))}${t.assignedTo ? ' - ' + esc(t.assignedTo) : ''}</div>
+        </button>`).join('') || '<div class="sales-state-box">No conversations match.</div>'}</div>`;
+    let timer = null; const s = document.getElementById('cSearch');
+    s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { cf.search = s.value.trim(); renderTicketList().catch(() => {}); }, 350); });
+    [['cStatus', 'status'], ['cDept', 'department'], ['cRest', 'restaurantId']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { cf[k] = e.target.value; renderTicketList().catch(() => {}); }));
+    body.querySelectorAll('.pf-row').forEach(b => b.addEventListener('click', () => renderThread(b.dataset.id)));
+    connectLive(() => { if (!openTicket && page === 'communication' && commTab === 'conversations') renderTicketList().catch(() => {}); else if (openTicket) renderThread(openTicket, true).catch(() => {}); });
+  }
+
+  async function renderThread(id, quiet) {
+    const r = await pf('GET', '/support/tickets/' + id);
+    const t = r.ticket; openTicket = id;
+    const body = document.getElementById('commBody'); if (!body) return;
+    const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
+    const sel = (idn, label, opts, cur) => `<label class="field-label" for="${idn}">${label}</label><select class="field-select" id="${idn}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+    body.innerHTML = `<button class="btn btn-ghost btn-small" id="tBack" type="button">&larr; Conversations</button>
+      <h2 class="pf-h1" style="font-size:var(--fs-lg);">${esc(t.subject)}</h2>
+      <div class="wait-sub">${esc(t.restaurant)} - ${esc(t.type)}${t.context ? ' - page ' + esc(t.context.page || '?') + ' - ' + esc((t.context.device || '').slice(0, 80)) + ' ' + esc(t.context.viewport || '') : ''}</div>
+      <div class="pf-card" style="margin-top:var(--space-3);">
+        ${sel('tStatus', 'Status', Object.keys(STATUS_LABEL).map(k => [k, STATUS_LABEL[k]]), t.status)}
+        ${sel('tDept', 'Department (changing it escalates)', ['technical', 'finance', 'general'].map(k => [k, k]), t.department)}
+        ${sel('tPrio', 'Priority', ['low', 'normal', 'high', 'urgent'].map(k => [k, k]), t.priority)}
+        ${sel('tAssign', 'Assigned to', [['', 'Nobody']].concat((admins || []).map(a => [a.id, a.username])), t.assignedAdminId)}
+      </div>
+      <div class="sup-thread" aria-live="polite">${r.messages.map(m => `<div class="sup-msg ${m.from === 'internal_note' ? 'sup-msg-note' : m.from === 'admin' ? 'sup-msg-me' : 'sup-msg-admin'}">
+        <div class="sup-msg-meta">${m.from === 'internal_note' ? 'Internal note (restaurant cannot see this)' : m.from === 'admin' ? 'Support' : esc(t.restaurant)} - ${esc(when(m.at))}</div>
+        <div class="sup-msg-body">${esc(m.body)}</div></div>`).join('')}</div>
+      <textarea class="field-input" id="tReply" rows="3" maxlength="4000" aria-label="Reply" placeholder="Write a reply">${esc(draft)}</textarea>
+      <label class="pf-check"><input type="checkbox" id="tInternal"> Internal note (only admins see it)</label>
+      <div class="field-help pf-err" id="tErr" role="alert"></div>
+      <button class="btn btn-gold" id="tSend" type="button">Send</button>`;
+    document.getElementById('tBack').addEventListener('click', () => { if (sock) sock.emit('ticket:leave', id); renderTicketList().catch(e => toast(e.message, true)); });
+    const patch = (field, key) => document.getElementById(field).addEventListener('change', async (e) => {
+      try { await pf('PATCH', '/support/tickets/' + id, { [key]: e.target.value || null }); toast('Saved.'); } catch (x) { toast(x.message, true); }
+    });
+    patch('tStatus', 'status'); patch('tDept', 'department'); patch('tPrio', 'priority'); patch('tAssign', 'assignedAdminId');
+    document.getElementById('tSend').addEventListener('click', async () => {
+      const ta = document.getElementById('tReply'); const err = document.getElementById('tErr'); err.textContent = '';
+      if (!ta.value.trim()) { err.textContent = 'Write a message first.'; return; }
+      const b = document.getElementById('tSend'); b.disabled = true;
+      try { await pf('POST', `/support/tickets/${id}/messages`, { text: ta.value, internal: document.getElementById('tInternal').checked }); ta.value = ''; renderThread(id, true).catch(() => {}); }
+      catch (x) { err.textContent = x.message; b.disabled = false; }
+    });
+    if (sock) sock.emit('ticket:join', id, () => {});
+    refreshBadge();
+  }
+  let admins = [];
+  async function loadAdmins() { try { admins = (await pf('GET', '/support/admins')).admins || []; } catch (e) { admins = []; } }
+
+  async function renderAnnouncements() {
+    const d = await pf('GET', '/announcements');
+    const body = document.getElementById('commBody'); if (!body) return;
+    body.innerHTML = `<div class="pf-card">
+        <label class="field-label" for="aMsg">Message (one banner shows at a time, the newest)</label>
+        <textarea class="field-input" id="aMsg" rows="2" maxlength="300"></textarea>
+        <label class="field-label" for="aLevel">Level</label><select class="field-select" id="aLevel"><option value="info">info</option><option value="warning">warning</option></select>
+        <label class="field-label" for="aEnds">Ends (optional)</label><input class="field-input" id="aEnds" type="datetime-local">
+        <div class="field-help pf-err" id="aErr" role="alert"></div>
+        <button class="btn btn-gold" id="aSave" type="button">Publish</button></div>
+      <div class="pf-list">${d.announcements.map(a => `<div class="wait-card"><div class="pf-row-top"><strong>${esc(a.level)}</strong><span class="status-chip">${a.active ? 'active' : 'off'}</span></div>
+        <div style="overflow-wrap:anywhere;">${esc(a.message)}</div><div class="wait-sub">${esc(when(a.startsAt))}${a.endsAt ? ' to ' + esc(when(a.endsAt)) : ''}</div>
+        <div class="pf-actions"><button class="btn btn-ghost btn-small" data-tog="${a.id}" data-on="${a.active ? 1 : 0}" type="button">${a.active ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn btn-danger btn-small" data-del="${a.id}" type="button">Delete</button></div></div>`).join('') || '<div class="sales-state-box">No announcements.</div>'}</div>`;
+    document.getElementById('aSave').addEventListener('click', async () => {
+      const ends = document.getElementById('aEnds').value;
+      try { await pf('POST', '/announcements', { message: document.getElementById('aMsg').value, level: document.getElementById('aLevel').value, endsAt: ends ? new Date(ends).toISOString() : null }); toast('Published.'); renderAnnouncements(); }
+      catch (e) { document.getElementById('aErr').textContent = e.message; }
+    });
+    body.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', async () => { try { await pf('PATCH', '/announcements/' + b.dataset.tog, { active: b.dataset.on !== '1' }); renderAnnouncements(); } catch (e) { toast(e.message, true); } }));
+    body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => openConfirm('Delete this announcement?', 'It disappears for everyone.', async () => { try { await pf('DELETE', '/announcements/' + b.dataset.del); renderAnnouncements(); } catch (e) { toast(e.message, true); } }, 'Delete')));
+  }
+
   // ---------------- entry ----------------
   function start(r) {
     token = r.token; admin = r.admin;
@@ -256,6 +393,7 @@
     document.getElementById('loadingScreen').classList.add('fade-out');
     root().classList.remove('hidden');
     shell();
+    loadAdmins();
     go('restaurants');
   }
   window.PlatformAdmin = { start, go };

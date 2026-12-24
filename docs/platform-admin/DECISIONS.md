@@ -24,3 +24,22 @@
 12. 404 page: `frontend/404.html` for static hosts plus an in-place guard in `index.html` that renders the same page for
     any extension-less last path segment (for example /admin) without redirecting.
 13. The Messages/Health/Errors/Dashboard tabs show "not available yet" until sections 3-4.
+14. socket.io is the only new runtime dependency (`socket.io` 4.x); `socket.io-client` is a dev dependency used only by tests.
+    The server serves the browser client itself (`/socket.io/socket.io.js`), loaded by the page only when Help (restaurant)
+    or Messages (admin) opens, so nothing is added to the normal app load. Socket CORS reuses the app's allowed-origin list.
+15. Sockets carry ids only (`ticket:message {ticketId}`, `ticket:changed`, `support:presence`, `support:unread`); text is always
+    fetched over HTTP where permission checks apply. Internal notes are pushed only to the `admins` room, never a ticket room.
+16. Socket auth happens once in the connect handshake (restaurant: session + `support.use` + restaurant not suspended; admin:
+    platform session). Pings/heartbeats never touch the database; the only DB query after connect is one ownership check per
+    `ticket:join`. Each socket has an in-memory idle timer (= SESSION_IDLE_MINUTES) that is reset by that token's HTTP requests
+    to support routes; logout, suspension and idle expiry disconnect.
+17. `support.use` is created DISABLED and switched on by the migration only when PLATFORM_ADMIN_ENABLED=true, so with the flag
+    off the permission list, Manager role and UI are exactly as before. The system Manager (owner) role gets it automatically;
+    custom roles do not. Help lives under Settings (as specified), so a user needs Settings access to reach it.
+18. Restaurant rules: 4000-character messages, 20 writes/minute per user; admin 60/minute. Text is stored verbatim and always
+    rendered with textContent/escaping. Replying to a resolved/waiting ticket reopens it; admin reply moves open/in progress to
+    waiting; closed tickets accept no restaurant replies.
+19. Announcements: the newest active, in-window one is returned inside the existing login and session-restore (`/api/health`)
+    responses; dismissal is stored in sessionStorage per announcement id; no polling.
+20. The unread dot is refreshed on page navigation (max once per 10 s) and when the Help list/thread loads; the admin Messages
+    badge refreshes on each admin navigation and when a socket event arrives while Messages is open.

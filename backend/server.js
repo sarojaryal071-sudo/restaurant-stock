@@ -86,7 +86,8 @@ app.get('/api/health', async (req, res) => {
           initialized: true,
           user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
-          permissions
+          permissions,
+          ...(await require('./src/support/extras').forSession(session.restaurantId, permissions))
         });
       } else {
         return res.json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
@@ -126,6 +127,7 @@ app.post('/api/login', login);
 // Platform admin (dormant: with PLATFORM_ADMIN_ENABLED not "true" no platform route exists at all).
 if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
   app.use('/api/platform', require('./src/platform/routes'));
+  app.use('/api/support', require('./src/support/routes'));
 }
 
 // ---------------------------------------------------------------
@@ -657,9 +659,10 @@ const PORT = process.env.PORT || 3000;
 async function start() {
   try {
     await runMigrations();
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
+    require('./src/support/hub').attach(server, { cors: { origin: allowedOrigins, credentials: true } });
   } catch (err) {
     console.error('Failed to start server:', err);
     process.exit(1);

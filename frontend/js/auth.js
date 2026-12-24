@@ -166,6 +166,7 @@ loginBtn.addEventListener('click', async () => {
       setToken(authToken);
       userPermissions = r.permissions || {};
       savePermissions(userPermissions);
+      supportInit(r);
       if (r.restaurant) applyBranding(r.restaurant);
       if (r.user && r.user.name) document.getElementById('brandSub').textContent = r.user.name;
       // Bug A fix: identify whose draft this device should read/write.
@@ -220,6 +221,7 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
 });
 
 function clearAuth() {
+  if (typeof supportLeave === 'function') supportLeave();
   // Bug A fix: a pending debounced draft write (scheduleDraftWrite's
   // 300ms timer) must not fire AFTER state.categories is wiped below -
   // it would then see no dirty rows and erase the very draft it was

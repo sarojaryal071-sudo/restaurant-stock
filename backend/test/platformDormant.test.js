@@ -23,3 +23,17 @@ test('a long secret is just a failed restaurant login, no admin path', async (tc
   assert.strictEqual(r.body.ok, false);
   assert.notStrictEqual(r.body.kind, 'platform');
 });
+
+test('support routes, socket endpoint, banner fields and the support permission are all absent', async (tc) => {
+  if (!t) return tc.skip('no Postgres');
+  const a = await fetch(t.base + '/api/support/tickets?token=' + t.A.token);
+  const b = await fetch(t.base + '/api/does-not-exist');
+  assert.strictEqual(a.status, 404); assert.strictEqual(b.status, 404);
+  const sock = await fetch(t.base + '/socket.io/?EIO=4&transport=polling');
+  assert.strictEqual(sock.status, 404);
+  const h = await t.call(t.A.token, 'GET', '/api/health');
+  assert.strictEqual(h.body.announcement, undefined); assert.strictEqual(h.body.support, undefined);
+  assert.strictEqual(h.body.permissions.support, undefined);
+  const d = await t.db.query(`SELECT enabled FROM permission_definitions WHERE module='support'`);
+  assert.strictEqual(d.rows[0].enabled, false);
+});

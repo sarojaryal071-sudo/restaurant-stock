@@ -228,7 +228,8 @@ async function login(req, res) {
     token,
           user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName },
     permissions,
-    restaurant
+    restaurant,
+    ...(await require('./src/support/extras').forSession(user.restaurant_id, permissions))
   });
 }
 
@@ -238,6 +239,7 @@ async function login(req, res) {
 async function logout(req, res) {
   const token = req.body.token || req.query.token;
   if (token) {
+    if (process.env.PLATFORM_ADMIN_ENABLED === 'true') require('./src/support/hub').disconnectToken(token);
     await deleteSession(token);
     await query(
       `INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp)

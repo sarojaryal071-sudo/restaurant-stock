@@ -65,12 +65,13 @@ async function setup() {
     return { status: res.status, body: json, ok: !!(res.status < 400 && json && json.ok === true) };
   }
   async function close() {
+    try { require('../../src/support/hub').close(); } catch (e) { /* ignore */ }
     server.close();
     try { await db.pool.end(); } catch (e) { /* ignore */ }
     await admin.query(`DROP SCHEMA ${schema} CASCADE`).catch(() => {});
     await admin.end();
   }
-  return { A, B, db, call, close, base, auth, uuid };
+  return { A, B, db, call, close, base, auth, uuid, server };
 }
 
 module.exports = { setup };

@@ -873,6 +873,59 @@ async function runMigrations() {
     `);
     // Finland is seeded WITHOUT VAT values (filled in from the admin UI).
     await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format) VALUES ('FI', 'Finland', 'Europe/Helsinki', 'EUR', 'dmy') ON CONFLICT (code) DO NOTHING;`);
+    // ---- Communication: support tickets, messages, announcements (used only when the platform feature is on)
+    await tx(`
+      CREATE TABLE IF NOT EXISTS support_tickets (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        type TEXT NOT NULL DEFAULT 'question' CHECK (type IN ('feedback','problem','question')),
+        subject TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','waiting','resolved','closed')),
+        department TEXT NOT NULL DEFAULT 'general' CHECK (department IN ('technical','finance','general')),
+        priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
+        assigned_admin_id UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
+        context JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_message_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_restaurant_message_at TIMESTAMPTZ,
+        last_admin_message_at TIMESTAMPTZ,
+        restaurant_last_read_at TIMESTAMPTZ,
+        admin_last_read_at TIMESTAMPTZ
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS support_tickets_restaurant_idx ON support_tickets (restaurant_id, last_message_at DESC);`);
+    await tx(`CREATE INDEX IF NOT EXISTS support_tickets_status_idx ON support_tickets (status, last_message_at DESC);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS support_messages (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        ticket_id UUID NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        sender_kind TEXT NOT NULL CHECK (sender_kind IN ('restaurant','admin','internal_note')),
+        sender_user_id UUID,
+        sender_admin_id UUID,
+        body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages (ticket_id, created_at);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_announcements (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        message TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info','warning')),
+        starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ends_at TIMESTAMPTZ,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        created_by UUID
+      );
+    `);
+    // New permission "support.use" (Help and feedback). Its definition is only enabled (visible, and counted for the system
+    // Manager role) while the platform feature is on; with the flag off it stays hidden exactly as if it did not exist.
+    const platformOn = process.env.PLATFORM_ADMIN_ENABLED === 'true';
+    await tx(`INSERT INTO permission_definitions (module, permission, label, description, sort_order, enabled)
+              VALUES ('support', 'use', 'Help and feedback', 'Ability to contact support and read replies', 29, $1) ON CONFLICT (module, permission) DO NOTHING;`, [platformOn]);
+    await tx(`UPDATE permission_definitions SET enabled = $1 WHERE module = 'support' AND permission = 'use' AND enabled <> $1`, [platformOn]);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS recipe_id UUID REFERENCES recipes(id);`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS unit TEXT;`);
     await tx(`ALTER TABLE sales_product_mappings ALTER COLUMN item_id DROP NOT NULL;`);

@@ -32,6 +32,7 @@ function firstAllowedPage() {
 }
 
 function switchPage(p) {
+  if (typeof supportLeave === 'function') { supportLeave(); supportCheckUnread(); }
   if (!pageAllowed(p)) {
     currentPage = p;
     [pgInv, pgRec, pgSet, pgSI, pgSales, pgItem].forEach(el => el.classList.add('hidden'));

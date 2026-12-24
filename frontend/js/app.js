@@ -26,6 +26,7 @@ async function init() {
     if (h && h.restaurant) {
       userPermissions = h.permissions || loadPermissions();
       savePermissions(userPermissions);
+      if (typeof supportInit === 'function') supportInit(h);
       applyBranding(h.restaurant);
       if (h.user && h.user.name) document.getElementById('brandSub').textContent = h.user.name;
       // Bug A fix: a plain reload with a still-valid stored token lands
