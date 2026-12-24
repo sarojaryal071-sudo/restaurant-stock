@@ -11,7 +11,8 @@ const WINDOW_MS = 15 * 60 * 1000;
 const SESSION_HOURS = 24;
 
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-const ipOf = (req) => String((req.headers['x-forwarded-for'] || req.ip || '')).split(',')[0].trim();
+// The LAST x-forwarded-for entry is the one our own proxy appended; the first is client-controlled and spoofable.
+const ipOf = (req) => String((req.headers['x-forwarded-for'] || req.ip || '')).split(',').pop().trim();
 
 // Login for credentials that can only be a platform admin password (>= 12 chars; restaurant PINs are 4-6 digits).
 // ALWAYS answers (success or the same generic failure) and ALWAYS spends one scrypt, whether or not the username exists.

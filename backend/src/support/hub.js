@@ -67,7 +67,7 @@ function attach(httpServer, opts = {}) {
   io = new Server(httpServer, { path: '/socket.io', serveClient: true, maxHttpBufferSize: 2048, cors: opts.cors || { origin: true } });
   io.use(async (socket, next) => {
     try {
-      if (limited('sock-conn:' + socket.handshake.address, 60, 60 * 1000)) return next(new Error('unauthorized'));
+      if (limited('sock-conn:' + String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address).split(',').pop().trim(), 60, 60 * 1000)) return next(new Error('unauthorized'));
       const who = await identify(socket.handshake.auth);
       if (!who) return next(new Error('unauthorized'));
       socket.data.who = who;
