@@ -4891,3 +4891,7 @@ details[open] > .config-group-label::after {
 .pf-notfound h1 { font-family: var(--font-display); font-size: clamp(2rem, 8vw, 3rem); margin: 0; }
 .pf-notfound p { color: var(--paper-dim); max-width: 32ch; margin: 0; }
 .pf-notfound .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--space-5); text-decoration: none; }
+#platformRoot .app-header { position: sticky; background: var(--surface); backdrop-filter: none; }
+#platformRoot .brand-name { white-space: normal; }
+#platformRoot .bottom-nav-btn { min-width: 0; padding: 0; font-size: 0.6rem; letter-spacing: 0; text-transform: none; min-height: var(--tap); }
+.pf-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); box-shadow: var(--shadow-card); }

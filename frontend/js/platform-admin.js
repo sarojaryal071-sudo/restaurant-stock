@@ -8,7 +8,7 @@
   const root = () => document.getElementById('platformRoot');
   const main = () => document.getElementById('pfMain');
   const esc = (s) => escapeHtml(String(s == null ? '' : s));
-  const date = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
+  const date = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'never');
   const when = (iso) => (iso ? date(iso) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '-');
 
   async function pf(method, path, body) {
@@ -31,12 +31,12 @@
   }
 
   const NAV = [
-    ['dashboard', 'Dashboard', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>'],
+    ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>'],
     ['restaurants', 'Restaurants', '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>'],
     ['communication', 'Messages', '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
     ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'],
     ['errors', 'Errors', '<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="9"/>'],
-    ['audit', 'Audit log', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>']
+    ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>']
   ];
 
   function shell() {
