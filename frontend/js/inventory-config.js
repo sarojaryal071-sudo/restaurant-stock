@@ -14,6 +14,7 @@ const itemPagePackagesNote = document.getElementById('itemPagePackagesNote');
 const eiVol = document.getElementById('editItemVolume'), eiVolUnit = document.getElementById('editItemVolumeUnit');
 const eiSalesVol = document.getElementById('editItemSalesVolume'), eiSalesVolUnit = document.getElementById('editItemSalesVolumeUnit');
 const eiServingName = document.getElementById('editItemServingName');
+const eiShowSalesAs = document.getElementById('editItemShowSalesAs');
 const eiSalesNameSized = document.getElementById('editItemSalesNameSized');
 
 // "Sales report names" - the item page's own list of exact
@@ -260,7 +261,7 @@ function refreshServingNameSuggestions() {
   const list = document.getElementById('servingNameSuggestions');
   if (!list) return;
   const names = Array.from(new Set(
-    state.categories.flatMap(c => c.items.map(i => i.servingName)).filter(Boolean)
+    state.categories.flatMap(c => c.items.map(i => i.servingName)).filter(Boolean).concat((window.servingUnits || []).map(s => s.name))
   )).sort((a, b) => a.localeCompare(b));
   list.innerHTML = names.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
 }
@@ -282,7 +283,7 @@ function popEditCat(sel) {
 function itemPageSnapshot() {
   return JSON.stringify({
     name: ein.value, categoryId: eic.value, qty: eiq.value, unit: eiu.value,
-    volume: eiVol.value, volumeUnit: eiVolUnit.value, servingName: eiServingName.value,
+    volume: eiVol.value, volumeUnit: eiVolUnit.value, servingName: eiServingName.value, showSalesAs: eiShowSalesAs.value,
     salesVolume: eiSalesVol.value, salesVolumeUnit: eiSalesVolUnit.value,
     salesNames: eiSalesNames, salesSizedMode: eiSalesSizedMode
   });
@@ -359,6 +360,7 @@ function openItemPage(mode, it) {
   }
   eiSalesVolUnit.value = mode === 'edit' && it ? (it.salesVolumeUnit || '') : '';
   eiServingName.value = mode === 'edit' && it ? (it.servingName || '') : '';
+  eiShowSalesAs.value = mode === 'edit' && it ? (it.showSalesAs || 'auto') : 'auto';
   refreshServingNameSuggestions();
 
   eiSalesNames = mode === 'edit' && it ? (it.salesNames || []).map(sn => ({
@@ -466,7 +468,7 @@ itemPageSaveBtn.addEventListener('click', async () => {
     itemPageSaveBtn.disabled = true;
     itemPageSaveBtn.textContent = 'Saving…';
     try {
-      const r = await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName, salesNames: salesNamesToSend });
+      const r = await api.updateItem(editingItemId, { name, categoryId: cid, unit, volume: vol, volumeUnit: volUnit, salesVolume: salesVol, salesVolumeUnit: salesVolUnit, servingName, showSalesAs: eiShowSalesAs.value, salesNames: salesNamesToSend });
       item.name = name;
       item.unit = unit;
       item.volume = vol;
@@ -474,6 +476,7 @@ itemPageSaveBtn.addEventListener('click', async () => {
       item.salesVolume = salesVol;
       item.salesVolumeUnit = salesVolUnit;
       item.servingName = servingName;
+      item.showSalesAs = eiShowSalesAs.value;
       item.salesNames = (r && r.item && r.item.salesNames) || salesNamesToSend;
       if (cid !== oid) moveItem(editingItemId, oid, cid);
       else refreshItem(editingItemId);

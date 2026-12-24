@@ -57,7 +57,7 @@ async function loadStock(req, res) {
       // Items in this category (active)
       const itemRes = await query(
         `SELECT i.id, i.name, i.unit, i.volume, i.volume_unit, i.prep_recipe_id,
-                i.sales_volume, i.sales_volume_unit, i.serving_name,
+                i.sales_volume, i.sales_volume_unit, i.serving_name, i.show_sales_as,
                 COALESCE(s.quantity, 0) AS qty
          FROM items i
          LEFT JOIN stocks s ON i.id = s.item_id AND s.restaurant_id = $1
@@ -94,6 +94,7 @@ async function loadStock(req, res) {
             : null,
           salesVolumeUnit: item.sales_volume_unit || null,
           servingName: item.serving_name || null,
+          showSalesAs: item.show_sales_as || 'auto',
           prepRecipeId: item.prep_recipe_id || null,
           salesNames: (salesNamesByItemId.get(item.id) || []).map(sn => ({
             id: sn.id,
@@ -519,6 +520,7 @@ async function updateItem(req, res) {
     salesVolume,
     salesVolumeUnit,
     servingName,
+    showSalesAs,
     purchaseCost,
     salesNames
   } = req.body;
@@ -684,6 +686,10 @@ async function updateItem(req, res) {
        WHERE id = $12 AND restaurant_id = $13`,
       [newName, newCategoryId, newUnit, newDefaultQty, newContainerVolume, newVolume, newVolumeUnit, newSalesVolume, newSalesVolumeUnit, newServingName, newPurchaseCost, itemId, restaurantId]
     );
+
+    if (['auto', 'servings', 'amount'].includes(showSalesAs)) {
+      await query(`UPDATE items SET show_sales_as = $1 WHERE id = $2 AND restaurant_id = $3`, [showSalesAs, itemId, restaurantId]);
+    }
 
     if (validatedSalesNames !== null) {
       const { saveSalesNamesForItem } = require('./src/posSalesImport/posSalesImport.repository');

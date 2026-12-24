@@ -38,7 +38,7 @@ const salesReport = wrap(async (restaurantId, q) => {
   groups.sort((x, y) => String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase()));
   const rows = groups.map(g => ({
     productName: g.name, matchedName: g.notMatched ? null : g.name, unresolved: g.notMatched, categoryName: g.categoryName,
-    quantity: g.qty, unit: g.unit, note: g.note || null, breakdown: g.breakdown || null,
+    quantity: g.qty, unit: g.unit, primary: g.primary, secondary: g.secondary, note: g.note || null, breakdown: g.breakdown || null,
     applied: g.applied, waiting: g.waiting, skipped: g.skipped, lines: g.lines, total: g.total
   }));
   const cat = new Map();

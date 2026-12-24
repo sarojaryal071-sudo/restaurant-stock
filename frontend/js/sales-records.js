@@ -196,7 +196,7 @@ function wireSrGroupRows(wrap, rows, month) {
         if (r.refId) p.set('groupId', r.refId); else p.set('groupName', r.name);
         const d = await apiCall('GET', '/pos/sales/records/group-lines?' + p.toString());
         row.firstElementChild.innerHTML = (d.rows || []).map(x =>
-          `<div class="wait-sub" style="display:flex;justify-content:space-between;gap:var(--space-2);padding:2px 0;"><span>${escapeHtml(srShortRange(x.salesDateFrom, x.salesDateTo))} · ${escapeHtml(x.productName)}${srStatusChip(x)}</span><span class="sr-nowrap">× ${x.quantity}</span></div>`).join('') || '<div class="wait-sub">No lines.</div>';
+          `<div class="wait-sub" style="display:flex;justify-content:space-between;gap:var(--space-2);padding:2px 0;"><span>${escapeHtml(srShortRange(x.salesDateFrom, x.salesDateTo))} · ${escapeHtml(x.productName)}${srStatusChip(x)}</span><span class="sr-nowrap">${escapeHtml(x.amountText || (x.quantity + ' sold'))}</span></div>`).join('') || '<div class="wait-sub">No lines.</div>';
       } catch (e) {
         row.firstElementChild.innerHTML = `<div class="wait-sub">Could not load lines. ${escapeHtml(e.message || '')}</div>`;
       }
@@ -211,7 +211,7 @@ function srGroupedHtml(rows, plain) {
     ${srSortHeader('product', 'Product', plain)}${srSortHeader('quantity', 'Qty', plain)}<th>Lines</th>
   </tr></thead><tbody>${rows.map((r, i) => `<tr class="sr-group" data-i="${i}" tabindex="0" role="button" aria-expanded="false" style="cursor:pointer;min-height:var(--tap);">
     <td>${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.breakdown ? `<div class="wait-sub">${escapeHtml(r.breakdown)}</div>` : ''}${r.note ? `<div class="wait-sub">${escapeHtml(r.note)}</div>` : ''}</td>
-    <td class="sr-nowrap">${escapeHtml(r.qty)}${r.unit && r.unit !== '-' ? ' ' + escapeHtml(r.unit) : ''}${r.sub ? `<div class="wait-sub">${escapeHtml(r.sub)}</div>` : ''}</td>
+    <td class="sr-nowrap">${r.primary !== undefined ? soldHtml(r.primary, r.secondary) : escapeHtml(r.qty)}</td>
     <td class="wait-sub">${r.lines}</td>
   </tr>`).join('')}</tbody></table>`;
 }
@@ -223,15 +223,14 @@ function srDetailHtml(rows, plain, byDay) {
     if (!byDay || r.salesDate === last) return '';
     last = r.salesDate;
     const n = rows.filter(x => x.salesDate === r.salesDate).length;
-    return `<tr class="period-day-row"><td colspan="4"><div class="period-day"><span>${periodDayLabel(r.salesDate)}</span><span>${n} line${n === 1 ? '' : 's'}</span></div></td></tr>`;
+    return `<tr class="period-day-row"><td colspan="3"><div class="period-day"><span>${periodDayLabel(r.salesDate)}</span><span>${n} line${n === 1 ? '' : 's'}</span></div></td></tr>`;
   };
   return `<table class="sales-records-table"><thead><tr>
-    ${srSortHeader('date', 'Date', plain)}${srSortHeader('product', 'Product', plain)}${srSortHeader('quantity', 'Qty', plain)}<th>Stock amount</th>
+    ${srSortHeader('date', 'Date', plain)}${srSortHeader('product', 'Product', plain)}${srSortHeader('quantity', 'Qty', plain)}
   </tr></thead><tbody>${rows.map(r => `${dayRow(r)}<tr>
     <td class="sr-nowrap">${escapeHtml(srShortRange(r.salesDateFrom, r.salesDateTo))}</td>
     <td>${escapeHtml(r.matchedName || r.productName)}${srStatusChip(r)}${r.matchedName && r.matchedName !== r.productName ? `<div class="wait-sub">${escapeHtml(r.productName)}</div>` : ''}</td>
-    <td>${r.quantity}</td>
-    <td>${escapeHtml(r.amountText || '—')}</td>
+    <td class="sr-nowrap">${soldHtml(r.amountText || `${r.quantity} sold`, r.amountSecondary)}</td>
   </tr>`).join('')}</tbody></table>`;
 }
 
@@ -376,7 +375,7 @@ async function renderUnmappedBlock() {
       ${products.map((p, i) => `<tr>
         <td><input type="checkbox" class="wait-check" data-i="${i}" aria-label="Select ${escapeHtml(p.productName)}"></td>
         <td>${escapeHtml(p.productName)}<div class="wait-sub">${escapeHtml(range(p))}${p.matchedName ? ' · ' + escapeHtml(p.matchedName) : ''}</div></td>
-        <td class="sr-nowrap">${p.quantity}</td>
+        <td class="sr-nowrap">${p.quantity} sold</td>
         <td><span class="status-chip ${p.ready ? 'ready' : 'waiting'}" title="${escapeHtml(p.reason || '')}">${p.ready ? 'Ready' : 'Still waiting'}</span>${p.ready ? '' : `<div class="wait-sub">${escapeHtml(p.reason || '')}</div>`}</td>
       </tr>`).join('')}
       </tbody></table>`;
@@ -453,7 +452,7 @@ async function openWaitingApplyModal(selected) {
       ? `<option value="apply"${warn ? '' : ' selected'}>Apply</option><option value="skip"${warn ? ' selected' : ''}>Skip</option><option value="discard">Discard</option>`
       : '<option value="skip" selected>Skip</option><option value="discard">Discard</option>';
     return `<div class="wait-card">
-      <div class="wait-card-head"><strong>${escapeHtml(p.productName)}</strong><span class="sr-nowrap">× ${num(p.quantity)}</span></div>
+      <div class="wait-card-head"><strong>${escapeHtml(p.productName)}</strong><span class="sr-nowrap">${num(p.quantity)} sold</span></div>
       ${p.ready
         ? `<div class="wait-sub">${escapeHtml(p.matchedName || '')}</div>
            <table class="al-wait-table"><thead><tr><th>Item</th><th>Stock now</th><th>After</th></tr></thead><tbody>${(p.items || []).map(it =>

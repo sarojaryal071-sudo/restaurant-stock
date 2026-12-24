@@ -241,3 +241,9 @@ function accordionToggle(listEl, card, header, open, opts = {}) {
   }
 }
 window.accordionToggle = accordionToggle;
+
+// A sold quantity as the server's shared formatter returned it: primary text, small grey secondary text.
+function soldHtml(primary, secondary) {
+  return `${escapeHtml(primary || '')}${secondary ? `<div class="wait-sub">${escapeHtml(secondary)}</div>` : ''}`;
+}
+window.soldHtml = soldHtml;

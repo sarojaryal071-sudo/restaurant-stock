@@ -318,16 +318,20 @@ function buildMappingOptionsHtml(item) {
 
 function buildUnitOptionsHtml(selectedUnit) {
   let html = '<option value="">-- Select unit --</option>';
-  const knownValues = new Set((appConfig.units || []).map(u => u.value));
-  (appConfig.units || []).forEach(u => {
-    const selected = u.value === selectedUnit ? ' selected' : '';
+  // Volume units (ml, cl, dl, L) + the restaurant's own serving units (Settings > Serving units).
+  const opts = (appConfig.units || []).filter(u => ['ml', 'cl', 'dl', 'l'].includes(String(u.value).toLowerCase())).map(u => ({ value: u.value, label: u.label }))
+    .concat((window.servingUnits || []).map(s => ({ value: s.name, label: s.name })));
+  const sel = String(selectedUnit || '').toLowerCase();
+  const knownValues = new Set(opts.map(u => String(u.value).toLowerCase()));
+  opts.forEach(u => {
+    const selected = String(u.value).toLowerCase() === sel ? ' selected' : '';
     html += `<option value="${escapeHtml(u.value)}"${selected}>${escapeHtml(u.label)}</option>`;
   });
   // A configured serving name (Item Configuration's "Serving as" field,
   // e.g. "Shot", "Glass" - any restaurant-defined name) is free text and
   // may not be part of the app's general unit vocabulary. Make sure it
   // can still be shown/selected as the default in this same Unit control.
-  if (selectedUnit && !knownValues.has(selectedUnit)) {
+  if (selectedUnit && !knownValues.has(sel)) {
     html += `<option value="${escapeHtml(selectedUnit)}" selected>${escapeHtml(selectedUnit)}</option>`;
   }
   return html;
@@ -801,6 +805,20 @@ function confirmCancelSalesImport(importId) {
   );
 }
 
+async function fillImportDetailLines(importId, box) {
+  try {
+    const d = await apiCall('GET', '/pos/sales/records/import-lines?importId=' + encodeURIComponent(importId));
+    const rows = d.rows || [];
+    box.innerHTML = rows.map(r => `
+      <div class="sales-import-detail-item">
+        <span class="sales-import-detail-name">${escapeHtml(r.name)}${r.notMatched ? ' <span class="status-chip">Not matched</span>' : ''}${r.flatpay ? `<div class="wait-sub">${escapeHtml(r.flatpay)}</div>` : ''}</span>
+        <span class="sales-import-detail-qty">${soldHtml(r.primary, r.secondary)}</span>
+      </div>`).join('') || '<div class="wait-sub">No lines.</div>';
+  } catch (e) {
+    box.innerHTML = `<div class="wait-sub">Couldn't load the lines: ${escapeHtml(e.message || '')}</div>`;
+  }
+}
+
 function openSalesImportDetails(importData) {
   const modal = document.getElementById('salesImportDetailsModalOverlay');
   const content = document.getElementById('salesImportDetailsContent');
@@ -825,20 +843,9 @@ function openSalesImportDetails(importData) {
     <div style="border-top:1px solid var(--line);margin-top:var(--space-2);padding-top:var(--space-2);">
   `;
 
-  products.forEach(item => {
-    const quantity = parseFloat(item.quantity) || 0;
-    const productName = item.productName || 'Unknown';
-    const unit = item.unit || '—';
-    html += `
-      <div class="sales-import-detail-item">
-        <span class="sales-import-detail-name">${escapeHtml(productName)}</span>
-        <span class="sales-import-detail-qty">${quantity} ${escapeHtml(unit)}</span>
-      </div>
-    `;
-  });
-
-  html += '</div>';
+  html += '<div id="importDetailLines"><div class="loading-spinner" style="margin:1rem auto;"></div></div></div>';
   content.innerHTML = html;
+  fillImportDetailLines(importData.id, document.getElementById('importDetailLines'));
 
   if (importData.status !== 'cancelled') {
     cancelBtn.classList.remove('hidden');

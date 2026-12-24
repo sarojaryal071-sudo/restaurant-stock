@@ -842,6 +842,22 @@ async function runMigrations() {
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_amount NUMERIC;`);      // serving size used
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_unit TEXT;`);           // its volume unit (ml/cl/dl/l)
     await tx(`ALTER TABLE pos_sales ADD COLUMN IF NOT EXISTS serving_name TEXT;`);           // serving unit name used
+
+    // --- Serving units (editable per restaurant) and the per-item "Show sales as" setting.
+    await tx(`
+      CREATE TABLE IF NOT EXISTS serving_units (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        size_amount NUMERIC,
+        size_unit TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS serving_units_name_uq ON serving_units (restaurant_id, lower(name));`);
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS serving_units_seeded BOOLEAN NOT NULL DEFAULT FALSE;`);
+    await tx(`ALTER TABLE items ADD COLUMN IF NOT EXISTS show_sales_as TEXT NOT NULL DEFAULT 'auto';`);
     // Idempotent backfill from what the importer stored: sales_import_items = the item deducted for a
     // line. A recipe line is frozen only when one of the recipe's ingredients was actually deducted by
     // that import (sales_import_effects). Anything else stays as it is.

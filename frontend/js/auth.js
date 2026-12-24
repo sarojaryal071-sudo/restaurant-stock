@@ -62,6 +62,7 @@ function hideAuthLoading() {
 }
 
 async function preloadWorkspace() {
+  if (typeof loadServingUnits === 'function') loadServingUnits().catch(() => {});
   const canManageSettings = can('settings', 'manage');
   const tasks = [
     can('inventory', 'view') ? api.loadStock() : Promise.resolve(null),

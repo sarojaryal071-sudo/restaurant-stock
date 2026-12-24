@@ -20,6 +20,7 @@ function showSettingsMenu() {
     { key: 'inventoryConfig', title: 'Inventory Configuration', icon: '🗂️', desc: 'Categories, items, and purchase packages' },
     { key: 'inventory', title: 'Inventory Behaviour', icon: '📦', desc: 'Negative stock rules & warnings' },
     { key: 'salesReport', title: 'Sales Report Dates', icon: '📅', desc: 'How dates in imported sales reports are read' },
+    { key: 'servingUnits', title: 'Serving units', icon: '🥃', desc: 'Glass, bottle, can... and their sizes' },
     { key: 'taxRates', title: 'Tax Rates', icon: '🧾', desc: 'Tax rates for categories and recipe VAT' },
     { key: 'staff', title: 'Staff Management', icon: '👥', desc: 'Manage staff accounts' },
     { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
@@ -67,6 +68,7 @@ function showSettingsDetail(sectionKey) {
     activityLog: 'Activity Log',
     reports: 'Reports',
     taxRates: 'Tax Rates',
+    servingUnits: 'Serving units',
     staff: 'Staff Management',
     permissions: 'Staff Permissions'
   };
@@ -78,6 +80,7 @@ function showSettingsDetail(sectionKey) {
     activityLog: 'A read-only record of changes made in the app.',
     reports: 'Read-only sales and stock reports for a period.',
     taxRates: 'Manage tax rates and assign them to categories.',
+    servingUnits: 'The units sales are counted in. Used in the import preview and on items.',
     staff: 'Create and manage staff accounts and their active status.',
     permissions: 'Control what staff members are allowed to do.'
   };
@@ -106,6 +109,8 @@ function showSettingsDetail(sectionKey) {
     showActivityLogDetail();
   } else if (sectionKey === 'salesReport') {
     showSalesReportDetail();
+  } else if (sectionKey === 'servingUnits') {
+    showServingUnitsDetail();
   } else if (sectionKey === 'taxRates') {
     showTaxRatesDetail();
   } else if (sectionKey === 'staff') {
@@ -531,3 +536,87 @@ window.showStaffManagementDetail = showStaffManagementDetail;
 window.renderStaffList = renderStaffList;
 window.openStaffAddModal = openStaffAddModal;
 window.openStaffEditModal = openStaffEditModal;
+
+// ---- Serving units (Settings): add / rename / set size / reorder / delete ----
+window.servingUnits = window.servingUnits || [];
+async function loadServingUnits() {
+  const d = await api.listServingUnits();
+  window.servingUnits = d.units || [];
+  return window.servingUnits;
+}
+
+async function showServingUnitsDetail() {
+  const content = document.getElementById('settingsDetailContent');
+  if (!content) return;
+  content.innerHTML = '<div class="loading-spinner" style="margin:2rem auto;"></div>';
+  try { await loadServingUnits(); } catch (e) {
+    periodShowError(content, 'serving units', e, 'GET /serving-units', showServingUnitsDetail);
+    return;
+  }
+  const list = window.servingUnits;
+  const size = (u) => (u.sizeAmount ? `${u.sizeAmount} ${u.sizeUnit}` : 'No size');
+  content.innerHTML = `<button class="btn btn-gold btn-small" id="suAdd" type="button">+ Add serving unit</button>
+    <div class="su-list" style="margin-top:var(--space-3);display:grid;gap:var(--space-2);">${list.map((u, i) => `
+      <div class="wait-card su-row" data-i="${i}" style="display:flex;align-items:center;gap:var(--space-2);">
+        <div style="flex:1;min-width:0;overflow-wrap:anywhere;"><strong>${escapeHtml(u.name)}</strong><div class="wait-sub">${escapeHtml(size(u))}</div></div>
+        <button class="btn btn-ghost btn-small su-up" type="button" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>&uarr;</button>
+        <button class="btn btn-ghost btn-small su-down" type="button" aria-label="Move down" ${i === list.length - 1 ? 'disabled' : ''}>&darr;</button>
+        <button class="btn btn-ghost btn-small su-edit" type="button">Edit</button>
+      </div>`).join('') || '<div class="wait-sub">No serving units yet.</div>'}</div>`;
+  document.getElementById('suAdd').addEventListener('click', () => openServingUnitModal(null));
+  content.querySelectorAll('.su-row').forEach(row => {
+    const i = parseInt(row.dataset.i, 10), u = list[i];
+    row.querySelector('.su-edit').addEventListener('click', () => openServingUnitModal(u));
+    const move = async (d) => {
+      const o = list[i + d]; if (!o) return;
+      try {
+        await api.updateServingUnit(u.id, { name: u.name, sizeAmount: u.sizeAmount, sizeUnit: u.sizeUnit, sortOrder: o.sortOrder });
+        await api.updateServingUnit(o.id, { name: o.name, sizeAmount: o.sizeAmount, sizeUnit: o.sizeUnit, sortOrder: u.sortOrder });
+        showServingUnitsDetail();
+      } catch (e) { toast(e.message || 'Could not reorder', true); }
+    };
+    row.querySelector('.su-up').addEventListener('click', () => move(-1));
+    row.querySelector('.su-down').addEventListener('click', () => move(1));
+  });
+}
+
+function openServingUnitModal(u) {
+  const o = document.createElement('div');
+  o.className = 'modal-overlay';
+  o.setAttribute('data-no-dismiss', '');
+  o.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-title">${u ? 'Edit serving unit' : 'New serving unit'}</div>
+    <label class="field-label" for="suName">Name</label>
+    <input class="field-input" id="suName" type="text" maxlength="40" autocomplete="off" value="${escapeHtml(u ? u.name : '')}">
+    <div class="config-row">
+      <div><label class="field-label" for="suSize">Size (optional)</label><input class="field-input" id="suSize" type="number" min="0" step="0.01" inputmode="decimal" value="${u && u.sizeAmount ? u.sizeAmount : ''}"></div>
+      <div><label class="field-label" for="suUnit">Unit</label><select class="field-select" id="suUnit">${['ml', 'cl', 'dl', 'l'].map(x => `<option value="${x}"${u && u.sizeUnit === x ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+    </div>
+    <div class="field-help" id="suErr" style="color:var(--danger);"></div>
+    <div class="modal-actions">
+      ${u ? '<button class="btn btn-danger" id="suDelete" type="button">Delete</button>' : ''}
+      <button class="btn btn-ghost" id="suCancel" type="button">Cancel</button>
+      <button class="btn btn-gold" id="suSave" type="button">Save</button>
+    </div></div>`;
+  document.body.appendChild(o);
+  const close = () => { closeModal(o); o.remove(); if (typeof leaveBackGuardSilently === 'function') leaveBackGuardSilently(); };
+  const err = (m) => { o.querySelector('#suErr').textContent = m || ''; };
+  o.querySelector('#suCancel').addEventListener('click', close);
+  o.querySelector('#suSave').addEventListener('click', async () => {
+    const size = o.querySelector('#suSize').value;
+    const body = { name: o.querySelector('#suName').value, sizeAmount: size === '' ? null : Number(size), sizeUnit: size === '' ? null : o.querySelector('#suUnit').value };
+    try {
+      if (u) await api.updateServingUnit(u.id, { ...body, sortOrder: u.sortOrder }); else await api.createServingUnit(body);
+      close(); showServingUnitsDetail();
+    } catch (e) { err(e.message || 'Could not save'); }
+  });
+  const del = o.querySelector('#suDelete');
+  if (del) del.addEventListener('click', async () => {
+    try { await api.deleteServingUnit(u.id); close(); showServingUnitsDetail(); }
+    catch (e) { err(e.message || 'Could not delete'); }   // e.g. "... is used by 12 sales lines and can't be deleted."
+  });
+  pushBackGuard({ isDirty: () => false, onLeave: () => { closeModal(o); o.remove(); } });
+  openModal(o);
+}
+window.showServingUnitsDetail = showServingUnitsDetail;
+window.loadServingUnits = loadServingUnits;

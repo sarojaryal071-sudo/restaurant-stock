@@ -1123,7 +1123,7 @@ document.getElementById('exportBtn').addEventListener('click', async () => {
           items: (c.items || []).map(it => ({
             id: it.id, name: it.name, qty: Number(it.qty) || 0, custom: !!it.custom, unit: it.unit || undefined,
             volume: it.volume !== undefined ? it.volume : undefined, volumeUnit: it.volumeUnit || undefined,
-            salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null, prepRecipeId: it.prepRecipeId || null,
+            salesVolume: it.salesVolume, salesVolumeUnit: it.salesVolumeUnit || null, servingName: it.servingName || null, showSalesAs: it.showSalesAs || 'auto', prepRecipeId: it.prepRecipeId || null,
             remainingVolume: it.remainingVolume, remainingVolumeUnit: it.remainingVolumeUnit || null,
             containerVolume: it.containerVolume, editable: it.editable, locked: it.locked
           }))

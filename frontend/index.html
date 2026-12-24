@@ -300,6 +300,13 @@
                 type="number" min="0" step="0.01" placeholder="e.g. 16"></div>
             <div><label class="field-label" for="editItemSalesVolumeUnit">Serving unit</label><select class="field-select" id="editItemSalesVolumeUnit"></select></div>
           </div>
+          <label class="field-label" for="editItemShowSalesAs">Show sales as</label>
+          <select class="field-select" id="editItemShowSalesAs">
+            <option value="auto">Auto</option>
+            <option value="servings">Servings (e.g. 2 glass)</option>
+            <option value="amount">Amount (e.g. 24 cl)</option>
+          </select>
+          <div class="field-help">How sold quantities read in Sales records, Reports and imports. Auto shows the amount for items sold in more than one serving size.</div>
           <div class="field-help">The normal pour size when this item is sold on its own, outside of a recipe — e.g. a "glass" of 16&nbsp;cl. Only the quantity and unit are used to calculate stock deductions; the name is just a label.</div>
         </details>
 
@@ -649,27 +656,27 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="js/utils.js?v=da06ca47"></script>
+  <script src="js/utils.js?v=787aca87"></script>
   <script src="js/state.js?v=acd2425f"></script>
-  <script src="js/api.js?v=716fff44"></script>
+  <script src="js/api.js?v=7d3a7610"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
   <script src="js/modals.js?v=0fd7e46e"></script>
   <script src="js/navigation.js?v=376d6356"></script>
-  <script src="js/inventory.js?v=6e60df1b"></script>
-  <script src="js/inventory-config.js?v=f4b985b8"></script>
+  <script src="js/inventory.js?v=b092a752"></script>
+  <script src="js/inventory-config.js?v=9a0fbf5f"></script>
   <script src="js/packages.js?v=dcf2cd2e"></script>
   <script src="js/period.js?v=9266087a"></script>
   <script src="js/stock-intake.js?v=f133a0de"></script>
   <script src="js/adjustment-history.js?v=a5069d05"></script>
   <script src="js/recipes.js?v=4c2c1d70"></script>
   <script src="js/preps.js?v=64e84533"></script>
-  <script src="js/sales-import.js?v=04919d8f"></script>
-  <script src="js/sales-records.js?v=aad78354"></script>
+  <script src="js/sales-import.js?v=5f916111"></script>
+  <script src="js/sales-records.js?v=0fe2b264"></script>
   <script src="js/activity-log.js?v=3fc0b61d"></script>
-  <script src="js/reports.js?v=06592398"></script>
+  <script src="js/reports.js?v=9f179ef5"></script>
   <script src="js/roles.js?v=549646bc"></script>
-  <script src="js/settings.js?v=00ee0c54"></script>
-  <script src="js/auth.js?v=b1304abe"></script>
+  <script src="js/settings.js?v=76529007"></script>
+  <script src="js/auth.js?v=174bae24"></script>
   <script src="js/session.js?v=a002ba02"></script>
   <script src="js/app.js?v=ee5c7e15"></script>
 </body>

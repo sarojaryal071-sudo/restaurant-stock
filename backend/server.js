@@ -367,6 +367,7 @@ app.get('/api/pos/sales', (req, res, next) => {
 const posSalesImportActions = require('./src/posSalesImport/posSalesImport.actions');
 
 const salesRecords = require('./src/posSales/salesRecords');
+const servingUnits = require('./src/servingUnits/servingUnits');
 const waitingSales = require('./src/posSales/waitingSales');
 const adjustments = require('./adjustments');
 const reports = require('./src/reports/reports.actions');
@@ -388,7 +389,7 @@ app.post('/api/inventory/adjustments/:id/reverse', (req, res) => {
     });
   });
 });
-[['records', 'list'], ['records/export', 'exportCsv'], ['records/group-lines', 'groupLines'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped']].forEach(([route, fn]) => {
+[['records', 'list'], ['records/export', 'exportCsv'], ['records/group-lines', 'groupLines'], ['records/staff', 'staff'], ['records/categories', 'categories'], ['records/unmapped', 'unmapped'], ['records/import-lines', 'importLines']].forEach(([route, fn]) => {
   app.get(`/api/pos/sales/${route}`, (req, res) => {
     requireAuth(req, res, () => {
       requirePermission('sales', 'view')(req, res, () => salesRecords[fn](req, res));
@@ -537,6 +538,14 @@ app.patch('/api/packages/:id', (req, res, next) => {
 app.delete('/api/packages/:id', (req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission('settings', 'manage')(req, res, () => packageActions.remove(req, res));
+  });
+});
+
+// ---------- Serving units (read: any signed-in user, write: settings manager) ----------
+app.get('/api/serving-units', (req, res) => { requireAuth(req, res, () => servingUnits.list(req, res)); });
+[['post', '/api/serving-units', 'create'], ['put', '/api/serving-units/:id', 'update'], ['delete', '/api/serving-units/:id', 'remove']].forEach(([method, route, fn]) => {
+  app[method](route, (req, res) => {
+    requireAuth(req, res, () => requirePermission('settings', 'manage')(req, res, () => servingUnits[fn](req, res)));
   });
 });
 

@@ -139,8 +139,8 @@ async function rpLoad(key) {
       const unitsText = (bu) => (bu || []).map(u => `${Math.round(u.amount * 10) / 10} ${u.unit}`).join(' - ') || '-';
       html += `<div class="field-label">By product</div>` + rpTable('salesProducts', 'sales-by-product', [
         { h: 'Product', k: 'productName', show: r => r.productName + (r.unresolved ? ' (Not matched)' : '') },
-        { h: 'Qty', k: 'quantity', num: true },
-        { h: 'Unit', k: 'unit', show: r => (r.unit === '-' ? '' : r.unit) + (r.note ? ' - ' + r.note : '') },
+        { h: 'Sold', k: 'primary', show: r => (r.primary || `${r.quantity} sold`) + (r.secondary ? ` (${r.secondary})` : '') + (r.note ? ' - ' + r.note : ''),
+          csv: r => (r.primary || `${r.quantity} sold`) + (r.secondary ? ` (${r.secondary})` : '') },
         { h: 'Applied', k: 'applied', num: true }, { h: 'Waiting', k: 'waiting', num: true }, { h: 'Skipped', k: 'skipped', num: true }
       ], d.products, { totals: rows => ({ applied: sumOf(rows, 'applied'), waiting: sumOf(rows, 'waiting'), skipped: sumOf(rows, 'skipped') }) });
       html += `<div class="field-label" style="margin-top:var(--space-3);">By category</div>` + rpTable('salesCats', 'sales-by-category', [
