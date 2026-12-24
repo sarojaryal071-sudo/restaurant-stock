@@ -205,10 +205,15 @@
 #platformRoot .pf-soon-i:last-child { border-bottom: 0; }
 
 /* ---------- phone shell ---------- */
-#platformRoot .pf-body { min-height: 100vh; }
+#platformRoot .pf-body { min-height: 0; }
+@media (min-width: 768px) { #platformRoot .pf-body { min-height: 100vh; min-height: 100dvh; } }
 #platformRoot .pf-phone-header { position: sticky; background: var(--charcoal-1); backdrop-filter: none; }
 #platformRoot .pf-phone-header .brand-name { white-space: nowrap; }
-#platformRoot .pf-main { padding: var(--space-3) var(--space-3) calc(var(--nav-height) + var(--space-5)); max-width: 100%; margin: 0 auto; }
+/* The restaurant app pads <body> for ITS taller bottom bar (nav + up to 120px). That padding stacked on top of ours = the blank scroll area. Admin owns the whole page, so zero it. */
+body:has(#platformRoot:not(.hidden)) { padding-bottom: 0; min-height: 0; }
+#platformRoot { --pf-bar: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px)); }
+#platformRoot .bottom-nav { height: var(--pf-bar); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
+#platformRoot .pf-main { padding: var(--space-3) var(--space-3) calc(var(--pf-bar) + var(--space-4)); max-width: 100%; margin: 0 auto; }
 #platformRoot .bottom-nav-btn { min-width: 0; padding: 0; font-size: 0.58rem; letter-spacing: 0; text-transform: none; min-height: var(--tap); position: relative; }
 #platformRoot .pf-label { margin-left: 6px; }
 #platformRoot .pf-grid-2, #platformRoot .pf-detail-grid { display: grid; grid-template-columns: 1fr; column-gap: var(--space-3); align-items: start; }
