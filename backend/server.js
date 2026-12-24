@@ -129,6 +129,7 @@ app.post('/api/login', login);
 
 // Platform admin (dormant: with PLATFORM_ADMIN_ENABLED not "true" no platform route exists at all).
 if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+  app.use('/api/platform-invite', require('./src/platform/invites.public'));
   app.use('/api/platform', require('./src/platform/routes'));
   app.use('/api/support', require('./src/support/routes'));
 }

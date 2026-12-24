@@ -52,6 +52,8 @@
       ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', 'health.view'],
       ['errors', 'Errors', '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>', 'errors.view'],
       ['audit', 'Audit', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>', 'audit.view']]],
+    ['Admin', [
+      ['settings', 'Settings', '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>']]],
     ['Business', [
       ['finance', 'Finance', '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>', 'finance.view']]]
   ];
@@ -171,7 +173,7 @@
   // icon from a raw path string (nav) or from the ICON table
   function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
 
-  const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
+  const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, settings: renderSettings, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
   function go(p, arg) {
     if (window.PfCharts) PfCharts.hideTip();
     page = p;
@@ -271,7 +273,7 @@
         <td class="pf-t-hide-md">${PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
     const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${label}</button>`;
     main().innerHTML = pagehead('Restaurants', null,
-        (has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>' : '') + (has('settings.platform') ? '<button class="btn btn-ghost btn-small" id="pfPresets" type="button">Country presets</button>' : '')) + `
+        (has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>' : '') ) + `
       <div class="pf-toolbar">
         <div class="pf-searchbox">${ic('search')}<input class="field-input" id="pfSearch" type="search" placeholder="Search restaurants..." aria-label="Search restaurants" value="${esc(filt.search)}" autocomplete="off"></div>
         <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('active', 'Active')}${chip('trial', 'Trial')}${chip('suspended', 'Suspended')}</div>
@@ -290,7 +292,6 @@
     s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { filt.search = s.value.trim(); go('restaurants'); }, 350); });
     main().querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { filt.status = b.dataset.st; go('restaurants'); }));
     const pn = document.getElementById('pfNew'); if (pn) pn.addEventListener('click', openCreate);
-    const pp = document.getElementById('pfPresets'); if (pp) pp.addEventListener('click', openPresets);
     const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
     rowClicks(main(), '[data-id]:not([data-act])', (r) => go('restaurants', r.dataset.id));
     main().querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
@@ -308,7 +309,9 @@
     ADMIN_LOGIN: 'Admin sign-in', RESTAURANT_CREATED: 'Restaurant created', RESTAURANT_UPDATED: 'Profile updated', RESTAURANT_SUSPENDED: 'Restaurant suspended',
     RESTAURANT_REACTIVATED: 'Restaurant reactivated', OWNER_PIN_RESET: 'Owner PIN reset', OWNER_UNLOCKED: 'Owner login unlocked', COUNTRY_PRESET_SAVED: 'Country preset saved',
     COUNTRY_PRESET_DELETED: 'Country preset deleted', SUPPORT_TICKET_UPDATED: 'Conversation updated', ANNOUNCEMENT_CREATED: 'Announcement published',
-    ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted'
+    ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted',
+    ADMIN_INVITED: 'Admin invited', ADMIN_INVITE_REISSUED: 'Invite re-issued', ADMIN_INVITE_CANCELLED: 'Invite cancelled', ADMIN_INVITE_ACCEPTED: 'Invite accepted',
+    ADMIN_ROLE_CHANGED: 'Admin role changed', ADMIN_DISABLED: 'Admin disabled', ADMIN_ENABLED: 'Admin enabled', ADMIN_PASSWORD_CHANGED: 'Password changed'
   };
   const auditLabel = (c) => AUDIT_LABEL[c] || String(c || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
   const EVENT_LABEL = { import: 'Import completed', count: 'Stock counted', signin: 'User signed in' };
@@ -799,6 +802,171 @@
     body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => openConfirm('Delete this announcement?', 'It disappears for everyone.', async () => { try { await pf('DELETE', '/announcements/' + b.dataset.del); renderAnnouncements(); } catch (e) { toast(e.message, true); } }, 'Delete')));
   }
 
+  // ---------------- Settings: Admin team, My account, Platform ----------------
+  const ROLE_LABEL = { super_admin: 'Super admin', support: 'Support', finance: 'Finance' };
+  const ROLE_KIND = { super_admin: 'gold', support: 'good', finance: 'low' };
+  const ROLE_TEXT = {
+    super_admin: 'Everything: restaurants, messages, finance, audit log and settings, including adding admins.',
+    support: 'Helps restaurants: dashboard, restaurants (view, reset owner PIN, unlock), messages, health and errors. No finance, audit or settings.',
+    finance: 'Money only: invoices, fees and expenses, plus a read-only view of restaurants. No messages, errors or settings.'
+  };
+  let setTab = '';
+  const STATE_KIND = { active: 'good', invited: 'low', disabled: 'zero' };
+  async function renderSettings() {
+    const tabs = [];
+    if (has('settings.team')) tabs.push(['team', 'Admin team']);
+    tabs.push(['account', 'My account']);
+    if (has('settings.platform')) tabs.push(['platform', 'Platform']);
+    if (!tabs.some(t => t[0] === setTab)) setTab = tabs[0][0];
+    main().innerHTML = pagehead('Settings') + `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Settings">${tabs.map(t => `<button type="button" role="tab" data-tab="${t[0]}" aria-selected="${setTab === t[0]}">${esc(t[1])}</button>`).join('')}</div><div id="pfSetBody"></div>`;
+    main().querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { setTab = b.dataset.tab; go('settings'); }));
+    const body = document.getElementById('pfSetBody');
+    if (setTab === 'team') return renderTeam(body);
+    if (setTab === 'account') return renderAccount(body);
+    return renderPlatformTab(body);
+  }
+
+  async function renderTeam(body) {
+    const d = await pf('GET', '/team');
+    const me = d.you;
+    const status = (r) => pill(r.status === 'invited' && r.expired ? 'Invite expired' : r.status.charAt(0).toUpperCase() + r.status.slice(1), r.expired ? 'zero' : STATE_KIND[r.status]);
+    const menu = (r) => {
+      const items = r.kind === 'invite'
+        ? `<button type="button" data-ta="reissue" data-id="${r.id}">Re-issue invite</button><button type="button" class="pf-menu-danger" data-ta="cancel" data-id="${r.id}" data-name="${esc(r.username)}">Cancel invite</button>`
+        : `${r.id === me ? '' : `<button type="button" data-ta="role" data-id="${r.id}" data-name="${esc(r.username)}" data-role="${r.role}">Change role</button>`}
+           ${r.status === 'disabled' ? `<button type="button" data-ta="enable" data-id="${r.id}" data-name="${esc(r.username)}">Enable</button>` : `<button type="button" class="pf-menu-danger" data-ta="disable" data-id="${r.id}" data-name="${esc(r.username)}">Disable</button>`}`;
+      return `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.username)}">&#8943;</button><div class="pf-menu" hidden role="menu">${items}</div></span>`;
+    };
+    const last = (r) => r.kind === 'invite' ? (r.expired ? 'Expired ' : 'Expires ') + esc(when(r.expiresAt)) : esc(r.lastLoginAt ? when(r.lastLoginAt) : 'never');
+    const rows = d.team.map(r => `<tr class="pf-tr"><td class="pf-name">${esc(r.username)}${r.id === me ? ' <span class="pf-faint">(you)</span>' : ''}</td><td>${pill(ROLE_LABEL[r.role] || r.role, ROLE_KIND[r.role])}</td><td>${status(r)}</td><td>${last(r)}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
+    body.innerHTML = `<div class="pf-toolbar"><div class="pf-grow"></div><button class="btn btn-gold btn-small" id="pfAddAdmin" type="button">+ Add admin</button></div>` +
+      tbl(['Username', 'Role', 'Status', 'Last sign-in', ''], rows) +
+      `<div class="pf-list pf-only-phone">${d.team.map(r => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(r.username)}${r.id === me ? ' (you)' : ''}</strong>${menu(r)}</div>
+        <div class="pf-row-top">${pill(ROLE_LABEL[r.role] || r.role, ROLE_KIND[r.role])}${status(r)}</div><div class="pf-muted">${r.kind === 'invite' ? last(r) : 'Last sign-in: ' + last(r)}</div></div>`).join('')}</div>`;
+    document.getElementById('pfAddAdmin').addEventListener('click', () => openAddAdmin());
+    body.querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
+    body.querySelectorAll('.pf-menu').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+    const again = () => go('settings');
+    body.querySelectorAll('[data-ta]').forEach(b => b.addEventListener('click', () => {
+      closePops(); const a = b.dataset.ta, id = b.dataset.id, name = b.dataset.name;
+      if (a === 'reissue') pf('POST', `/team/invites/${id}/reissue`).then(r => { showInvite(r, again); }).catch(e => toast(e.message, true));
+      else if (a === 'cancel') openConfirm('Cancel this invitation?', `The link for <b>${esc(name)}</b> stops working.`, async () => { try { await pf('DELETE', '/team/invites/' + id); again(); } catch (e) { toast(e.message, true); } }, 'Cancel invite', 'Keep');
+      else if (a === 'disable') openConfirm('Disable this admin?', `<b>${esc(name)}</b> is signed out at once and cannot sign in until enabled again.`, async () => { try { await pf('POST', `/team/admins/${id}/disable`); toast('Disabled.'); again(); } catch (e) { toast(e.message, true); } }, 'Disable');
+      else if (a === 'enable') pf('POST', `/team/admins/${id}/enable`).then(() => { toast('Enabled.'); again(); }).catch(e => toast(e.message, true));
+      else if (a === 'role') openChangeRole(id, name, b.dataset.role, again);
+    }));
+  }
+
+  const roleRadios = (cur) => `<fieldset class="pf-roles"><legend class="field-label">Role</legend>${Object.keys(ROLE_LABEL).map(k => `<label class="pf-role"><input type="radio" name="role" value="${k}"${cur === k ? ' checked' : ''}><span><b>${ROLE_LABEL[k]}</b><small>${esc(ROLE_TEXT[k])}</small></span></label>`).join('')}</fieldset>`;
+  function openAddAdmin() {
+    const m = modal('Add admin', `<label class="field-label" for="aaName">Username</label><input class="field-input" id="aaName" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40"><div class="field-help">3-40 characters: letters, digits, . _ - (no @).</div>${roleRadios('support')}`,
+      '<button class="btn btn-ghost" id="aaCancel" type="button">Cancel</button><button class="btn btn-gold" id="aaSave" type="button">Create invite</button>', { guard: true });
+    m.q('#aaCancel').addEventListener('click', m.close);
+    m.q('#aaSave').addEventListener('click', async () => {
+      const role = (m.q('input[name=role]:checked') || {}).value;
+      const b = m.q('#aaSave'); b.disabled = true;
+      try { const r = await pf('POST', '/team/invites', { username: m.q('#aaName').value.trim(), role }); m.done(); showInvite(r, () => go('settings')); }
+      catch (e) { m.err(e.message); b.disabled = false; }
+    });
+  }
+  function openChangeRole(id, name, cur, again) {
+    const m = modal('Change role', `<p>Role for <b>${esc(name)}</b>. It applies on their next request.</p>${roleRadios(cur)}`, '<button class="btn btn-ghost" id="crCancel" type="button">Cancel</button><button class="btn btn-gold" id="crSave" type="button">Save</button>', { guard: true });
+    m.q('#crCancel').addEventListener('click', m.close);
+    m.q('#crSave').addEventListener('click', async () => {
+      try { await pf('PATCH', '/team/admins/' + id, { role: (m.q('input[name=role]:checked') || {}).value }); m.done(); toast('Role changed.'); again(); } catch (e) { m.err(e.message); }
+    });
+  }
+  // One-time reveal, same pattern as the owner PIN: shown once, never stored.
+  function showInvite(r, after) {
+    const url = r.inviteUrl || (location.origin + r.invitePath);
+    const m = modal('Invitation for ' + r.invite.username, `<p>Role: <b>${esc(ROLE_LABEL[r.invite.role] || r.invite.role)}</b></p>
+      <label class="field-label" for="pfInvUrl">Invitation link</label><input class="field-input pf-linkbox" id="pfInvUrl" readonly value="${esc(url)}">
+      <p class="pf-muted">Expires ${esc(when(r.invite.expiresAt))} (48 hours).</p>
+      <div class="field-help pf-warnbox">Shown once. Send it to the person yourself. It works once.</div>`,
+      '<button class="btn btn-ghost" id="pfInvCopy" type="button">Copy link</button><button class="btn btn-gold" id="pfInvOk" type="button">Done</button>', { noEsc: true });
+    m.q('#pfInvOk').addEventListener('click', () => { m.done(); if (after) after(); });
+    m.q('#pfInvCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch (e) { m.q('#pfInvUrl').select(); toast('Press Ctrl+C to copy the selected link.', true); } });
+    m.q('#pfInvUrl').addEventListener('focus', (e) => e.target.select());
+  }
+
+  function renderAccount(body) {
+    body.innerHTML = `<div class="pf-grid-2">${card('My account', `<div class="pf-kv"><span>Username</span><span>${esc(admin.username)}</span></div><div class="pf-kv"><span>Role</span><span>${pill(ROLE_LABEL[admin.role] || admin.role, ROLE_KIND[admin.role])}</span></div>`)}
+      ${card('Change password', `<form id="pfPwForm" autocomplete="off"><label class="field-label" for="pwCur">Current password</label><input class="field-input" id="pwCur" type="password" autocomplete="current-password">
+        <label class="field-label" for="pwNew">New password</label><input class="field-input" id="pwNew" type="password" autocomplete="new-password"><div class="field-help" id="pwHint">At least 12 characters.</div>
+        <label class="field-label" for="pwNew2">Repeat new password</label><input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
+        <div class="field-help pf-err" id="pwErr" role="alert"></div><button class="btn btn-gold" id="pwSave" type="submit">Change password</button>
+        <p class="pf-muted">Your other sessions are signed out.</p></form>`)}</div>`;
+    const hint = () => { const v = document.getElementById('pwNew').value; document.getElementById('pwHint').textContent = v.length >= 12 ? 'Strength: ' + strength(v) : 'At least 12 characters (' + v.length + ' so far).'; };
+    document.getElementById('pwNew').addEventListener('input', hint);
+    document.getElementById('pfPwForm').addEventListener('submit', async (e) => {
+      e.preventDefault(); const err = document.getElementById('pwErr'); err.textContent = '';
+      const cur = document.getElementById('pwCur').value, n1 = document.getElementById('pwNew').value, n2 = document.getElementById('pwNew2').value;
+      if (n1.length < 12) { err.textContent = 'The new password must be at least 12 characters.'; return; }
+      if (n1 !== n2) { err.textContent = 'The two new passwords are not the same.'; return; }
+      const b = document.getElementById('pwSave'); b.disabled = true;
+      try { await pf('POST', '/account/password', { current: cur, next: n1 }); toast('Password changed.'); document.getElementById('pfPwForm').reset(); hint(); }
+      catch (x) { err.textContent = x.message; }
+      b.disabled = false;
+    });
+  }
+  const strength = (v) => { let k = 0; if (v.length >= 16) k++; if (/[a-z]/.test(v) && /[A-Z]/.test(v)) k++; if (/\d/.test(v)) k++; if (/[^A-Za-z0-9]/.test(v)) k++; if (/\s/.test(v) && v.length >= 16) k++; return k >= 3 ? 'strong' : k >= 1 ? 'good' : 'ok, longer is better'; };
+
+  async function renderPlatformTab(body) {
+    const [info, pr] = await Promise.all([pf('GET', '/platform-info'), pf('GET', '/country-presets')]);
+    const rows = pr.presets.map(p => `<div class="pf-kv"><span>${esc(p.name)} <span class="pf-faint">${esc(p.code)}</span></span><span>${esc(p.timezone)}${p.currency ? ' - ' + esc(p.currency) : ''}</span></div>`).join('');
+    body.innerHTML = `<div class="pf-grid-2">${card('Country presets', (rows || '<p class="pf-muted">No presets yet.</p>') + '<div style="margin-top:14px;"><button class="btn btn-ghost btn-small" id="pfPresets" type="button">Manage country presets</button></div>')}
+      ${card('Platform', `<div class="pf-kv"><span>Finance currency</span><span>${esc(info.finance.currency)}</span></div><div class="pf-kv"><span>Invitation links expire after</span><span>${info.inviteHours} hours</span></div>
+        <div class="pf-kv"><span>Invitation link base</span><span>${info.frontendUrlSet ? 'FRONTEND_URL' : 'the address you are using'}</span></div><p class="pf-muted">Read-only. These are set in code and environment variables.</p>`)}</div>`;
+    document.getElementById('pfPresets').addEventListener('click', openPresets);
+  }
+
+  // ---------------- Invite page (?invite=<token>) ----------------
+  // Shown only when the server has the platform admin switched on (the lookup answers 404 otherwise: normal login stays).
+  async function initInvite() {
+    let inv = null;
+    try { inv = new URLSearchParams(location.search).get('invite'); } catch (e) { return; }
+    if (!inv) return;
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }   // token leaves the address bar
+    const pub = async (path, body) => { const r = await fetch(API_BASE + '/platform-invite' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); let d = null; try { d = await r.json(); } catch (e) { /* ignore */ } return { status: r.status, d }; };
+    let look;
+    try { look = await pub('/lookup', { token: inv }); } catch (e) { return; }
+    if (look.status === 404 || look.status === 429 && !look.d) return;
+    const el = document.createElement('div');
+    el.className = 'pf-invite'; el.setAttribute('role', 'main');
+    document.body.appendChild(el);
+    const ready = () => document.getElementById('loadingScreen') && document.getElementById('loadingScreen').classList.add('fade-out');
+    const logo = '<div class="auth-logo"><img src="assets/stock-logo.png" alt="Logo"></div><div class="auth-restaurant-name">Stock Counter</div>';
+    const toLogin = () => { el.remove(); };
+    if (!look.d || !look.d.ok) {
+      el.innerHTML = `<div class="auth-login-wrapper"><div class="auth-glass-circle"><div class="auth-form">${logo}<div class="auth-subtitle">Invitation</div>
+        <div class="auth-error" role="alert" style="min-height:0;margin-bottom:14px;">${esc((look.d && look.d.error) || 'This invitation link is not valid. Ask for a new one.')}</div><button class="auth-btn" id="pfInvBack" type="button">Go to sign in</button></div></div></div>`;
+      document.getElementById('pfInvBack').addEventListener('click', toLogin); ready(); return;
+    }
+    el.innerHTML = `<div class="auth-login-wrapper"><div class="auth-glass-circle"><form class="auth-form" id="pfInvForm" autocomplete="off">${logo}<div class="auth-subtitle">Set your password</div>
+      <div class="auth-input-group">${ic('user')}<input class="auth-input" id="pfInvUser" value="${esc(look.d.username)}" readonly aria-label="Username" autocomplete="username"></div>
+      <div class="auth-input-group">${ic('lock')}<input class="auth-input" id="pfInvPw" type="password" placeholder="New password (12+ characters)" aria-label="New password" autocomplete="new-password"></div>
+      <div class="auth-input-group">${ic('lock')}<input class="auth-input" id="pfInvPw2" type="password" placeholder="Repeat password" aria-label="Repeat password" autocomplete="new-password"></div>
+      <div class="pf-invite-hint" id="pfInvHint">At least 12 characters. A few random words work well.</div>
+      <div class="auth-error" id="pfInvErr" role="alert"></div><button class="auth-btn" id="pfInvGo" type="submit">Create account</button></form></div></div>`;
+    ready();
+    const pw = document.getElementById('pfInvPw'), err = document.getElementById('pfInvErr');
+    pw.focus();
+    pw.addEventListener('input', () => { document.getElementById('pfInvHint').textContent = pw.value.length >= 12 ? 'Strength: ' + strength(pw.value) : 'At least 12 characters (' + pw.value.length + ' so far).'; });
+    document.getElementById('pfInvForm').addEventListener('submit', async (e) => {
+      e.preventDefault(); err.textContent = '';
+      const a = pw.value, b = document.getElementById('pfInvPw2').value;
+      if (a.length < 12) { err.textContent = 'The password must be at least 12 characters.'; return; }
+      if (a !== b) { err.textContent = 'The two passwords are not the same.'; return; }
+      const btn = document.getElementById('pfInvGo'); btn.disabled = true;
+      try {
+        const r = await pub('/accept', { token: inv, password: a });
+        if (r.d && r.d.ok && r.d.token) { el.remove(); inv = null; start(r.d); return; }
+        err.textContent = (r.d && r.d.error) || 'Something went wrong.';
+      } catch (x) { err.textContent = 'Network error - unable to reach the server.'; }
+      btn.disabled = false;
+    });
+  }
+
   // ---------------- entry ----------------
   function start(r) {
     token = r.token; admin = r.admin; applyPerms();
@@ -811,4 +979,5 @@
     Promise.all([has('restaurants.view') ? loadNames() : null, has('messages.use') ? loadAdmins() : null]).then(() => { if (has('messages.use')) connectLive(); go(firstPage()); });
   }
   window.PlatformAdmin = { start, go };
+  initInvite();
 })();

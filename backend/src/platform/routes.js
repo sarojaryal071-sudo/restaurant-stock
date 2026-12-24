@@ -2,6 +2,8 @@
 const express = require('express');
 const svc = require('./restaurants.service');
 const { requirePlatformAuth, logout } = require('./platformAuth');
+const team = require('./team.service');
+const { CURRENCY } = require('./finance.constants');
 const { audit } = require('./audit');
 const support = require('../support/support.service');
 const health = require('./health.service');
@@ -126,5 +128,54 @@ router.get('/dashboard/extras', need('dashboard.view'), h(async (req, res) => re
 router.get('/restaurants/:id/insights', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, ...(await series.restaurantInsights(req.params.id, req.query.days)) })));
 router.get('/errors', need('errors.view'), h(async (req, res) => res.json({ ok: true, keepDays: errors.KEEP_DAYS, errors: req.query.group === '0' ? await errors.listFlat(req.query) : await errors.listGrouped(req.query) })));
 router.get('/errors/:fingerprint', need('errors.view'), h(async (req, res) => res.json({ ok: true, ...(await errors.occurrences(req.params.fingerprint)) })));
+
+
+// ---------------- Admin team, my account, platform info ----------------
+// The link base is FRONTEND_URL if set, otherwise the request's Origin (http/https only). Never emailed; shown once.
+function inviteUrl(req, token) {
+  let base = process.env.FRONTEND_URL || req.headers.origin || '';
+  try { const u = new URL(base); if (!/^https?:$/.test(u.protocol)) base = ''; else base = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/$/, '')); } catch (e) { base = ''; }
+  return base ? `${base}/?invite=${token}` : null;
+}
+const invitePayload = (req, r) => ({ ok: true, invite: r.invite, inviteUrl: inviteUrl(req, r.token), invitePath: `/?invite=${r.token}` });
+router.get('/team', need('settings.team'), h(async (req, res) => res.json({ ok: true, team: await team.list(), you: req.platform.id })));
+router.post('/team/invites', need('settings.team'), h(async (req, res) => {
+  const r = await team.createInvite(A(req), req.body || {});
+  await audit(A(req), 'ADMIN_INVITED', null, { username: r.invite.username, role: r.invite.role }, req.platform.ip);
+  res.json(invitePayload(req, r));
+}));
+router.post('/team/invites/:id/reissue', need('settings.team'), h(async (req, res) => {
+  const r = await team.reissue(A(req), req.params.id);
+  await audit(A(req), 'ADMIN_INVITE_REISSUED', null, { username: r.invite.username, role: r.invite.role }, req.platform.ip);
+  res.json(invitePayload(req, r));
+}));
+router.delete('/team/invites/:id', need('settings.team'), h(async (req, res) => {
+  const r = await team.cancelInvite(req.params.id);
+  await audit(A(req), 'ADMIN_INVITE_CANCELLED', null, { username: r.username, role: r.role }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.patch('/team/admins/:id', need('settings.team'), h(async (req, res) => {
+  const r = await team.setRole(A(req), req.params.id, String((req.body || {}).role || ''));
+  await audit(A(req), 'ADMIN_ROLE_CHANGED', null, { username: r.username, from: r.from, to: r.to }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/team/admins/:id/disable', need('settings.team'), h(async (req, res) => {
+  const r = await team.setDisabled(A(req), req.params.id, true);
+  await audit(A(req), 'ADMIN_DISABLED', null, { username: r.username }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/team/admins/:id/enable', need('settings.team'), h(async (req, res) => {
+  const r = await team.setDisabled(A(req), req.params.id, false);
+  await audit(A(req), 'ADMIN_ENABLED', null, { username: r.username }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/account/password', need('account.self'), h(async (req, res) => {
+  const b = req.body || {};
+  const r = await team.changePassword(req.platform, b.current, b.next, req.platform.ip);
+  await audit(A(req), 'ADMIN_PASSWORD_CHANGED', null, { username: r.username }, req.platform.ip);
+  try { hub.disconnectAdmin(req.platform.id); } catch (e) { /* ignore */ }
+  res.json({ ok: true });
+}));
+router.get('/platform-info', need('settings.platform'), h(async (req, res) => res.json({ ok: true, finance: { currency: CURRENCY }, inviteHours: team.INVITE_HOURS, frontendUrlSet: !!process.env.FRONTEND_URL })));
 
 module.exports = router;

@@ -124,7 +124,8 @@ function internalNote(ticketId, restaurantId) { ticketChanged(ticketId, restaura
 // An HTTP request from this token counts as activity, so its sockets live as long as the session does.
 function bump(token) { const set = byToken.get(sha(token)); if (set) set.forEach(arm); }
 function disconnectToken(token) { const set = byToken.get(sha(token)); if (set) [...set].forEach(s => s.disconnect(true)); }
+function disconnectAdmin(adminId) { if (io) for (const s of io.sockets.sockets.values()) if (s.data.who && s.data.who.adminId === adminId) s.disconnect(true); }
 function disconnectRestaurant(restaurantId) { if (io) io.in('restaurant:' + restaurantId).disconnectSockets(true); }
 function close() { if (io) { io.close(); io = null; byToken.clear(); adminSockets.clear(); } }
 
-module.exports = { attach, ticketChanged, publicMessage, internalNote, bump, disconnectToken, disconnectRestaurant, adminOnline, close, _rooms: () => io && io.sockets.adapter.rooms };
+module.exports = { attach, ticketChanged, publicMessage, internalNote, bump, disconnectToken, disconnectAdmin, disconnectRestaurant, adminOnline, close, _rooms: () => io && io.sockets.adapter.rooms };

@@ -860,6 +860,21 @@ async function runMigrations() {
       );
     `);
     await tx(`CREATE INDEX IF NOT EXISTS platform_audit_created_idx ON platform_audit_log (created_at DESC);`);
+    // Invitations for new platform admins. Only the sha256 of the 32-byte token is stored; the raw token is shown once.
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_admin_invites (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        token_hash TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_by UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_admin_invites_user_idx ON platform_admin_invites (lower(username));`);
     await tx(`
       CREATE TABLE IF NOT EXISTS country_presets (
         code TEXT PRIMARY KEY,

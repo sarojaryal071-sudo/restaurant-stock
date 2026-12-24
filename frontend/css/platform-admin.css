@@ -428,3 +428,26 @@
 }
 #platformRoot .pf-kpi { min-width: 0; overflow: hidden; }
 #platformRoot .pf-kpi svg { max-width: 100%; height: auto; }
+
+/* ---------- Settings, admin team, invite page ---------- */
+#platformRoot .pf-tabs-top { margin: 0 0 16px; }
+#platformRoot .pf-grow { flex: 1; }
+#platformRoot .pf-toolbar .pf-grow { min-width: 0; }
+#platformRoot .pf-roles { border: 0; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; min-width: 0; }
+#platformRoot .pf-role, .pf-modal .pf-role { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; cursor: pointer; min-height: var(--tap); }
+.pf-modal .pf-role input { margin-top: 4px; width: 20px; height: 20px; accent-color: var(--gold); flex: none; }
+.pf-modal .pf-role small { display: block; color: var(--paper-dim); font-size: var(--fs-sm); margin-top: 2px; }
+.pf-modal .pf-roles { border: 0; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; min-width: 0; }
+.pf-modal .pf-role:has(input:checked) { border-color: var(--gold); background: rgba(212, 175, 55, 0.08); }
+.pf-modal .pf-linkbox { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
+.pf-modal .pf-warnbox { margin: 12px 0; }
+.pf-invite { position: fixed; inset: 0; z-index: 195; display: flex; align-items: center; justify-content: center; overflow: auto; padding: clamp(6px, 3vw, 24px); text-align: center;
+  background: radial-gradient(ellipse 900px 500px at 15% -10%, rgba(224, 89, 42, 0.08), transparent 60%), var(--charcoal-0); }
+.pf-invite .auth-input[readonly] { opacity: .85; }
+.pf-invite-hint { font-size: var(--fs-sm); color: var(--paper-dim); margin: 4px 0 8px; min-height: 1.4em; }
+/* the invite form has more fields than the login: same look, rounded card instead of a circle so nothing is clipped */
+.pf-invite .auth-glass-circle { width: min(440px, 100%); height: auto; border-radius: 28px; padding: 36px 28px 32px; --auth-form-width: 100%; --auth-input-height: 44px; --auth-btn-height: 46px; --auth-input-padding-left: 40px; --auth-icon-size: 16px; --auth-icon-left: 14px; }
+.pf-invite .auth-glass-circle::before { border-radius: 22px; }
+.pf-invite .auth-input { font-size: 16px; }
+.pf-invite .auth-error { min-height: 1.3em; }
+.pf-invite .auth-error { margin-bottom: 8px; }

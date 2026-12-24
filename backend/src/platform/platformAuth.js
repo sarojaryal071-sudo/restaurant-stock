@@ -77,9 +77,16 @@ async function requirePlatformAuth(req, res, next) {
   } catch (e) { next(e); }
 }
 
+// Creates a platform session for an admin and returns the raw token (only its hash is stored).
+async function issueSession(adminId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await query(`INSERT INTO platform_sessions (admin_id, token_hash, expires_at) VALUES ($1, $2, NOW() + make_interval(hours => $3))`, [adminId, sha(token), SESSION_HOURS]);
+  return token;
+}
+
 async function logout(req, res) {
   await query(`DELETE FROM platform_sessions WHERE id = $1`, [req.platform.sessionId]);
   res.json({ ok: true });
 }
 
-module.exports = { tryLogin, requirePlatformAuth, logout, sha, MIN_LENGTH };
+module.exports = { tryLogin, requirePlatformAuth, logout, issueSession, sha, ipOf, MIN_LENGTH };
