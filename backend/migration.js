@@ -811,6 +811,7 @@ async function runMigrations() {
       );
     `);
 
+    await tx(`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS timezone TEXT;`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS recipe_id UUID REFERENCES recipes(id);`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS unit TEXT;`);
     await tx(`ALTER TABLE sales_product_mappings ALTER COLUMN item_id DROP NOT NULL;`);

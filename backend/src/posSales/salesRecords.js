@@ -497,8 +497,7 @@ async function unmapped(req, res) {
 // The four Sales Overview tiles, for one date range, from the SAME lines and grouping as the By product view.
 // products  = distinct products (same merge and same count as the footer); items = sale count (never adds cl/ml);
 // unresolved = lines waiting; unmatched = distinct POS names with no item/recipe that are not waiting.
-async function overviewTotals(restaurantId, range) {
-  const q = { dateFrom: range.from, dateTo: range.to };
+async function overviewTotals(restaurantId, q) {
   const products = (await groupSales(restaurantId, q)).length;
   const { sql: where, params } = await buildWhere(restaurantId, q);
   const r = await query(

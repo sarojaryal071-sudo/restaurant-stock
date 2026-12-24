@@ -215,7 +215,7 @@ const api = {
   getRolePermissions: (id) => apiCall('GET', `/roles/${id}/permissions`),
   saveRolePermissions: (id, permissions) => apiCall('PUT', `/roles/${id}/permissions`, { permissions }),
   updateStaff: (id, data) => apiCall('PATCH', `/staff/${id}`, data),
-        getSalesSummary: (period) => apiCall('GET', '/pos/sales?period=' + encodeURIComponent(period)),
+        getSalesSummary: (qs) => apiCall('GET', '/pos/sales?' + qs),
         saveSalesMapping: (sourceProductName, itemId, recipeId) => {
           const payload = { sourceProductName };
           if (itemId) payload.itemId = itemId;

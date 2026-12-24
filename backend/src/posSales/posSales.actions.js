@@ -3,8 +3,7 @@ const service = require('./posSales.service');
 async function getSalesSummary(req, res) {
   try {
     const { restaurantId } = req.auth;
-    const { period, start, end } = req.query;
-    const result = await service.getSummary(restaurantId, period, start, end);
+    const result = await service.getSummary(restaurantId, req.query);
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('pos/sales error:', err);

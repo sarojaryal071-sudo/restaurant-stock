@@ -8,7 +8,7 @@ async function recordSale(restaurantId, provider, productName, quantity, soldAt,
   );
 }
 
-async function getSummary(restaurantId, startDate, endDate) {
+async function getSummary(restaurantId, fromYmd, toYmd, tz) {
   let sql = `
     SELECT ps.sold_at::date AS sale_date,
            ps.product_name,
@@ -22,15 +22,10 @@ async function getSummary(restaurantId, startDate, endDate) {
   `;
   const params = [restaurantId];
 
-  if (startDate) {
-    sql += ` AND ps.sold_at >= $2`;
-    params.push(startDate);
-  }
-
-  if (endDate) {
-    sql += ` AND ps.sold_at <= $${params.length + 1}`;
-    params.push(endDate);
-  }
+  // Local midnight of the restaurant's timezone: from the start of `from` up to (not including) the day after `to`.
+  const tzp = `$${params.push(tz || 'UTC')}`;
+  if (fromYmd) sql += ` AND ps.sold_at >= (($${params.push(fromYmd)}::date)::timestamp AT TIME ZONE ${tzp})`;
+  if (toYmd) sql += ` AND ps.sold_at < (($${params.push(toYmd)}::date + 1)::timestamp AT TIME ZONE ${tzp})`;
 
   sql += `
     GROUP BY ps.sold_at::date, ps.product_name, ps.unit

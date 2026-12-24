@@ -9,8 +9,9 @@ const waitingSales = require('../posSales/waitingSales');
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f-]{36}$/i.test(s);
 
-function period(q) {
-  const today = new Date().toISOString().slice(0, 10);
+async function period(q, restaurantId) {
+  const rt = require('../restaurantTime');
+  const today = rt.todayYmd(await rt.getTimezone(restaurantId));
   const to = isDate(q.dateTo) ? q.dateTo : today;
   const from = isDate(q.dateFrom) ? q.dateFrom : to;
   return { from, to };
@@ -29,7 +30,7 @@ function wrap(fn) {
 
 // 1) Sales: per product, per category and stock used per item.
 const salesReport = wrap(async (restaurantId, q) => {
-  const { from, to } = period(q);
+  const { from, to } = await period(q, restaurantId);
   const params = [restaurantId, from, to];
   let catSql = '';
   if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND it.category_id = $${params.length}`; }
@@ -63,7 +64,7 @@ const salesReport = wrap(async (restaurantId, q) => {
 // 2) Stock decreases / increases by reason. Reversed originals, reversals and system reasons are left out.
 function adjustments(direction) {
   return wrap(async (restaurantId, q) => {
-    const { from, to } = period(q);
+    const { from, to } = await period(q, restaurantId);
     const params = [restaurantId, from, to];
     let catSql = '';
     if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND i.category_id = $${params.length}`; }
@@ -87,7 +88,7 @@ function adjustments(direction) {
 
 // 3) Stock movement per item, reconstructed backwards from the current stock.
 const movement = wrap(async (restaurantId, q) => {
-  const { from, to } = period(q);
+  const { from, to } = await period(q, restaurantId);
   const params = [restaurantId, from, to];
   let catSql = '';
   if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND i.category_id = $${params.length}`; }

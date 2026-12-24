@@ -262,6 +262,7 @@ async function reloadSalesRecords() {
   if (!wrap) return;
   const seq = ++srRequestSeq;
   if (srToolbar) srToolbar.refresh();
+  if (typeof loadSalesSummary === 'function' && document.getElementById('salesOverviewContent')) loadSalesSummary();
   const searching = !!srState.search;
   const hasDates = false;
   if (srToolbar) renderPeriodBar(srToolbar.periodHost, srPeriod, () => { srState.page = 1; reloadSalesRecords(); }, { searching });

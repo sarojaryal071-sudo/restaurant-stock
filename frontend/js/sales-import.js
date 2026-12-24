@@ -165,12 +165,7 @@ function showSalesDetail() {
         <div class="sales-summary-title">Sales Summary</div>
         <div class="sales-summary-desc">Track sales, recipes, inventory deductions, and imported sales reports.</div>
       </div>
-      <div class="segmented-control" id="salesPeriodControl">
-        <button class="segmented-btn active" data-period="today">Today</button>
-        <button class="segmented-btn" data-period="7days">Last 7 days</button>
-        <button class="segmented-btn" data-period="30days">Last 30 days</button>
-        <button class="segmented-btn" data-period="month">This Month</button>
-      </div>
+      <div id="salesOverviewPeriod"></div>
     </div>
 
     <div id="salesOverviewSection" class="sales-summary-card">
@@ -198,17 +193,9 @@ function showSalesDetail() {
 
   document.getElementById('salesCsvFile').addEventListener('change', handleSalesFileSelect);
 
-  document.querySelectorAll('#salesPeriodControl .segmented-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#salesPeriodControl .segmented-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      loadSalesSummary(btn.dataset.period);
-    });
-  });
-
-  loadSalesSummary('today');
   loadSalesImportHistory();
   renderSalesRecordsBlock();
+  loadSalesSummary();
   renderUnmappedBlock();
 }
 
@@ -683,7 +670,7 @@ function renderSalesPreview() {
         document.getElementById('salesCsvFile').value = '';
         renderSalesPreview();
         loadInventory();
-        loadSalesSummary('today');
+        loadSalesSummary();
         loadSalesImportHistory();
         reloadSalesRecords();
         renderUnmappedBlock();
@@ -700,11 +687,18 @@ function renderSalesPreview() {
     });
   }
 }
-async function loadSalesSummary(period) {
+function salesSummaryClearAll() {
+  try { Object.keys(sessionStorage).filter(k => k.indexOf(CACHE_KEYS.salesSummary) === 0).forEach(k => sessionStorage.removeItem(k)); } catch (e) { }
+}
+
+// The overview follows the SAME period state as the By product list below (srPeriod), so its totals match the footer.
+async function loadSalesSummary() {
   const overviewDiv = document.getElementById('salesOverviewContent');
   if (!overviewDiv) return;
-
-  const cacheKey = CACHE_KEYS.salesSummary + ':v2:' + period;
+  const bar = document.getElementById('salesOverviewPeriod');
+  if (bar) renderPeriodBar(bar, srPeriod, () => { srState.page = 1; reloadSalesRecords(); }, {});
+  const qs = periodParams(srPeriod, false).toString();
+  const cacheKey = CACHE_KEYS.salesSummary + ':v3:' + qs;
   const cached = getSessionCache(cacheKey);
   if (cached) {
     renderSalesOverview(cached);
@@ -714,14 +708,14 @@ async function loadSalesSummary(period) {
   overviewDiv.innerHTML = '<div class="loading-spinner" style="margin:1rem auto;"></div>';
 
   try {
-    const data = await api.getSalesSummary(period);
+    const data = await api.getSalesSummary(qs);
     const totals = (data && data.totals) || null;
     if (!totals) throw new Error('no totals');
     setSessionCache(cacheKey, totals);
     renderSalesOverview(totals);
   } catch (err) {
     overviewDiv.innerHTML = '<div class="sales-state-box">Failed to load sales data. <button class="btn btn-ghost btn-small" id="ovRetry" type="button">Retry</button></div>';
-    const rb = document.getElementById('ovRetry'); if (rb) rb.addEventListener('click', () => loadSalesSummary(period));
+    const rb = document.getElementById('ovRetry'); if (rb) rb.addEventListener('click', () => loadSalesSummary());
   }
 }
 
@@ -876,7 +870,7 @@ function openEditImportDate(imp) {
       try {
         await api.updateSalesImportPeriod(imp.id, from, to);
         clearSessionCache(CACHE_KEYS.salesImports);
-        clearSessionCache(CACHE_KEYS.salesSummary);
+        salesSummaryClearAll();
         toast('Sales dates updated.');
         await loadSalesImportHistory();
         if (typeof reloadSalesRecords === 'function') reloadSalesRecords();
@@ -895,14 +889,14 @@ function confirmCancelSalesImport(importId) {
     'This will reverse the stock deductions created by this sales import.<br>This action cannot be undone.',
     async () => {
       try {
-        clearSessionCache(CACHE_KEYS.salesSummary);
+        salesSummaryClearAll();
         clearSessionCache(CACHE_KEYS.salesImports);
         clearSessionCache(CACHE_KEYS.inventory);
 
         await api.cancelSalesImport(importId);
         toast('Sales import cancelled and stock restored.');
         await loadSalesImportHistory();
-        await loadSalesSummary('today');
+        await loadSalesSummary();
         reloadSalesRecords();
         renderUnmappedBlock();
         await loadInventory();

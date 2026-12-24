@@ -1,82 +1,29 @@
 const repository = require('./posSales.repository');
 
-function toIsoOrNull(value) {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString();
+const restaurantTime = require('../restaurantTime');
+const period = require('../period');
+
+// A period as calendar dates in the RESTAURANT's timezone. Same query vocabulary as the records pages
+// (month=YYYY-MM | year=YYYY | from/to | period=all); the old presets still work, counted from local midnight.
+// With nothing given: this month. Returns { from, to } (either may be null for all time) and the tz.
+async function resolveDateRange(restaurantId, q) {
+  const tz = await restaurantTime.getTimezone(restaurantId);
+  const today = restaurantTime.todayYmd(tz);
+  q = q || {};
+  if (q.period === 'today') return { tz, from: today, to: today };
+  if (q.period === '7days') return { tz, from: restaurantTime.addDays(today, -6), to: today };
+  if (q.period === '30days') return { tz, from: restaurantTime.addDays(today, -29), to: today };
+  const given = q.period === 'all' || q.month || q.year || q.from || q.to;
+  const p = period.parsePeriod(given ? q : { month: today.slice(0, 7) }, false);
+  return { tz, from: p.from, to: p.to, all: p.mode === 'all' };
 }
 
-function resolveDateRange(period, customStart, customEnd) {
-  const now = new Date();
-
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  const startProvided = toIsoOrNull(customStart);
-  const endProvided = toIsoOrNull(customEnd);
-
-  // If the frontend sends explicit start/end values, they always win.
-  if (startProvided || endProvided) {
-    const start = startProvided || todayStart.toISOString();
-    const end = endProvided || todayEnd.toISOString();
-    return { start, end };
-  }
-
-  switch (period) {
-    case 'today':
-      return {
-        start: todayStart.toISOString(),
-        end: todayEnd.toISOString()
-      };
-
-    case '7d':
-    case '7days': {
-      const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      return {
-        start: start.toISOString(),
-        end: now.toISOString()
-      };
-    }
-
-    case '30d':
-    case '30days': {
-      const start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      return {
-        start: start.toISOString(),
-        end: now.toISOString()
-      };
-    }
-
-    case 'month': {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      return {
-        start: start.toISOString(),
-        end: todayEnd.toISOString()
-      };
-    }
-
-    default:
-      return {
-        start: todayStart.toISOString(),
-        end: todayEnd.toISOString()
-      };
-  }
-}
-
-async function getSummary(restaurantId, period, customStart, customEnd) {
-  const { start, end } = resolveDateRange(period, customStart, customEnd);
-  const summary = await repository.getSummary(restaurantId, start, end);
-  const ymd = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const totals = await require('./salesRecords').overviewTotals(restaurantId, { from: ymd(start), to: ymd(end) });
-
-  return {
-    period: period || 'today',
-    start,
-    end,
-    summary,
-    totals
-  };
+async function getSummary(restaurantId, q) {
+  const r = await resolveDateRange(restaurantId, q);
+  const summary = await repository.getSummary(restaurantId, r.from, r.to, r.tz);
+  const rangeQ = r.all ? { period: 'all' } : { dateFrom: r.from, dateTo: r.to };
+  const totals = await require('./salesRecords').overviewTotals(restaurantId, rangeQ);
+  return { from: r.from, to: r.to, timezone: r.tz, summary, totals };
 }
 
 module.exports = { getSummary, resolveDateRange };
