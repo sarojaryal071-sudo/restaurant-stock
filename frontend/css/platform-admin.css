@@ -782,3 +782,43 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
   #platformRoot .pf-main, #platformRoot .pf-main.pf-fill { padding: var(--fill-gap); }
 }
 @media (max-width: 767px) { #platformRoot .pf-main { padding-top: var(--fill-gap); padding-left: var(--fill-gap); padding-right: var(--fill-gap); } }
+
+/* ---------- Finance overview + Home "Business" panel ---------- */
+#platformRoot .pf-kpis-ov { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4); }
+#platformRoot .pf-kpis-ov .pf-kpi { flex: 0 1 178px; min-width: 160px; grid-template-columns: 1fr; align-content: start; }   /* content-sized tiles of one consistent width, never stretched across the row */
+#platformRoot .pf-kpis-ov .pf-kpi .pf-kpi-d { display: block; margin: 4px 0 0; }
+#platformRoot .pf-kpi-of { font-size: var(--fs-base); font-weight: 500; color: var(--paper-dim); }
+#platformRoot .pf-vs { color: var(--paper-faint); font-weight: 400; }
+#platformRoot .pf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; margin-bottom: var(--space-3); border: 1px solid var(--line-strong); border-radius: 10px; background: var(--charcoal-1); color: var(--paper-dim); }
+#platformRoot .pf-notice .pf-link { font-weight: 600; }
+#platformRoot .pf-minilist { list-style: none; margin: 4px 0 0; padding: 0; }
+#platformRoot .pf-minilist li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+#platformRoot .pf-minilist li:last-child { border-bottom: 0; }
+#platformRoot .pf-ml-main { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+#platformRoot .pf-ml-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#platformRoot .pf-ml-main .pf-muted { font-size: var(--fs-sm); }
+#platformRoot .pf-minilist .pf-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#platformRoot .pf-hbars { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+#platformRoot .pf-hbar { display: grid; grid-template-columns: minmax(70px, 30%) 1fr auto; align-items: center; gap: 10px; }
+#platformRoot .pf-hbar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#platformRoot .pf-hbar-track { height: 10px; border-radius: 999px; background: var(--charcoal-2); overflow: hidden; display: block; }
+#platformRoot .pf-hbar-track i { display: block; height: 100%; background: var(--gold); border-radius: 999px; }
+#platformRoot .pf-hbar-muted .pf-hbar-track i { background: var(--paper-faint); }
+#platformRoot .pf-hbar-val { font-variant-numeric: tabular-nums; color: var(--paper-dim); white-space: nowrap; }
+#platformRoot .pf-bar-fill.pf-c-gold { fill: var(--gold); }
+#platformRoot .pf-grid.pf-zero { stroke: var(--paper-faint); }
+#platformRoot .pf-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+#platformRoot .pf-stack > .pf-card { margin-bottom: 0; }
+#platformRoot .pf-biz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-top: 6px; }
+#platformRoot .pf-biz-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#platformRoot .pf-biz-l { font-size: var(--fs-sm); color: var(--paper-dim); }
+#platformRoot .pf-biz-v { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#platformRoot .pf-biz-spark { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+@media (max-width: 767px) { #platformRoot .pf-kpis-ov .pf-kpi { flex: 1 1 calc(50% - var(--space-3)); min-width: 150px; } #platformRoot .pf-hbar { grid-template-columns: 1fr auto; } #platformRoot .pf-hbar-track { grid-column: 1 / -1; order: 3; } }
+/* The content area clips its own absolutely positioned children (e.g. screen-reader text in charts) so they cannot stretch the page. */
+@media (min-width: 768px) { #platformRoot .pf-main { position: relative; } }
+/* Four finance tabs must never push the phone layout sideways: the row scrolls on its own if it is too narrow. */
+#platformRoot .pf-tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+#platformRoot .pf-tabs::-webkit-scrollbar { display: none; }
+#platformRoot .pf-tabs button { white-space: nowrap; flex: none; }
+@media (max-width: 767px) { #platformRoot .pf-tabs { gap: 16px; } }

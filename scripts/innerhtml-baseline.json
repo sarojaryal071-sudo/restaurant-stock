@@ -227,6 +227,10 @@
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
  },
+ "frontend/js/platform-admin.js :: (sink value) PfCharts.hbars(o.incomeByRestaurant.map(x => ({ name: x.name, value: x.cents, muted: !!x.others })),": {
+  "count": 1,
+  "reason": "markup built by PfCharts.hbars, which escapes every name and formats every value (reviewed)"
+ },
  "frontend/js/platform-admin.js :: (sink value) errorBox(e.message, () => go(p, arg))": {
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
@@ -266,6 +270,10 @@
  "frontend/js/platform-admin.js :: PfCharts.spark(act.get(r.id), { w: 90, h: 26, label: 'Imports and counts per day, last 14 days' })": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: PfCharts.spark(biz.series.collectedCents, { w: 140, h: 36, label: 'Collected per month, last 6 months' })": {
+  "count": 1,
+  "reason": "SVG built by PfCharts.spark from numbers only (reviewed)"
  },
  "frontend/js/platform-admin.js :: PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })": {
   "count": 1,
@@ -308,7 +316,7 @@
   "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
  },
  "frontend/js/platform-admin.js :: cls ? ' ' + cls : ''": {
-  "count": 1,
+  "count": 3,
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
  "frontend/js/platform-admin.js :: countryCell(r)": {
@@ -366,6 +374,10 @@
  "frontend/js/platform-admin.js :: h.errors.serverErrors24Hours": {
   "count": 1,
   "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: i.daysOverdue": {
+  "count": 1,
+  "reason": "integer day count from the server (reviewed)"
  },
  "frontend/js/platform-admin.js :: i.severity === 'red' ? 'red' : i.severity === 'amber' ? 'amber' : 'grey'": {
   "count": 1,
@@ -431,6 +443,22 @@
   "count": 1,
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
+ "frontend/js/platform-admin.js :: o.activeRestaurants": {
+  "count": 1,
+  "reason": "integer count from the server (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o.oldestOverdueDays != null ? ` (oldest ${o.oldestOverdueDays} day${o.oldestOverdueDays === 1 ? '' : 's'})` : ''": {
+  "count": 1,
+  "reason": "integer day count from the server, rendered with constant words (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o.outstandingCount ? o.outstandingCount + ' open, none overdue' : 'nothing open'": {
+  "count": 1,
+  "reason": "integer count from the server with constant words (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o.payingRestaurants": {
+  "count": 1,
+  "reason": "integer count from the server (reviewed)"
+ },
  "frontend/js/platform-admin.js :: o[1]": {
   "count": 3,
   "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
@@ -483,6 +511,10 @@
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
  },
+ "frontend/js/platform-admin.js :: subs": {
+  "count": 1,
+  "reason": "Finance overview tile sub-lines: built from esc()-escaped text, integers from the server and constants (reviewed)"
+ },
  "frontend/js/platform-admin.js :: t[0]": {
   "count": 2,
   "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
@@ -516,7 +548,7 @@
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
  "frontend/js/platform-admin.js :: val": {
-  "count": 1,
+  "count": 2,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
  },
  "frontend/js/platform-admin.js :: x": {
@@ -532,20 +564,24 @@
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: H - 6": {
-  "count": 2,
+  "count": 3,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: H": {
-  "count": 4,
+  "count": 6,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: W - m.r": {
-  "count": 2,
+  "count": 4,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: cls": {
   "count": 1,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: cx(0)": {
+  "count": 1,
+  "reason": "numeric SVG coordinate computed from numbers (reviewed)"
  },
  "frontend/js/platform-charts.js :: h - pad": {
   "count": 4,
@@ -556,23 +592,23 @@
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: ih": {
-  "count": 2,
+  "count": 3,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: m.l - 6": {
-  "count": 2,
+  "count": 3,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: m.l": {
-  "count": 2,
+  "count": 4,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: m.t": {
-  "count": 2,
+  "count": 3,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: pts.join(' ')": {
-  "count": 2,
+  "count": 3,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: pts.join(' L')": {
@@ -588,7 +624,7 @@
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: s.cls": {
-  "count": 5,
+  "count": 10,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: s.value": {
@@ -608,7 +644,7 @@
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: w": {
-  "count": 6,
+  "count": 7,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: x(0)": {
@@ -616,7 +652,7 @@
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/platform-charts.js :: y(s.v[0] || 0)": {
-  "count": 1,
+  "count": 2,
   "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
  },
  "frontend/js/preps.js :: fmtNum(r.yieldAmount)": {

@@ -479,7 +479,7 @@
     main().innerHTML = heading(NAV.find(n => n[0] === page)[1]) + '<div class="sales-state-box">This area is not available yet.</div>';
   }
   // ---------------- Finance (the platform owner's own billing; money is integer cents) ----------------
-  const fm = { basis: 'spread', expSort: 'recent', month: '', tab: 'restaurants', months: 12, inv: { status: '', restaurantId: '', from: '', to: '', page: 1 } };
+  const fm = { basis: 'spread', expSort: 'recent', month: '', tab: 'overview', months: 12, inv: { status: '', restaurantId: '', from: '', to: '', page: 1 } };
   let CUR = 'EUR';
   const eur = (c) => (c == null ? '-' : new Intl.NumberFormat(undefined, { style: 'currency', currency: CUR }).format(c / 100));
   const eurShort = (c) => new Intl.NumberFormat(undefined, { style: 'currency', currency: CUR, notation: 'compact', maximumFractionDigits: 1 }).format(c / 100);
@@ -495,9 +495,27 @@
   const CAT_LABEL = { hosting: 'Hosting', database: 'Database', domain: 'Domain', tools: 'Tools', other: 'Other' };
   const kdelta = (now, prev) => { const d = now - prev; if (!d || (!now && !prev)) return '<span class="pf-kpi-d pf-flat">no change</span>'; return `<span class="pf-kpi-d ${d > 0 ? 'pf-up' : 'pf-down'}">${d > 0 ? '&#9650;' : '&#9660;'} ${eurShort(Math.abs(d))} vs last month</span>`; };
 
+  const finActions = (manage) => `<label class="pf-sr" for="fmMonth">Month</label><select class="field-select pf-monthsel" id="fmMonth">${monthOpts(fm.month)}</select>` +
+      `<div class="pf-basis"><span class="pf-basis-l" id="fmBasisL">Costs</span>${seg('fmBasis', [['spread', 'Spread'], ['cash', 'When paid']], fm.basis, 'Costs basis')}<span class="pf-basis-help" id="fmBasisH" tabindex="0" role="note" aria-label="${esc(BASIS_HELP)}" title="${esc(BASIS_HELP)}">?</span></div>` +
+      (manage ? `<button class="btn btn-gold btn-small" id="pfFinGen" type="button">Generate invoices for ${esc(mlabel(fm.month))}</button><button class="btn btn-ghost btn-small" id="pfFinAddExp" type="button">+ Add expense</button>` : '');
+  const FIN_TABS = [['overview', 'Overview'], ['restaurants', 'Restaurants'], ['invoices', 'Invoices'], ['expenses', 'Expenses']];
+  const finTabsHtml = () => `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Finance">${FIN_TABS.map(t => `<button type="button" role="tab" data-ft="${t[0]}" aria-selected="${fm.tab === t[0]}">${t[1]}</button>`).join('')}</div>`;
+  // Month, basis, tabs, "Generate invoices" and "Add expense": the same controls on every Finance tab.
+  function wireFinHead() {
+    document.getElementById('fmBasis').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (!b || b.dataset.v === fm.basis) return; fm.basis = b.dataset.v; go('finance'); });
+    document.getElementById('fmMonth').addEventListener('change', (e) => { fm.month = e.target.value; fm.inv.page = 1; go('finance'); });
+    main().querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fm.tab = b.dataset.ft; wantTop(); go('finance'); }));
+    const st = document.getElementById('pfFinStart'); if (st) st.addEventListener('click', () => { fm.tab = 'restaurants'; wantTop(); go('finance'); });
+    const gen = document.getElementById('pfFinGen');
+    if (gen) gen.addEventListener('click', () => openConfirm('Generate invoices?', `Creates one invoice for ${esc(mlabel(fm.month))} for every <b>active</b> restaurant that has a monthly fee. Invoices that already exist are skipped. Due in 14 days.`, async () => {
+      try { const r = await pf('POST', '/finance/invoices/generate', { period: fm.month }); toast(`Created ${r.createdCount}, skipped ${r.skippedCount}.`); fm.tab = 'invoices'; fm.inv.page = 1; go('finance'); } catch (e) { toast(e.message, true); }
+    }, 'Generate', 'Cancel'));
+    const add = document.getElementById('pfFinAddExp'); if (add) add.addEventListener('click', () => openExpense(null));
+  }
   const BASIS_HELP = 'Spread: a yearly or quarterly cost is split evenly over its months. When paid: the full amount counts in the month it is charged.';
   async function renderFinance() {
     if (!fm.month) fm.month = curMonth();
+    if (fm.tab === 'overview') return renderFinOverview();
     const [sm, tr] = await Promise.all([pf('GET', `/finance/summary?month=${fm.month}&basis=${fm.basis}`), pf('GET', `/finance/trend?months=12&end=${fm.month}&basis=${fm.basis}`)]);
     CUR = sm.currency;
     const manage = has('finance.manage');
@@ -519,16 +537,10 @@
       ${card('Revenue vs costs (' + BASIS_TAG[sm.basis] + ')', `<div class="pf-cardsub"><div id="fmMonthsWrap">${seg('fmMonths', [[3, '3 months'], [6, '6 months'], [12, '12 months']], fm.months)}</div></div><div class="pf-chartbox" id="pfFinChart"></div>`, '', 'trend')}
       ${card('MRR trend', '<div class="pf-chartbox" id="pfMrrChart"></div><p class="pf-muted pf-note-sm">' + esc(tr.mrrNote) + '</p>', '', 'trend')}</div>`;
     const empty = firstRun ? `<section class="pf-card">${emptyState('Set a monthly fee for each restaurant to start', 'Invoices, collected money and margin appear here once fees are set. Nothing is shown until then.', '<button class="btn btn-gold btn-small" id="pfFinStart" type="button">Set monthly fees</button>')}</section>` : '';
-    main().innerHTML = pagehead('Finance', null,
-      `<label class="pf-sr" for="fmMonth">Month</label><select class="field-select pf-monthsel" id="fmMonth">${monthOpts(fm.month)}</select>` +
-      `<div class="pf-basis"><span class="pf-basis-l" id="fmBasisL">Costs</span>${seg('fmBasis', [['spread', 'Spread'], ['cash', 'When paid']], fm.basis, 'Costs basis')}<span class="pf-basis-help" id="fmBasisH" tabindex="0" role="note" aria-label="${esc(BASIS_HELP)}" title="${esc(BASIS_HELP)}">?</span></div>` +
-      (manage ? `<button class="btn btn-gold btn-small" id="pfFinGen" type="button">Generate invoices for ${esc(mlabel(fm.month))}</button><button class="btn btn-ghost btn-small" id="pfFinAddExp" type="button">+ Add expense</button>` : '')) +
+    main().innerHTML = pagehead('Finance', null, finActions(manage)) +
       empty + kpis + charts +
-      `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Finance">${[['restaurants', 'Restaurants'], ['invoices', 'Invoices'], ['expenses', 'Expenses']].map(t => `<button type="button" role="tab" data-ft="${t[0]}" aria-selected="${fm.tab === t[0]}">${t[1]}</button>`).join('')}</div><div id="pfFinBody"></div>`;
-    document.getElementById('fmBasis').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (!b || b.dataset.v === fm.basis) return; fm.basis = b.dataset.v; go('finance'); });
-    document.getElementById('fmMonth').addEventListener('change', (e) => { fm.month = e.target.value; fm.inv.page = 1; go('finance'); });
-    main().querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fm.tab = b.dataset.ft; wantTop(); go('finance'); }));
-    const st = document.getElementById('pfFinStart'); if (st) st.addEventListener('click', () => { fm.tab = 'restaurants'; go('finance'); });
+      finTabsHtml() + `<div id="pfFinBody"></div>`;
+    wireFinHead();
     const drawChart = () => {
       const k = fm.months, cut = (a) => a.slice(-k), labels = cut(tr.labels);
       PfCharts.mount(document.getElementById('pfFinChart'), (w) => PfCharts.area({ labels, height: 230, ml: 52, xw: 64, unit: 'months', fmt: eurShort, xfmt: mshort, empty: 'No invoices paid and no costs in this period yet.',
@@ -539,15 +551,57 @@
       PfCharts.mount(document.getElementById('pfMrrChart'), (w) => PfCharts.area({ labels: tr.labels, height: 150, ml: 52, xw: 80, unit: 'months', fmt: eurShort, xfmt: mshort, empty: 'No monthly fees set yet.', series: [{ name: 'MRR', values: tr.mrrCents }] }, w));
       document.getElementById('fmMonths').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; fm.months = +b.dataset.v; document.querySelectorAll('#fmMonths button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); drawChart(); });
     }
-    const gen = document.getElementById('pfFinGen');
-    if (gen) gen.addEventListener('click', () => openConfirm('Generate invoices?', `Creates one invoice for ${esc(mlabel(fm.month))} for every <b>active</b> restaurant that has a monthly fee. Invoices that already exist are skipped. Due in 14 days.`, async () => {
-      try { const r = await pf('POST', '/finance/invoices/generate', { period: fm.month }); toast(`Created ${r.createdCount}, skipped ${r.skippedCount}.`); fm.tab = 'invoices'; fm.inv.page = 1; go('finance'); } catch (e) { toast(e.message, true); }
-    }, 'Generate', 'Cancel'));
-    const add = document.getElementById('pfFinAddExp'); if (add) add.addEventListener('click', () => openExpense(null));
     const body = document.getElementById('pfFinBody');
     if (fm.tab === 'invoices') return finInvoices(body); if (fm.tab === 'expenses') return finExpenses(body);
     return finRestaurants(body);
   }
+
+  // ---------------- Finance > Overview (default tab): KPI tiles, 12-month chart, income by restaurant, overdue + upcoming ----------------
+  const finDelta = (d, goodWhenUp) => {
+    if (!d || d.changePct == null) return '<span class="pf-kpi-d pf-flat">no previous data</span>';
+    if (d.changeCents === 0) return '<span class="pf-kpi-d pf-flat">no change vs last month</span>';
+    const up = d.changeCents > 0;
+    return `<span class="pf-kpi-d ${up === goodWhenUp ? 'pf-up' : 'pf-down'}"><span aria-hidden="true">${up ? '&#9650;' : '&#9660;'}</span> ${esc(Math.abs(d.changePct).toFixed(1))}% <span class="pf-vs">vs last month</span></span>`;
+  };
+  async function renderFinOverview() {
+    const o = await pf('GET', `/finance/overview?month=${fm.month}&basis=${fm.basis}`);
+    CUR = o.currency;
+    const manage = has('finance.manage');
+    const BASIS_TAG = { spread: 'Spread', cash: 'When paid' };
+    const tag = `<span class="pf-basis-tag">${BASIS_TAG[o.basis]}</span>`;
+    const tile = (title, val, subs, cls, withTag) => `<div class="pf-kpi pf-kpi-money pf-kpi-ov${cls ? ' ' + cls : ''}"><h2 class="pf-cardtitle">${esc(title)}${withTag ? tag : ''}</h2><div><span class="pf-kpi-n">${val}</span></div>${subs}</div>`;
+    const overdueLine = o.overdueCents
+      ? `<span class="pf-kpi-d pf-overdue">${esc(eur(o.overdueCents))} overdue${o.oldestOverdueDays != null ? ` (oldest ${o.oldestOverdueDays} day${o.oldestOverdueDays === 1 ? '' : 's'})` : ''}</span>`
+      : `<span class="pf-kpi-d pf-flat">${o.outstandingCount ? o.outstandingCount + ' open, none overdue' : 'nothing open'}</span>`;
+    const notice = o.hasFees ? '' : `<div class="pf-notice" role="status"><span>Set a monthly fee for each restaurant to see income.</span> <button class="pf-link" id="pfFinStart" type="button">Set monthly fees</button></div>`;
+    const tiles = `<div class="pf-kpis-ov" aria-label="Key figures for ${esc(mlabel(o.month))}">
+      ${tile('MRR', esc(eur(o.mrrCents)), finDelta(o.deltas.mrr, true))}
+      ${tile('Collected this month', esc(eur(o.collectedCents)), finDelta(o.deltas.collected, true))}
+      ${tile('Outstanding', esc(eur(o.outstandingCents)), overdueLine + '<span class="pf-kpi-d pf-flat">no previous data</span>', o.overdueCents ? 'pf-kpi-warn' : '')}
+      ${tile('Expenses this month', esc(eur(o.expensesCents)), finDelta(o.deltas.expenses, false), '', true)}
+      ${tile('Net margin', esc(eur(o.marginCents)), finDelta(o.deltas.margin, true), o.marginCents < 0 ? 'pf-kpi-neg' : '', true)}
+      ${tile('Paying restaurants', `${o.payingRestaurants} <span class="pf-kpi-of">of ${o.activeRestaurants}</span>`, '<span class="pf-kpi-d pf-flat">no previous data</span>')}</div>`;
+    const odRows = o.overdueInvoices.length
+      ? `<ul class="pf-minilist">${o.overdueInvoices.map(i => `<li><span class="pf-ml-main"><strong>${esc(i.restaurant)}</strong><span class="pf-muted">${esc(i.invoiceNo)} &middot; ${i.daysOverdue} day${i.daysOverdue === 1 ? '' : 's'} overdue</span></span><span class="pf-overdue pf-num">${esc(eur(i.amountCents))}</span></li>`).join('')}</ul>`
+      : '<p class="pf-chart-note">No overdue invoices.</p>';
+    const upRows = o.upcomingExpenses.length
+      ? `<ul class="pf-minilist">${o.upcomingExpenses.map(x => `<li><span class="pf-ml-main"><strong>${esc(x.description || CAT_LABEL[x.category] || x.category)}</strong><span class="pf-muted">${esc(CAT_LABEL[x.category] || x.category)} &middot; ${esc(dday(x.dueOn))} &middot; ${esc(x.recurring)}</span></span><span class="pf-num">${esc(eur(x.amountCents))}</span></li>`).join('')}</ul>`
+      : '<p class="pf-chart-note">No recurring expenses due in the next 30 days.</p>';
+    main().innerHTML = pagehead('Finance', null, finActions(manage)) + finTabsHtml() + notice + tiles +
+      `<div class="pf-grid-21">
+        ${card('Last 12 months (' + BASIS_TAG[o.basis] + ' costs)', '<div class="pf-chartbox" id="pfOvChart"></div>', '', 'trend')}
+        ${card('Income by restaurant', '<p class="pf-muted pf-note-sm">Collected, last 12 months.</p><div id="pfOvRest"></div>', '', 'rest')}</div>
+       <div class="pf-grid-2">
+        ${card('Overdue invoices', odRows, o.overdueInvoices.length ? '<button class="pf-link" id="pfOvAllInv" type="button">View invoices &rarr;</button>' : '', 'warn')}
+        ${card('Upcoming expenses (30 days)', upRows, '', 'trend')}</div>`;
+    wireFinHead();
+    const S = o.series;
+    PfCharts.mount(document.getElementById('pfOvChart'), (w) => PfCharts.combo({ labels: S.labels, height: 250, ml: 54, xw: 44, unit: 'months', fmt: eurShort, xfmt: mshort, empty: 'No invoices paid and no expenses in these months yet.',
+      series: [{ name: 'Collected', type: 'bar', values: S.collectedCents, cls: 'pf-c-gold' }, { name: 'Expenses', values: S.expensesCents, cls: 'pf-c-low' }, { name: 'Net margin', values: S.marginCents, cls: 'pf-c-good' }] }, w));
+    document.getElementById('pfOvRest').innerHTML = PfCharts.hbars(o.incomeByRestaurant.map(x => ({ name: x.name, value: x.cents, muted: !!x.others })), { fmt: eur, empty: 'No invoices paid in the last 12 months.', label: 'Income by restaurant' });
+    const all = document.getElementById('pfOvAllInv'); if (all) all.addEventListener('click', () => { fm.tab = 'invoices'; fm.inv.status = 'overdue'; fm.inv.page = 1; wantTop(); go('finance'); });
+  }
+
 
   async function finRestaurants(body) {
     const d = await pf('GET', `/finance/restaurants?month=${fm.month}&basis=${fm.basis}`);
@@ -981,7 +1035,8 @@
     return `<span class="pf-kpi-d ${diff > 0 ? 'pf-up' : 'pf-down'}">${diff > 0 ? '&#9650;' : '&#9660;'} ${txt}</span>`;
   };
   async function renderDashboard() {
-    const [ser, ex, rl] = await Promise.all([pf('GET', '/dashboard/series?days=' + dashDays), pf('GET', '/dashboard/extras'), pf('GET', '/restaurants')]);
+    const [ser, ex, rl, biz] = await Promise.all([pf('GET', '/dashboard/series?days=' + dashDays), pf('GET', '/dashboard/extras'), pf('GET', '/restaurants'),
+      has('finance.view') ? pf('GET', '/finance/summary-lite').catch(() => null) : Promise.resolve(null)]);
     const k = ex.kpis, last = (a, n) => a.slice(-n);
     const kpi = (title, now, prev, sparkSvg, unit) => `<div class="pf-kpi"><h2 class="pf-cardtitle">${esc(title)}</h2><div><span class="pf-kpi-n">${now}</span>${delta(now, prev, unit)}</div>${sparkSvg}</div>`;
     const kpis = `<div class="pf-kpis">
@@ -997,12 +1052,21 @@
     const restBody = rests.length ? rests.slice(0, 8).map(r => `<button class="pf-rest-row" type="button" data-open="${r.id}"><span class="pf-name">${esc(r.displayName)}</span><span class="pf-row-top">${dot(r.dot, r.reason)}${statusPill(r.status)}</span>${PfCharts.miniBars(r.activity, { w: 84, h: 26, label: 'Imports and counts per day, last 14 days' })}</button>`).join('')
       : emptyState('No restaurants yet.', 'Create the first restaurant to start.', has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfDashNew" type="button">+ New restaurant</button>' : '');
     const restCard = card('Restaurants', restBody, rests.length > 8 ? '<button class="pf-link" id="pfRestAll" type="button">View all &rarr;</button>' : '', 'rest');
+    // "Business" summary: only for admins with finance.view (the endpoint refuses everyone else). Sits above Restaurants, beside Needs attention.
+    let bizCard = '';
+    if (biz && biz.ok !== false) {
+      CUR = biz.currency;
+      const bt = (t, v, cls) => `<div class="pf-biz-t${cls ? ' ' + cls : ''}"><span class="pf-biz-l">${esc(t)}</span><span class="pf-biz-v">${esc(eur(v))}</span></div>`;
+      bizCard = card('Business', `<div class="pf-biz"><div class="pf-biz-grid">${bt('MRR', biz.mrrCents)}${bt('Collected this month', biz.collectedCents)}${bt('Outstanding', biz.outstandingCents)}${bt('Net margin', biz.marginCents, biz.marginCents < 0 ? 'pf-neg' : '')}</div>
+        <div class="pf-biz-spark">${PfCharts.spark(biz.series.collectedCents, { w: 140, h: 36, label: 'Collected per month, last 6 months' })}<span class="pf-muted">Collected, last 6 months</span></div></div>`,
+        '<button class="pf-link" id="pfBizOpen" type="button">Open Finance &rarr;</button>', 'trend');
+    }
     const cs = ex.conversationsByStatus, csSeg = [
       { name: 'Open', value: cs.open + cs.in_progress, cls: 'pf-c-low' }, { name: 'Waiting', value: cs.waiting, cls: 'pf-c-blue' }, { name: 'Resolved', value: cs.resolved + cs.closed, cls: 'pf-c-good' }];
     const donutCard = card('Conversations by status', `<div class="pf-donutrow">${PfCharts.donut(csSeg, { centreLabel: 'Total', size: 112 })}<ul class="pf-donutlegend">${csSeg.map(x => `<li><span class="pf-sw pf-c-${x.cls.slice(5)}"></span>${esc(x.name)}<b>${esc(x.value)}</b></li>`).join('')}</ul></div>`);
     const errTotal = last(ser.errors, 7).reduce((a, b) => a + b, 0);
     main().innerHTML = pagehead('Dashboard', new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })) + kpis +
-      `<div class="pf-grid-21">${attn}${restCard}</div>
+      `<div class="pf-grid-21">${attn}<div class="pf-stack">${bizCard}${restCard}</div></div>
        <div class="pf-grid-3">
          ${card('Activity, last ' + dashDays + ' days', '<div class="pf-chartbox" id="pfActChart"></div>', seg('pfPeriod', [[7, '7D'], [30, '30D'], [90, '90D']], dashDays), 'trend')}
          ${card('Errors per day', `<p class="pf-muted" style="margin:10px 0 0;">${errTotal} error${errTotal === 1 ? '' : 's'} this week</p><div class="pf-chartbox" id="pfErrChart"></div>`, '', 'warn')}
@@ -1015,6 +1079,7 @@
     const wireAttn = () => main().querySelectorAll('[data-attn]').forEach(b => b.addEventListener('click', () => openAttn(b)));
     wireAttn();
     const all = document.getElementById('pfAttnAll'); if (all) all.addEventListener('click', () => { document.getElementById('pfAttn').innerHTML = items.map(attnRow).join(''); all.remove(); wireAttn(); });
+    const bo = document.getElementById('pfBizOpen'); if (bo) bo.addEventListener('click', () => { fm.tab = 'overview'; go('finance'); });
     const ra = document.getElementById('pfRestAll'); if (ra) ra.addEventListener('click', () => go('restaurants'));
     const dn2 = document.getElementById('pfDashNew'); if (dn2) dn2.addEventListener('click', () => go('restaurants'));
     main().querySelectorAll('.pf-rest-row[data-open]').forEach(b => b.addEventListener('click', () => go('restaurants', b.dataset.open)));

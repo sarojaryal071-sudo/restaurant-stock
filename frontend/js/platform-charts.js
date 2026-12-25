@@ -76,6 +76,52 @@ window.PfCharts = (function () {
     return `${legend}<svg class="pf-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(summary)}">${grid}${xl}${paths}${hits}</svg>${calm}<p class="pf-sr">${esc(summary)}</p>`;
   }
 
+
+  // ---- combo chart: bar series (type 'bar') drawn first, then line series, one shared legend + tooltip per month ----
+  function combo(cfg, width) {
+    const labels = cfg.labels || [], S = (cfg.series || []).map((s, i) => ({ name: s.name, v: nums(s.values), bar: s.type === 'bar', cls: s.cls || 'pf-c-gold' }));
+    const fmt = cfg.fmt || ((x) => String(x)), xfmt = cfg.xfmt || dlabel;
+    const n = labels.length, H = cfg.height || 240, W = Math.max(width || 300, 240);
+    const m = { l: cfg.ml || 48, r: 10, t: 10, b: 24 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const all = [].concat.apply([], S.map((s) => s.v)), max = Math.max.apply(null, all.concat([0])), min = Math.min.apply(null, all.concat([0]));
+    const nm = niceMax(max), nn = min < 0 ? niceMax(-min) : null, top = nm.top, bot = nn ? -nn.top : 0;
+    const ticks = nn ? nn.ticks.filter((t) => t > 0).map((t) => -t).concat(nm.ticks) : nm.ticks;
+    const slot = n ? iw / n : iw, cx = (i) => m.l + slot * i + slot / 2, y = (val) => m.t + ih - ((val - bot) / (top - bot)) * ih;
+    const grid = ticks.map((t) => `<line class="pf-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="pf-axis" x="${m.l - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${esc(fmt(t))}</text>`).join('');
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / (cfg.xw || 44)))));
+    const xl = labels.map((l, i) => (i % every === 0 ? `<text class="pf-axis" x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(xfmt(l))}</text>` : '')).join('');
+    const bw = Math.max(4, Math.min(26, slot * 0.6));
+    const barSeries = S.filter((s) => s.bar), nb = barSeries.length || 1, one = bw / nb;
+    const rects = barSeries.map((s, bi) => s.v.map((val, i) => {
+      if (!val) return '';
+      const x0 = cx(i) - bw / 2 + bi * one, y0 = y(Math.max(val, 0)), h = Math.max(2, Math.abs(y(val) - y(0)));
+      return `<rect class="pf-bar-fill ${s.cls}" x="${x0.toFixed(1)}" y="${(val >= 0 ? y0 : y(0)).toFixed(1)}" width="${Math.max(2, one - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="2"/>`;
+    }).join('')).join('');
+    const lines = S.filter((s) => !s.bar).map((s) => {
+      if (!n) return '';
+      const pts = s.v.map((val, i) => cx(i).toFixed(1) + ',' + y(val).toFixed(1));
+      return n > 1 ? `<polyline class="pf-line ${s.cls}" points="${pts.join(' ')}"/>` : `<circle class="pf-dotpt ${s.cls}" cx="${cx(0)}" cy="${y(s.v[0] || 0)}" r="3"/>`;
+    }).join('');
+    const zero = bot < 0 ? `<line class="pf-grid pf-zero" x1="${m.l}" x2="${W - m.r}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"/>` : '';
+    const hits = labels.map((l, i) => {
+      const tip = xfmt(l) + ' - ' + S.map((s) => s.name + ': ' + fmt(s.v[i])).join(', ');
+      return `<g class="pf-hit" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><rect x="${(cx(i) - slot / 2).toFixed(1)}" y="${m.t}" width="${slot.toFixed(1)}" height="${ih}" fill="transparent"/>${S.filter((s) => !s.bar).map((s) => `<circle class="pf-hit-dot ${s.cls}" cx="${cx(i).toFixed(1)}" cy="${y(s.v[i]).toFixed(1)}" r="4"/>`).join('')}</g>`;
+    }).join('');
+    const legend = `<div class="pf-legend">${S.map((s) => `<span class="pf-legend-i"><i class="pf-sw ${s.cls}"></i>${esc(s.name)}</span>`).join('')}</div>`;
+    const summary = S.map((s) => `${s.name}: total ${fmt(sum(s.v))} over ${n} ${cfg.unit || 'months'}`).join('; ');
+    const calm = max === 0 && min === 0 ? '<p class="pf-chart-note">' + esc(cfg.empty || 'Nothing recorded in this period yet.') + '</p>' : '';
+    return `${legend}<svg class="pf-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(summary)}">${grid}${zero}${xl}${rects}${lines}${hits}</svg>${calm}<p class="pf-sr">${esc(summary)}</p>`;
+  }
+
+  // ---- horizontal bars (income per restaurant): names and values as text, the bar is decoration ----
+  function hbars(items, o) {
+    o = o || {}; const fmt = o.fmt || ((x) => String(x));
+    const max = Math.max.apply(null, (items || []).map((x) => Number(x.value) || 0).concat([0]));
+    if (!items || !items.length || max === 0) return `<p class="pf-chart-note">${esc(o.empty || 'Nothing recorded in this period yet.')}</p>`;
+    return `<ul class="pf-hbars" aria-label="${esc(o.label || 'Bars')}">${items.map((x) => { const v = Number(x.value) || 0, w = Math.max(v ? 2 : 0, Math.round((v / max) * 1000) / 10);
+      return `<li class="pf-hbar${x.muted ? ' pf-hbar-muted' : ''}" title="${esc(x.name + ': ' + fmt(v))}"><span class="pf-hbar-name">${esc(x.name)}</span><span class="pf-hbar-track" aria-hidden="true"><i style="width:${w}%"></i></span><span class="pf-hbar-val">${esc(fmt(v))}</span></li>`; }).join('')}</ul>`;
+  }
+
   // ---- bar chart (errors per day etc.) ----
   function bars(cfg, width) {
     const labels = cfg.labels || [], v = nums(cfg.values), n = v.length, H = cfg.height || 170, W = Math.max(width || 280, 220);
@@ -131,5 +177,5 @@ window.PfCharts = (function () {
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
   window.addEventListener('scroll', hideTip, { passive: true });
-  return { spark, miniBars, area, bars, donut, mount, dlabel, niceMax, hideTip };
+  return { spark, miniBars, area, combo, hbars, bars, donut, mount, dlabel, niceMax, hideTip };
 })();
