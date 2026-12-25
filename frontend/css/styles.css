@@ -5202,3 +5202,40 @@ body:has(.modal-overlay.open, .ft-sheet-overlay.open, .pin-screen) { overflow: h
   #pageMessages.fill-screen { padding: var(--fill-gap); }
   #pageMessages .msg-shell { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
 }
+
+/* ---------- Team members sheet (messages.js): side sheet on desktop, bottom sheet on phones ---------- */
+.msg-head-members { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 2px 6px 2px 0; margin: 0; font: inherit; font-size: var(--fs-sm); color: var(--paper-dim); cursor: pointer; border-radius: 6px; min-height: 28px; }
+.msg-head-members:hover { color: var(--paper); }
+.msg-head-members:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.msg-head-chev { width: 14px; height: 14px; flex: none; }
+.msg-item-count { margin-left: auto; margin-right: 8px; font-size: var(--fs-xs); color: var(--paper-faint); }
+.team-overlay { align-items: stretch; justify-content: flex-end; padding: 0; }
+.team-sheet { display: flex; flex-direction: column; width: min(400px, 100%); max-width: 100%; height: 100%; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow-raised); transform: translateX(24px); opacity: 0; transition: transform 0.2s ease, opacity 0.2s ease; max-height: none; overflow: hidden; }
+.modal-overlay.open .team-sheet { transform: none; opacity: 1; }
+.team-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 8px 12px 18px; border-bottom: 1px solid var(--line); flex: none; }
+.team-sheet-title { margin: 0; font-family: var(--font-display); font-size: 1.2rem; }
+.team-sheet-close { width: var(--tap); height: var(--tap); display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--paper); border-radius: 50%; cursor: pointer; }
+.team-sheet-close svg { width: 20px; height: 20px; }
+.team-sheet-close:hover { background: var(--charcoal-2); }
+.team-sheet-close:focus-visible, .team-manage:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.team-list { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; }
+.team-row { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); min-height: 56px; box-sizing: border-box; }
+.team-row:last-child { border-bottom: 0; }
+.team-avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--charcoal-2); border: 1px solid var(--line); color: var(--gold-bright); font-weight: 700; }
+.team-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.team-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-role { font-size: var(--fs-sm); color: var(--paper-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-tags { display: inline-flex; gap: 6px; flex: none; }
+.team-badge { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--paper-dim); }
+.team-badge-owner { color: var(--gold-bright); border-color: var(--gold-bright); }
+.team-loading { padding: 20px 18px; color: var(--paper-dim); list-style: none; }
+.team-sheet-foot { flex: none; padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.team-note { margin: 0; font-size: var(--fs-sm); color: var(--paper-dim); line-height: 1.4; }
+.team-manage { border: 0; background: none; padding: 6px 0; min-height: 36px; color: var(--gold-bright); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+@media (max-width: 899px) {
+  .team-overlay { align-items: flex-end; justify-content: stretch; }
+  .team-sheet { width: 100%; height: auto; max-height: 82dvh; border-left: 0; border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0; transform: translateY(100%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .team-sheet { transition: none; } }
+/* Fill-height screens never scroll the page, so there is nothing to reserve: no dead strip beside the panels. */
+html:has(body.fill-page) { scrollbar-gutter: auto; }

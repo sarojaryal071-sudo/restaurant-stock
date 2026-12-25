@@ -81,10 +81,18 @@ function msgBuildShell() {
   pane.append(ph, body);
   shell.append(list, pane); page.appendChild(shell);
 }
-function msgSetHead(title, sub, chip) {
+function msgSetHead(title, sub, chip, onSub) {
   const ht = document.querySelector('#msgHead .msg-head-text'); if (!ht) return;
   ht.children[0].textContent = title || '';
-  ht.children[1].textContent = sub || '';
+  // The Team header's second line is a button (opens the members list); other conversations keep a plain line.
+  let subEl = ht.children[1];
+  if (subEl.tagName === 'BUTTON' || onSub) { const fresh = mEl(onSub ? 'button' : 'div', 'msg-head-sub' + (onSub ? ' msg-head-members' : '')); if (onSub) fresh.type = 'button'; subEl.replaceWith(fresh); subEl = fresh; }
+  subEl.textContent = sub || '';
+  if (onSub) {
+    subEl.setAttribute('aria-haspopup', 'dialog'); subEl.setAttribute('aria-label', (sub || 'Members') + ' - show team members');
+    subEl.insertAdjacentHTML('beforeend', '<svg class="msg-head-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+    subEl.addEventListener('click', onSub);
+  }
   let c = document.querySelector('#msgHead .status-chip'); if (c) c.remove();
   if (chip) { c = mEl('span', 'status-chip msg-head-chip', chip); document.getElementById('msgHead').appendChild(c); }
 }
@@ -111,6 +119,7 @@ function msgPaintList() {
     const b = mEl('button', 'msg-item' + (msgState.sel && msgState.sel.kind === 'team' ? ' active' : '')); b.type = 'button';
     const top = mEl('div', 'msg-item-top');
     top.appendChild(mEl('span', 'msg-item-title', 'Team'));
+    if (sum && sum.members) top.appendChild(mEl('span', 'msg-item-count', sum.members + (sum.members === 1 ? ' member' : ' members')));
     if (sum && sum.last) top.appendChild(mEl('span', 'msg-item-time', msgShort(sum.last.at)));
     const sub = mEl('div', 'msg-item-sub');
     const pv = mEl('span', 'msg-item-preview', sum && sum.last ? (sum.last.userName ? sum.last.userName + ': ' : '') + (sum.last.preview || '') : (sum ? sum.members + ' members' : ''));
@@ -160,7 +169,7 @@ async function msgOpenTeam() {
   msgState.sel = { kind: 'team' }; msgState.openTicket = null;
   msgShowThreadView(); msgPaintList();
   const body = document.getElementById('msgBody');
-  msgSetHead('Team', (msgState.summary ? msgState.summary.members + ' members' : ''));
+  msgSetHead('Team', (msgState.summary ? msgState.summary.members + ' members' : 'Members'), null, () => msgOpenMembers());
   body.textContent = ''; body.appendChild(mEl('div', 'msg-loading', 'Loading'));
   let r;
   try { r = await apiCall('GET', '/team/messages'); } catch (e) { body.textContent = ''; body.appendChild(mEl('div', 'msg-loading', e.message || 'Could not load.')); return; }
@@ -320,3 +329,71 @@ window.addEventListener('resize', () => { if (document.body.classList.contains('
 
 window.msgStart = msgStart; window.msgStop = msgStop; window.msgOpen = msgOpen; window.msgLeave = msgLeave; window.msgPaintBadges = msgPaintBadges; window.msgRefreshUnread = msgRefreshUnread; window.msgSizePage = msgSizePage;
 window.msgOpenSupportNew = () => { switchPage('messages'); setTimeout(msgOpenNew, 0); };
+
+
+// ------------------------------------------------------------ Team members (side sheet on desktop, bottom sheet on phone)
+// The Team chat is one open group: this list shows everyone who can read it, to every member.
+function msgOpenMembers() {
+  let o = document.getElementById('teamMembersOverlay');
+  const opener = document.activeElement;
+  if (!o) {
+    o = mEl('div', 'modal-overlay team-overlay'); o.id = 'teamMembersOverlay';
+    o.addEventListener('click', (e) => { if (e.target === o) msgCloseMembers(); });
+    o.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); msgCloseMembers(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...o.querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    document.body.appendChild(o);
+  }
+  o._opener = opener;
+  o.textContent = '';
+  const sheet = mEl('div', 'team-sheet'); sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-labelledby', 'teamMembersTitle');
+  const head = mEl('div', 'team-sheet-head');
+  const title = mEl('h2', 'team-sheet-title', 'Team members'); title.id = 'teamMembersTitle';
+  const close = mEl('button', 'team-sheet-close'); close.type = 'button'; close.setAttribute('aria-label', 'Close');
+  close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+  close.addEventListener('click', msgCloseMembers);
+  head.append(title, close);
+  const list = mEl('ul', 'team-list pane-scroll'); list.setAttribute('aria-label', 'Team members');
+  list.appendChild(mEl('li', 'team-loading', 'Loading'));
+  const foot = mEl('div', 'team-sheet-foot');
+  foot.appendChild(mEl('p', 'team-note', 'Everyone listed here can read the Team chat. Platform support cannot.'));
+  if (typeof can === 'function' && can('staff', 'view')) {
+    const a = mEl('button', 'team-manage', 'Manage staff'); a.type = 'button';
+    a.addEventListener('click', () => { msgCloseMembers(true); switchPage('settings'); setTimeout(() => { if (typeof showSettingsDetail === 'function') showSettingsDetail('staff'); }, 0); });
+    foot.appendChild(a);
+  }
+  sheet.append(head, list, foot); o.appendChild(sheet);
+  openModal(o);
+  close.focus();
+  // Refresh every time the sheet opens.
+  apiCall('GET', '/team/members').then((r) => {
+    if (!o.classList.contains('open')) return;
+    list.textContent = '';
+    if (!r || !r.ok) { list.appendChild(mEl('li', 'team-loading', (r && r.error) || 'Could not load the members.')); return; }
+    title.textContent = 'Team members (' + r.members.length + ')';
+    r.members.forEach((m) => {
+      const li = mEl('li', 'team-row');
+      li.appendChild(mEl('span', 'team-avatar', (m.name || '?').trim().charAt(0).toUpperCase() || '?'));
+      const tx = mEl('span', 'team-row-text');
+      const nm = mEl('span', 'team-name', m.name); tx.appendChild(nm);
+      tx.appendChild(mEl('span', 'team-role', m.roleName));
+      li.appendChild(tx);
+      const tags = mEl('span', 'team-tags');
+      if (m.isOwner) tags.appendChild(mEl('span', 'team-badge team-badge-owner', 'Owner'));
+      if (m.isMe) tags.appendChild(mEl('span', 'team-badge', 'You'));
+      li.appendChild(tags);
+      list.appendChild(li);
+    });
+  }).catch(() => { if (o.classList.contains('open')) { list.textContent = ''; list.appendChild(mEl('li', 'team-loading', 'Could not load the members.')); } });
+}
+function msgCloseMembers(skipFocus) {
+  const o = document.getElementById('teamMembersOverlay'); if (!o || !o.classList.contains('open')) return;
+  closeModal(o);
+  if (!skipFocus && o._opener && o._opener.focus && document.contains(o._opener)) o._opener.focus();
+}

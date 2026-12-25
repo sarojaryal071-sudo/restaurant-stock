@@ -24,6 +24,8 @@ const h = (fn) => async (req, res) => {
 const hub = () => { try { return require('../support/hub'); } catch (e) { return null; } };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+router.get('/members', h(async (req, res) => res.json({ ok: true, members: await svc.memberList(req.auth.restaurantId, req.auth.userId) })));
+
 router.get('/messages', h(async (req, res) => {
   const before = req.query.before;
   if (before !== undefined && !(typeof before === 'string' && UUID.test(before))) return res.status(400).json({ ok: false, code: 'VALIDATION_ERROR', error: 'Bad cursor.' });

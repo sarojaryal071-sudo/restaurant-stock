@@ -544,3 +544,50 @@ test('ADM-1 restaurant detail shows owner role label and an active-user COUNT on
     assert.strictEqual(r.body.ok, true, type + ' ' + JSON.stringify(r.body));
   }
 });
+
+// ---------------------------------------------------------------- Team members list (visible to every member)
+test('TM-1 GET /api/team/members: auth required, platform tokens refused, every active member can read it', async (tc) => {
+  if (skip(tc)) return;
+  assert.strictEqual((await t.call(null, 'GET', '/api/team/members')).status, 401);
+  for (const tok of [superTok, supportTok]) { const r = await t.call(tok, 'GET', '/api/team/members'); assert.ok([401, 403].includes(r.status), 'platform token refused: ' + r.status); assert.notStrictEqual(r.body.ok, true); }
+  for (const tok of [t.A.token, U.mgrA2.token, U.staffA.token]) {
+    const r = await t.call(tok, 'GET', '/api/team/members');
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.body.ok, true); assert.ok(r.body.members.length >= 4);
+  }
+});
+
+test('TM-2 members: owner first, then managers, then A-Z; isMe/isOwner flags; role labels', async (tc) => {
+  if (skip(tc)) return;
+  const r = await t.call(U.staffA.token, 'GET', '/api/team/members');
+  const m = r.body.members;
+  assert.strictEqual(m[0].isOwner, true); assert.strictEqual(m[0].id, t.A.uid);
+  assert.strictEqual(m.filter((x) => x.isOwner).length, 1);
+  const mgrIdx = m.map((x, i) => (x.roleName === 'Manager' || x.id === U.mgrA2.id) ? i : -1).filter((i) => i >= 0);
+  const staff = m.filter((x) => !x.isOwner && x.id !== U.mgrA2.id && x.roleName !== 'Manager');
+  assert.ok(m.findIndex((x) => x.id === U.mgrA2.id) < m.findIndex((x) => x.id === U.staffA.id), 'managers before staff');
+  assert.deepStrictEqual(staff.map((x) => x.name), [...staff.map((x) => x.name)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  assert.strictEqual(m.filter((x) => x.isMe).length, 1); assert.strictEqual(m.find((x) => x.isMe).id, U.staffA.id);
+  assert.ok(m.every((x) => typeof x.roleName === 'string' && x.roleName.length > 0)); assert.ok(mgrIdx.length >= 1);
+});
+
+test('TM-3 members: other restaurant never listed, deactivated users vanish, no sensitive fields', async (tc) => {
+  if (skip(tc)) return;
+  const a = await t.call(U.staffA.token, 'GET', '/api/team/members');
+  const ids = a.body.members.map((x) => x.id);
+  assert.ok(!ids.includes(U.staffB.id) && !ids.includes(t.B.uid), 'no member of restaurant B');
+  const b = await t.call(U.staffB.token, 'GET', '/api/team/members');
+  assert.ok(!b.body.members.some((x) => ids.includes(x.id)), 'B sees only B');
+  // count matches the summary the list row shows
+  assert.strictEqual((await t.call(U.staffA.token, 'GET', '/api/team/summary')).body.members, a.body.members.length);
+  for (const x of a.body.members) assert.deepStrictEqual(Object.keys(x).sort(), ['id', 'isMe', 'isOwner', 'name', 'roleName']);
+  const raw = JSON.stringify(a.body);
+  for (const bad of ['username', 'password', 'hash', 'pin', 'email', 'last_login', 'lastLogin', '@alpha', 'token']) assert.ok(!raw.toLowerCase().includes(bad.toLowerCase()), 'no ' + bad);
+  await t.db.query(`UPDATE users SET is_active = FALSE WHERE id = $1`, [U.staffA2.id]);
+  const c = await t.call(U.staffA.token, 'GET', '/api/team/members');
+  assert.ok(!c.body.members.some((x) => x.id === U.staffA2.id), 'deactivated user not listed');
+  await t.db.query(`UPDATE users SET is_active = TRUE WHERE id = $1`, [U.staffA2.id]);
+  await t.db.query(`UPDATE users SET name = $1 WHERE id = $2`, ['<script>alert(1)</script> "Q\'', U.staffA2.id]);
+  const d = await t.call(U.staffA.token, 'GET', '/api/team/members');
+  assert.ok(d.body.members.some((x) => x.name === '<script>alert(1)</script> "Q\''), 'hostile name is returned as plain data (the client renders text only)');
+  await t.db.query(`UPDATE users SET name = 'Sue Staff' WHERE id = $1`, [U.staffA2.id]);
+});

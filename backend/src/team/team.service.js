@@ -28,6 +28,20 @@ async function members(rid) {
   return r.rows[0].n;
 }
 
+// The people who can read the Team chat: active members of THIS restaurant. Display name, role label and flags only
+// (never username, PIN, hash, email or last login). Owner first, then managers, then everyone else A-Z.
+async function memberList(rid, me) {
+  const r = await query(`SELECT u.id, u.name, u.is_owner, u.role, ro.name AS role_name
+    FROM users u LEFT JOIN roles ro ON ro.id = u.role_id
+    WHERE u.restaurant_id = $1 AND u.is_active = TRUE AND u.is_deleted = FALSE
+    ORDER BY u.is_owner DESC, (u.role = 'manager') DESC, LOWER(u.name) ASC, u.id ASC`, [rid]);
+  return r.rows.map((x) => ({
+    id: x.id, name: x.name || 'Member',
+    roleName: x.role_name || (x.role === 'manager' ? 'Manager' : 'Staff'),
+    isOwner: x.is_owner === true, isMe: x.id === me
+  }));
+}
+
 async function list(rid, me, beforeId) {
   let params = [rid, PAGE + 1], cond = '';
   if (beforeId !== undefined && beforeId !== null && beforeId !== '') {
@@ -85,4 +99,4 @@ async function summary(rid, me) {
   return { unread: n, members: mem, last: l ? { preview: l.deleted_at ? 'Message removed' : String(l.body).replace(/\s+/g, ' ').slice(0, 90), userName: l.user_name || 'Former member', at: l.created_at } : null };
 }
 
-module.exports = { list, post, remove, markRead, unread, summary, members, cleanBody, MAX_LEN, PAGE };
+module.exports = { memberList, list, post, remove, markRead, unread, summary, members, cleanBody, MAX_LEN, PAGE };
