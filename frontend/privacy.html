@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
 <link rel="preload" href="/lp/fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/lp/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/lp/css/landing.css?v=e4c503ff">
+<link rel="stylesheet" href="/lp/css/landing.css?v=5365ab86">
 </head>
 <body>
 <a class="lp-skip" href="#main">Skip to content</a>
@@ -24,17 +24,21 @@
     <a class="lp-wordmark" href="/" aria-label="Stock Counter, home">Stock Counter</a>
     <nav class="lp-nav-links" aria-label="Main"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></nav>
     <div class="lp-nav-actions">
-      <a class="lp-signin" href="/app" data-lp-signin>Sign in</a>
+      <a class="lp-signin" href="/app" data-lp-signin>Log in</a>
       <a class="lp-btn lp-btn-gold lp-btn-sm" href="/#pricing" data-lp-trial>Start free trial</a>
     </div>
-    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><span class="lp-bars" aria-hidden="true"><i></i><i></i><i></i></span></button>
   </div>
-  <nav class="lp-menu" id="lpMenu" aria-label="Menu">
-    <a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a>
-    <a href="/app" data-lp-signin>Sign in</a>
-    <a class="lp-btn lp-btn-gold" href="/#pricing" data-lp-trial>Start free trial</a>
-  </nav>
 </header>
+<div class="lp-menu" id="lpMenu" role="dialog" aria-modal="true" aria-label="Menu">
+  <div class="lp-menu-scroll">
+    <nav class="lp-menu-links" aria-label="Menu"><a href="/#how-it-works" style="--i:0">How it works</a><a href="/#features" style="--i:1">Features</a><a href="/#pricing" style="--i:2">Pricing</a><a href="/#faq" style="--i:3">FAQ</a></nav>
+    <div class="lp-menu-foot">
+      <div class="lp-menu-btns"><a class="lp-btn lp-btn-gold" href="/#pricing" data-lp-trial>Start free trial</a><a class="lp-btn lp-btn-outline" href="/app" data-lp-signin>Log in</a></div>
+      <p class="lp-menu-note">Free during early access. No card needed.</p>
+    </div>
+  </div>
+</div>
 <div class="lp-draft" role="note">Draft - to be reviewed before launch</div>
 <main id="main" class="lp-legal lp-light"><div class="lp-wrap"><h1>Privacy</h1>
 <p>This is a plain placeholder. It has not been reviewed by a lawyer and makes no legal promises.</p>
@@ -46,10 +50,10 @@
 <footer class="lp-footer">
   <div class="lp-wrap lp-footer-row">
     <a class="lp-wordmark" href="/">Stock Counter</a>
-    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Sign in</a></nav>
+    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Log in</a></nav>
     <small>Made in Finland.</small>
   </div>
 </footer>
-<script src="/lp/js/landing.js?v=e5026627" defer></script>
+<script src="/lp/js/landing.js?v=91517777" defer></script>
 </body>
 </html>

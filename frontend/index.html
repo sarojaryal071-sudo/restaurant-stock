@@ -27,7 +27,7 @@
 <meta name="twitter:description" content="Count stock on your phone, match POS sales to your items and track cocktail recipes with real serving sizes. Free during early access.">
 <meta name="twitter:image" content="https://stockcounter.example/lp/img/og-image.png">
 <link rel="preload" as="image" href="/lp/img/04-sales-overview-desktop-dark-1x.webp" imagesrcset="/lp/img/04-sales-overview-desktop-dark-1x.webp 800w, /lp/img/04-sales-overview-desktop-dark.webp 1600w" imagesizes="(max-width: 899px) 92vw, 640px" fetchpriority="high">
-<link rel="stylesheet" href="/lp/css/landing.css?v=e4c503ff">
+<link rel="stylesheet" href="/lp/css/landing.css?v=5365ab86">
 </head>
 <body>
 <a class="lp-skip" href="#main">Skip to content</a>
@@ -36,17 +36,21 @@
     <a class="lp-wordmark" href="/" aria-label="Stock Counter, home">Stock Counter</a>
     <nav class="lp-nav-links" aria-label="Main"><a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
     <div class="lp-nav-actions">
-      <a class="lp-signin" href="/app" data-lp-signin>Sign in</a>
+      <a class="lp-signin" href="/app" data-lp-signin>Log in</a>
       <a class="lp-btn lp-btn-gold lp-btn-sm" href="#pricing" data-lp-trial>Start free trial</a>
     </div>
-    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><span class="lp-bars" aria-hidden="true"><i></i><i></i><i></i></span></button>
   </div>
-  <nav class="lp-menu" id="lpMenu" aria-label="Menu">
-    <a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
-    <a href="/app" data-lp-signin>Sign in</a>
-    <a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a>
-  </nav>
 </header>
+<div class="lp-menu" id="lpMenu" role="dialog" aria-modal="true" aria-label="Menu">
+  <div class="lp-menu-scroll">
+    <nav class="lp-menu-links" aria-label="Menu"><a href="#how-it-works" style="--i:0">How it works</a><a href="#features" style="--i:1">Features</a><a href="#pricing" style="--i:2">Pricing</a><a href="#faq" style="--i:3">FAQ</a></nav>
+    <div class="lp-menu-foot">
+      <div class="lp-menu-btns"><a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a><a class="lp-btn lp-btn-outline" href="/app" data-lp-signin>Log in</a></div>
+      <p class="lp-menu-note">Free during early access. No card needed.</p>
+    </div>
+  </div>
+</div>
 <main id="main">
 <section class="lp-hero lp-dark" aria-labelledby="lpHeroTitle">
   <div class="lp-wrap lp-hero-grid">
@@ -54,7 +58,7 @@
       <p class="lp-eyebrow">For bars and restaurants</p>
       <h1 class="lp-h1" id="lpHeroTitle">Every bottle accounted for.</h1>
       <p class="lp-lead">Count your stock, import your POS sales, and see exactly where bottles went. Made for bars, wine lists and cocktails.</p>
-      <div class="lp-hero-actions"><a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a><a class="lp-btn lp-btn-outline" href="#how-it-works">See how it works</a></div>
+      <div class="lp-hero-actions"><a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a><a class="lp-btn lp-btn-outline" href="/app" data-lp-signin>Log in</a></div>
       <p class="lp-hero-note">Free during early access. No card needed.</p>
     </div>
     <div class="lp-hero-visual">
@@ -151,10 +155,10 @@
 <footer class="lp-footer">
   <div class="lp-wrap lp-footer-row">
     <a class="lp-wordmark" href="/">Stock Counter</a>
-    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Sign in</a></nav>
+    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Log in</a></nav>
     <small>Made in Finland.</small>
   </div>
 </footer>
-<script src="/lp/js/landing.js?v=e5026627" defer></script>
+<script src="/lp/js/landing.js?v=91517777" defer></script>
 </body>
 </html>
