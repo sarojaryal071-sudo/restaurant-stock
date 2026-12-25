@@ -53,6 +53,9 @@ async function previewUsername(restaurantId, name) {
 
 // Only a Manager (the system role) may create, change, remove or assign Managers. Otherwise anyone who was given the "staff" switches
 // could reset the owner's PIN or promote an accomplice, which is a full takeover of the restaurant account.
+// The owner account is untouchable from inside the restaurant: no edit, deactivation, demotion, PIN reset or deletion by anyone else.
+// (Ownership moves only through the platform admin's "Transfer ownership"; the owner changes their own PIN in My account.)
+const OWNER_PROTECTED = { code: 'OWNER_PROTECTED', error: 'This is the owner account and cannot be changed here.' };
 const NOT_MANAGER = { code: 'FORBIDDEN', error: 'Only a Manager can change a Manager account.' };
 
 async function createStaff(restaurantId, name, pin, roleId, actorIsManager = false) {
@@ -72,6 +75,7 @@ async function updateStaff(restaurantId, userId, updates, currentUserId, actorIs
   const staff = await repository.getStaffById(userId, restaurantId);
   if (!staff) throw { code: 'NOT_FOUND', error: 'Staff member not found.' };
 
+  if (staff.is_owner) throw OWNER_PROTECTED;
   if (userId === currentUserId) {
     throw { code: 'FORBIDDEN', error: 'You cannot edit your own account.' };
   }
@@ -100,6 +104,7 @@ async function updateStaff(restaurantId, userId, updates, currentUserId, actorIs
   if (updates.pin !== undefined) {
     const cleanedPin = validatePin(updates.pin);
     fields.password_hash = await hashPin(cleanedPin);
+    fields.must_change_pin = true;   // a PIN set by someone else is temporary: the person chooses their own at next sign-in
   }
 
   if (updates.is_active !== undefined) {
@@ -125,13 +130,14 @@ async function deleteStaff(restaurantId, userId, currentUserId, actorIsManager =
   const { transaction } = require('../../database');
   return transaction(async (tx) => {
     const found = await tx(
-      `SELECT u.id, u.name, u.is_active, u.is_deleted, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+      `SELECT u.id, u.name, u.is_active, u.is_deleted, u.is_owner, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM users u LEFT JOIN roles r ON r.id = u.role_id
        WHERE u.id = $1 AND u.restaurant_id = $2 FOR UPDATE OF u`,
       [userId, restaurantId]
     );
     const u = found.rows[0];
     if (!u || u.is_deleted) throw { code: 'NOT_FOUND', error: 'Staff member not found.' };
+    if (u.is_owner) throw OWNER_PROTECTED;
     if (userId === currentUserId) throw { code: 'FORBIDDEN', error: 'You cannot delete your own account.' };
     if (u.role_is_system && !actorIsManager) throw NOT_MANAGER;
     if (u.role_is_system && u.is_active) {

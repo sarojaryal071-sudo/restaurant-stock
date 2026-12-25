@@ -49,6 +49,8 @@ function permFor(method, p) {
     const c = isPlat ? await t.call(t.A.token, r.method, fill(r.path), {}) : null;
     let perm = permFor(r.method, r.path);
     if (!isPlat && !r.path.startsWith('/api/support')) perm = seen || (isPublic ? 'none' : (b.body && b.body.ok === true ? 'any signed-in user' : skipLive ? 'any signed-in user' : '?'));
+    if (/^\/api\/(account|team)\//.test(r.path)) perm = 'any signed-in active member (own data / own restaurant; no switch)';
+    if (/^\/api\/support\//.test(r.path)) perm = 'owner only (users.is_owner, no switch)';
     if (r.path === '/api') perm = 'per action (table below)';
     rows.push({ ...r, perm, auth: isPlat ? 'platform session' : isPublic ? 'none (public)' : 'restaurant session', anon: state(a), bare: isPlat ? 'n/a' : skipLive ? 'n/a (acts on own session)' : state(b), mgrOnPlatform: isPlat ? state(c) : 'n/a' });
   }

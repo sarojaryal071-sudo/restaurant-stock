@@ -102,13 +102,13 @@ if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
 // -------------------------------------------------------------------
 // Session helpers
 // -------------------------------------------------------------------
-async function createSession(userId, restaurantId) {
+async function createSession(userId, restaurantId, userAgent) {
   const token = uuidv4();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   await query(
-    `INSERT INTO sessions (id, user_id, restaurant_id, token, created_at, expires_at, last_activity_at)
-     VALUES ($1, $2, $3, $4, NOW(), $5, NOW())`,
-    [uuidv4(), userId, restaurantId, token, expiresAt]
+    `INSERT INTO sessions (id, user_id, restaurant_id, token, created_at, expires_at, last_activity_at, device_label)
+     VALUES ($1, $2, $3, $4, NOW(), $5, NOW(), $6)`,
+    [uuidv4(), userId, restaurantId, token, expiresAt, userAgent === undefined ? null : require('./src/account/device').label(userAgent)]
   );
   return token;
 }
@@ -189,7 +189,7 @@ async function login(req, res) {
     return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again in ' + Math.max(1, Math.ceil(wait / 60)) + ' minute(s).' });
   }
   const candidates = await query(
-      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin, u.password_hash,
+      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin, u.password_hash, u.is_owner, u.theme,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM users u
        LEFT JOIN roles r ON r.id = u.role_id
@@ -231,7 +231,7 @@ async function login(req, res) {
   const [restaurant, permissions, token] = await Promise.all([
     getRestaurant(user.restaurant_id),
     resolvePermissions(user.restaurant_id, user.role_id, user.role_is_system, role),
-    createSession(user.id, user.restaurant_id)
+    createSession(user.id, user.restaurant_id, req.headers['user-agent'])
   ]);
   if (!restaurant) return res.json({ ok: false, code: 'SERVER_ERROR', error: 'Restaurant not found.' });
 
@@ -250,11 +250,11 @@ async function login(req, res) {
   return res.json({
     ok: true,
     token,
-          user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName },
+          user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName, isOwner: user.is_owner === true, theme: user.theme || null },
     permissions,
     restaurant,
     ...(user.must_change_pin ? { mustChangePin: true } : {}),
-    ...(await require('./src/support/extras').forSession(user.restaurant_id, permissions))
+    ...(await require('./src/support/extras').forSession(user.restaurant_id, user.is_owner === true))
   });
 }
 
@@ -299,6 +299,9 @@ async function getRequireAuthSetting() {
   return value;
 }
 
+// While a temporary PIN is active only these calls work: choosing a new PIN, reading who I am, signing out.
+const PIN_CHANGE_OK = new Set(['/api/change-pin', '/api/account/change-pin', '/api/account/me', '/api/logout']);
+
 async function requireAuth(req, res, next) {
   const requireAuthSetting = await getRequireAuthSetting();
 
@@ -330,12 +333,13 @@ async function requireAuth(req, res, next) {
   if (session && isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); session = null; }
 
   if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
-    const liveRes = await query(`SELECT is_active, role_id, must_change_pin FROM users WHERE id = $1`, [session.userId]);
+    const liveRes = await query(`SELECT is_active, role_id, must_change_pin, is_owner FROM users WHERE id = $1`, [session.userId]);
     if (liveRes.rows.length === 0 || !liveRes.rows[0].is_active) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
     mustChangePin = liveRes.rows[0].must_change_pin === true;
+    session.isOwner = liveRes.rows[0].is_owner === true;   // ownership transfers apply immediately
     // A role change made on another server instance is picked up here.
     if ((liveRes.rows[0].role_id || null) !== (session.roleId || null)) {
       sessionCache.delete(token);
@@ -344,7 +348,7 @@ async function requireAuth(req, res, next) {
   }
   if (!session || (now - session.cachedAt) >= CACHE_TTL_MS) {
     const result = await query(
-      `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id, u.must_change_pin,
+      `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id, u.must_change_pin, u.is_owner,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -368,14 +372,14 @@ async function requireAuth(req, res, next) {
       userId: row.user_id, restaurantId: row.restaurant_id,
       role: isMgr ? 'manager' : 'staff',
       roleId: row.role_id || null, roleName: row.role_name || (isMgr ? 'Manager' : 'Staff'),
-      roleIsSystem: isMgr, cachedAt: now, lastActivityMs: lastMs
+      roleIsSystem: isMgr, isOwner: row.is_owner === true, cachedAt: now, lastActivityMs: lastMs
     };
     sessionCache.set(token, session);
   }
   if (isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); return expired(res); }
 
   // A temporary PIN (set by the platform admin) must be replaced before anything else works.
-  if (mustChangePin && String(req.originalUrl || '').split('?')[0] !== '/api/change-pin') {
+  if (mustChangePin && !PIN_CHANGE_OK.has(String(req.originalUrl || '').split('?')[0])) {
     return res.json({ ok: false, code: 'PIN_CHANGE_REQUIRED', error: 'Choose a new PIN to continue.' });
   }
 
@@ -390,6 +394,7 @@ async function requireAuth(req, res, next) {
     role: session.role,
     roleId: session.roleId,
     roleName: session.roleName,
+    isOwner: session.isOwner === true,
     permissions
   };
   next();
@@ -398,8 +403,8 @@ async function requireAuth(req, res, next) {
 // POST /api/change-pin  { currentPin, newPin }  (requireAuth; also the only call allowed while a PIN change is required)
 async function changePin(req, res) {
   const { currentPin, newPin } = req.body || {};
-  const { assertPin } = require('./src/pin');
-  try { assertPin(newPin); } catch (e) { return res.json({ ok: false, ...e }); }
+  const { assertStrongPin } = require('./src/pin');
+  try { assertStrongPin(newPin); } catch (e) { return res.json({ ok: false, ...e }); }
   if (!req.auth.userId) return res.json({ ok: false, code: 'FORBIDDEN', error: 'Not available.' });
   if (String(newPin) === String(currentPin)) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Choose a PIN different from the current one.' });
   const { verifyPin, hashPinSecure } = require('./src/pinHash');

@@ -86,6 +86,18 @@ Tools used (all offline): `node --test` with the project's own harness, `npm aud
 - No inline handlers, `javascript:` URLs or third-party scripts/fonts (SEC-G1); no service worker (SEC-G2); sign-out clears token, permissions, restaurant snapshot, caches (SEC-G3 + browser run: after sign-out only `sc_returning` remains and the old token is dead server-side); shared-tablet sign-in as another restaurant showed none of the previous data.
 - Landing: mailto and config values are static; query parameters are never rendered.
 
+## Owner, team chat and My account (change set, part B)
+
+| Area | Rule | Tests |
+|---|---|---|
+| Owner | `users.is_owner`, exactly one per restaurant (partial unique index). Backfill picks the earliest-created active Manager. Nobody inside the restaurant can edit, demote, deactivate, reset the PIN of or delete the owner (`OWNER_PROTECTED`); the owner changes their own PIN in My account. Ownership moves only through the platform admin's "Transfer ownership" (`restaurants.transfer`, super_admin only, audited `OWNER_TRANSFERRED`, sessions kept). | OWN-1 to OWN-3 |
+| Support | Creating tickets, replying, listing, unread counts and the support socket rooms are owner-only, decided by `users.is_owner` on the server. The old `support.use` switch is hidden from the permission UI and ignored (stored role data stays valid). | OWN-4, support tests |
+| Team chat | `/api/team/*`: any signed-in active member of the restaurant; tenant and user from the session only; text stored verbatim (control characters stripped), 2000 characters, 20 messages a minute per user, soft delete (author or owner) with the text blanked, audit of deletes without content, socket room `team:<restaurantId>` joined only after a validated restaurant session (platform sockets never join), events carry ids only. No platform route, export or audit payload reads these tables. | TEAM-1 to TEAM-9 |
+| My account | `/api/account/*`: own account only (no id parameters). Change PIN with stronger rules (no repeats, no runs, not the current PIN), sessions listed by device label only (the raw user agent is never stored or shown), sign out other devices, last 30 own audit entries, access summary, per-user theme. | ACC-1 to ACC-6 |
+| Manager tools | A PIN set by someone else is temporary (`must_change_pin`): until the person chooses their own, every route except change-PIN, reading the profile and sign-out answers `PIN_CHANGE_REQUIRED`. `POST /api/staff/:id/unlock` clears the sign-in lock (`staff.edit`, audited); the owner account only by the owner or the platform admin. | MGR-1 to MGR-3 |
+
+New data: `users.is_owner`, `users.theme`, `sessions.device_label`, tables `team_messages` and `team_reads` (all additive). No new environment variables.
+
 ## Round 2 (residual risks closed)
 
 | # | Change | Commit | Tests |

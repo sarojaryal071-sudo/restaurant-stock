@@ -51,7 +51,7 @@ async function detail(id) {
   const full = await query(`SELECT currency, pos_type, internal_note, phone, address FROM restaurants WHERE id = $1`, [row.id]);
   const owner = await query(
     `SELECT u.username, u.is_active FROM users u JOIN roles ro ON ro.id = u.role_id
-     WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_deleted = FALSE ORDER BY u.created_at LIMIT 1`, [row.id]);
+     WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_deleted = FALSE ORDER BY u.is_owner DESC, u.created_at LIMIT 1`, [row.id]);
   const settings = await require('../settings/settings.service').getAllSettings(row.id);
   if (settings.posIntegration) settings.posIntegration = { provider: settings.posIntegration.provider, status: settings.posIntegration.status };
   const counts = await query(
@@ -121,7 +121,7 @@ async function create(b) {
       }
     }
     await tx(
-      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id, must_change_pin) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6,TRUE)`,
+      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id, must_change_pin, is_owner) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6,TRUE,TRUE)`,
       [uid, ownerName, username, rid, await pinHash(pin), mgr]);
     if (preset && preset.date_format && preset.date_format !== 'auto') {
       await tx(`INSERT INTO restaurant_settings (id, restaurant_id, key, value) VALUES (gen_random_uuid(), $1, 'salesReport', $2::jsonb)`,
@@ -184,7 +184,7 @@ async function reactivate(id) {
 async function ownerOf(rid) {
   const r = await query(
     `SELECT u.id, u.username FROM users u JOIN roles ro ON ro.id = u.role_id
-     WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_deleted = FALSE ORDER BY u.created_at LIMIT 1`, [rid]);
+     WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_deleted = FALSE ORDER BY u.is_owner DESC, u.created_at LIMIT 1`, [rid]);
   return r.rows[0] || null;
 }
 async function resetOwnerPin(id) {
@@ -206,6 +206,32 @@ async function unlockOwner(id) {
   if (!owner) fail('NOT_FOUND', 'This restaurant has no owner account.');
   await query(`UPDATE users SET is_active = TRUE WHERE id = $1 AND restaurant_id = $2`, [owner.id, row.id]);
   return { restaurant: row, username: owner.username };
+}
+
+// Transfer ownership to another ACTIVE Manager of the same restaurant. Only flags change: nobody is signed out, no PIN changes.
+async function managersOf(id) {
+  const row = await getRow(id);
+  if (!row) fail('NOT_FOUND', 'Restaurant not found.');
+  const r = await query(
+    `SELECT u.id, u.name, u.username, u.is_owner FROM users u JOIN roles ro ON ro.id = u.role_id
+     WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_active = TRUE AND u.is_deleted = FALSE ORDER BY u.is_owner DESC, u.name`, [row.id]);
+  return r.rows.map((u) => ({ id: u.id, name: u.name, username: u.username, isOwner: u.is_owner === true }));
+}
+async function transferOwnership(id, newOwnerId) {
+  const row = await getRow(id);
+  if (!row) fail('NOT_FOUND', 'Restaurant not found.');
+  if (typeof newOwnerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(newOwnerId)) fail('VALIDATION_ERROR', 'Choose an active Manager.');
+  return transaction(async (tx) => {
+    const t = await tx(
+      `SELECT u.id, u.username, u.is_owner FROM users u JOIN roles ro ON ro.id = u.role_id
+       WHERE u.id = $1 AND u.restaurant_id = $2 AND ro.is_system = TRUE AND u.is_active = TRUE AND u.is_deleted = FALSE FOR UPDATE OF u`, [newOwnerId, row.id]);
+    if (!t.rows[0]) fail('VALIDATION_ERROR', 'Choose an active Manager of this restaurant.');
+    if (t.rows[0].is_owner) fail('VALIDATION_ERROR', 'That person is already the owner.');
+    const prev = await tx(`SELECT id, username FROM users WHERE restaurant_id = $1 AND is_owner = TRUE FOR UPDATE`, [row.id]);
+    await tx(`UPDATE users SET is_owner = FALSE WHERE restaurant_id = $1 AND is_owner = TRUE`, [row.id]);
+    await tx(`UPDATE users SET is_owner = TRUE WHERE id = $1`, [t.rows[0].id]);
+    return { restaurant: row, from: prev.rows[0] ? prev.rows[0].username : null, to: t.rows[0].username, ids: [t.rows[0].id].concat(prev.rows.map((p) => p.id)) };
+  }).then((r) => { r.ids.forEach((u) => auth.clearSessionsForUser(u)); return r; });
 }
 
 // ---- country presets
@@ -250,4 +276,4 @@ async function auditList(q = {}) {
   return { rows: r.rows, actions: actions.rows.map(x => x.action) };
 }
 
-module.exports = { list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, listPresets, savePreset, deletePreset, auditList, getRow, shape };
+module.exports = { list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, managersOf, transferOwnership, listPresets, savePreset, deletePreset, auditList, getRow, shape };

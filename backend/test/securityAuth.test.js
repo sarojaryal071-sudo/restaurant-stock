@@ -117,14 +117,14 @@ test('SEC-A9 changing a PIN signs out the other devices but keeps this one', asy
   if (!t) return tc.skip('no Postgres');
   const mine = await t.auth.createSession(t.A.uid, t.A.rid);
   const stolen = await t.auth.createSession(t.A.uid, t.A.rid);
-  const r = await t.call(mine, 'POST', '/api/change-pin', { currentPin: '1234', newPin: '5678' });
+  const r = await t.call(mine, 'POST', '/api/change-pin', { currentPin: '1234', newPin: '5937' });
   assert.strictEqual(r.ok, true, JSON.stringify(r.body));
   t.auth.clearAllAuthCaches();
   assert.strictEqual((await t.call(stolen, 'GET', '/api/staff')).ok, false, 'old session revoked');
   assert.strictEqual((await t.call(mine, 'GET', '/api/staff')).ok, true, 'current session kept');
   // wrong current PIN is refused and throttled
-  for (let i = 0; i < 6; i++) await t.call(mine, 'POST', '/api/change-pin', { currentPin: '0000', newPin: '1111' });
-  assert.strictEqual((await t.call(mine, 'POST', '/api/change-pin', { currentPin: '5678', newPin: '1234' })).status, 429);
+  for (let i = 0; i < 6; i++) await t.call(mine, 'POST', '/api/change-pin', { currentPin: '0000', newPin: '2846' });
+  assert.strictEqual((await t.call(mine, 'POST', '/api/change-pin', { currentPin: '5937', newPin: '8264' })).status, 429);
 });
 
 test('SEC-D1 security headers on every API answer, no stack/SQL in errors, no X-Powered-By', async (tc) => {
@@ -183,7 +183,7 @@ test('SEC-F1 staff escalation: a non-manager with staff permission cannot create
   const before = await pwOf('owner@alpha');
 
   const reset = await t.call(hrTok, 'PATCH', '/api/staff/' + t.A.uid, { pin: '1111' });
-  assert.strictEqual(reset.ok, false); assert.strictEqual(reset.body.code, 'FORBIDDEN');
+  assert.strictEqual(reset.ok, false); assert.ok(['FORBIDDEN', 'OWNER_PROTECTED'].includes(reset.body.code), reset.body.code);
   const promote = await t.call(hrTok, 'PATCH', '/api/staff/' + hr.body.user.id, { roleId: mgrRole });
   assert.strictEqual(promote.ok, false);
   const create = await t.call(hrTok, 'POST', '/api/staff', { name: 'Evil Mgr', pin: '1357', roleId: mgrRole });

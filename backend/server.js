@@ -75,7 +75,7 @@ app.get('/api/health', async (req, res) => {
       const session = await validateSession(token);
       if (session) {
         const userRes = await pool.query(
-          `SELECT u.id, u.name, u.username, u.role, u.role_id, u.must_change_pin, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+          `SELECT u.id, u.name, u.username, u.role, u.role_id, u.must_change_pin, u.is_owner, u.theme, r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
            FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`, [session.userId]);
         const user = userRes.rows[0] || null;
         if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
@@ -87,11 +87,11 @@ app.get('/api/health', async (req, res) => {
         return res.json({
           ok: true,
           initialized: true,
-          user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
+          user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, isOwner: user.is_owner === true, theme: user.theme || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
           permissions,
           ...(user && user.must_change_pin ? { mustChangePin: true } : {}),
-          ...(await require('./src/support/extras').forSession(session.restaurantId, permissions))
+          ...(await require('./src/support/extras').forSession(session.restaurantId, !!(user && user.is_owner)))
         });
       } else {
         return res.json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
@@ -127,6 +127,10 @@ app.get('/api/getConfig', async (req, res) => {
 // Auth routes (no action parameter)
 // ---------------------------------------------------------------
 app.post('/api/login', login);
+
+// My account and the restaurant's own team chat: any signed-in active member, own restaurant only (no platform code path reaches them).
+app.use('/api/account', require('./src/account/account.routes'));
+app.use('/api/team', require('./src/team/team.routes'));
 
 // Platform admin (dormant: with PLATFORM_ADMIN_ENABLED not "true" no platform route exists at all).
 if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
@@ -633,6 +637,12 @@ const rolesActions = require('./src/roles/roles.actions');
  ['put', '/api/roles/:id/permissions', 'savePermissions']].forEach(([method, route, fn]) => {
   app[method](route, (req, res) => {
     requireAuth(req, res, () => requirePermission('settings', 'manage')(req, res, () => rolesActions[fn](req, res)));
+  });
+});
+
+app.post('/api/staff/:id/unlock', (req, res) => {
+  requireAuth(req, res, () => {
+    requirePermission('staff', 'edit')(req, res, () => staffActions.unlock(req, res));
   });
 });
 

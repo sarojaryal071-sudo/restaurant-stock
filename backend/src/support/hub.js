@@ -39,18 +39,16 @@ async function identify(auth, headers) {
     if (Date.now() - new Date(row.last_activity_at).getTime() > idleMs()) return null;
     return { kind: 'platform', adminId: row.id, token };
   }
-  const { validateSession, resolvePermissions } = require('../../auth');
+  const { validateSession } = require('../../auth');
   const s = await validateSession(token, true);
   if (!s) return null;
   const u = await query(
-    `SELECT u.role, u.role_id, u.is_active, COALESCE(r.is_system, FALSE) AS sys, rest.status
-     FROM users u LEFT JOIN roles r ON r.id = u.role_id JOIN restaurants rest ON rest.id = u.restaurant_id WHERE u.id = $1`, [s.userId]);
+    `SELECT u.is_active, u.is_owner, u.restaurant_id, rest.status
+     FROM users u JOIN restaurants rest ON rest.id = u.restaurant_id WHERE u.id = $1`, [s.userId]);
   const row = u.rows[0];
-  if (!row || !row.is_active || row.status === 'suspended') return null;
-  const isMgr = row.role_id ? row.sys === true : row.role === 'manager';
-  const perms = await resolvePermissions(s.restaurantId, row.role_id, row.sys, isMgr ? 'manager' : 'staff');
-  if (!perms.support || perms.support.use !== true) return null;
-  return { kind: 'restaurant', userId: s.userId, restaurantId: s.restaurantId, token };
+  if (!row || !row.is_active || row.status === 'suspended' || row.restaurant_id !== s.restaurantId) return null;
+  // Any active member may connect (team chat). Platform support rooms are for the owner only, decided by users.is_owner.
+  return { kind: 'restaurant', userId: s.userId, restaurantId: s.restaurantId, isOwner: row.is_owner === true, token };
 }
 
 function adminOnline() { return adminSockets.size > 0; }
@@ -86,8 +84,11 @@ function attach(httpServer, opts = {}) {
     if (who.kind === 'platform') {
       socket.join('admins'); adminSockets.add(socket); announcePresence();
     } else {
-      socket.join('restaurant:' + who.restaurantId);
-      socket.emit('support:presence', { online: adminOnline() });
+      socket.join('team:' + who.restaurantId);   // the restaurant's own team chat room: validated active member of THIS restaurant only
+      if (who.isOwner) {                         // platform support is owner-only
+        socket.join('restaurant:' + who.restaurantId);
+        socket.emit('support:presence', { online: adminOnline() });
+      }
     }
     // The only client-to-server event: open a ticket's live thread. One ownership query per join, rate limited.
     socket.on('ticket:join', async (id, ack) => {
@@ -96,7 +97,7 @@ function attach(httpServer, opts = {}) {
         if (!isUuid(id) || limited('sock-join:' + key, 30, 60 * 1000)) return reply({ ok: false });
         const r = await query(`SELECT restaurant_id FROM support_tickets WHERE id = $1`, [id]);
         const t = r.rows[0];
-        if (!t || (who.kind === 'restaurant' && t.restaurant_id !== who.restaurantId)) return reply({ ok: false });
+        if (!t || (who.kind === 'restaurant' && (!who.isOwner || t.restaurant_id !== who.restaurantId))) return reply({ ok: false });
         socket.join('ticket:' + id);
         reply({ ok: true });
       } catch (e) { reply({ ok: false }); }
@@ -122,6 +123,8 @@ function publicMessage(ticketId, restaurantId, from) {
   io.to('restaurant:' + restaurantId).emit('support:unread', { ticketId });
   ticketChanged(ticketId, restaurantId, { from });
 }
+// Team chat pushes (ids only). Only sockets that joined team:<id> after a validated restaurant session receive them; platform sockets never join.
+function teamEvent(restaurantId, name, payload) { if (io) io.to('team:' + restaurantId).emit(name, payload); }
 function internalNote(ticketId, restaurantId) { ticketChanged(ticketId, restaurantId, { from: 'internal_note' }); }
 // An HTTP request from this token counts as activity, so its sockets live as long as the session does.
 function bump(token) { const set = byToken.get(sha(token)); if (set) set.forEach(arm); }
@@ -130,4 +133,4 @@ function disconnectAdmin(adminId) { if (io) for (const s of io.sockets.sockets.v
 function disconnectRestaurant(restaurantId) { if (io) io.in('restaurant:' + restaurantId).disconnectSockets(true); }
 function close() { if (io) { io.close(); io = null; byToken.clear(); adminSockets.clear(); } }
 
-module.exports = { attach, ticketChanged, publicMessage, internalNote, bump, disconnectToken, disconnectAdmin, disconnectRestaurant, adminOnline, close, _rooms: () => io && io.sockets.adapter.rooms };
+module.exports = { attach, teamEvent, ticketChanged, publicMessage, internalNote, bump, disconnectToken, disconnectAdmin, disconnectRestaurant, adminOnline, close, _rooms: () => io && io.sockets.adapter.rooms };

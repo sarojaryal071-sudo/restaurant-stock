@@ -1020,7 +1020,6 @@ async function runMigrations() {
     const platformOn = process.env.PLATFORM_ADMIN_ENABLED === 'true';
     await tx(`INSERT INTO permission_definitions (module, permission, label, description, sort_order, enabled)
               VALUES ('support', 'use', 'Help and feedback', 'Ability to contact support and read replies', 29, $1) ON CONFLICT (module, permission) DO NOTHING;`, [platformOn]);
-    await tx(`UPDATE permission_definitions SET enabled = $1 WHERE module = 'support' AND permission = 'use' AND enabled <> $1`, [platformOn]);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS recipe_id UUID REFERENCES recipes(id);`);
     await tx(`ALTER TABLE sales_product_mappings ADD COLUMN IF NOT EXISTS unit TEXT;`);
     await tx(`ALTER TABLE sales_product_mappings ALTER COLUMN item_id DROP NOT NULL;`);
@@ -1392,6 +1391,52 @@ async function runMigrations() {
         ('lent_out', 'Lent out', 'decrease', 5.6, TRUE, TRUE)
       ON CONFLICT (value) DO NOTHING;
     `);
+
+    // ---- Part B: owner, team chat, my account (all additive) ----
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE;`);
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme TEXT;`);
+    await tx(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_theme_check') THEN ALTER TABLE users ADD CONSTRAINT users_theme_check CHECK (theme IS NULL OR theme IN ('dark','light')); END IF; END $$;`);
+    await tx(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_label TEXT;`);
+    // Exactly one owner per restaurant (the index only constrains rows flagged as owner).
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS users_one_owner_per_restaurant ON users (restaurant_id) WHERE is_owner = TRUE;`);
+    // Backfill: a restaurant with no owner gets its earliest-created active Manager. The choice is logged (restaurant id and username, nothing else).
+    const needOwner = await tx(`
+      SELECT r.id AS rid FROM restaurants r
+      WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.restaurant_id = r.id AND u.is_owner = TRUE)`);
+    for (const row of needOwner.rows) {
+      const pick = await tx(`
+        SELECT u.id, u.username FROM users u LEFT JOIN roles ro ON ro.id = u.role_id
+        WHERE u.restaurant_id = $1 AND u.is_active = TRUE AND u.is_deleted = FALSE
+          AND (CASE WHEN u.role_id IS NOT NULL THEN COALESCE(ro.is_system, FALSE) ELSE u.role = 'manager' END)
+        ORDER BY u.created_at ASC, u.id ASC LIMIT 1`, [row.rid]);
+      if (pick.rows[0]) {
+        await tx(`UPDATE users SET is_owner = TRUE WHERE id = $1`, [pick.rows[0].id]);
+        console.log(`owner migration: restaurant ${row.rid} -> owner "${pick.rows[0].username}"`);
+      } else {
+        console.log(`owner migration: restaurant ${row.rid} has no active Manager; no owner set`);
+      }
+    }
+    await tx(`
+      CREATE TABLE IF NOT EXISTS team_messages (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id),
+        body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ,
+        deleted_by UUID REFERENCES users(id)
+      );`);
+    await tx(`CREATE INDEX IF NOT EXISTS team_messages_restaurant_idx ON team_messages (restaurant_id, created_at DESC, id DESC);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS team_reads (
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        last_read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, restaurant_id)
+      );`);
+    // Contacting platform support is owner-only now (checked by users.is_owner, never by a switch): the old switch is hidden for good.
+    // Stored role data keeps its value and is simply ignored.
+    await tx(`UPDATE permission_definitions SET enabled = FALSE WHERE module = 'support' AND permission = 'use' AND enabled <> FALSE`);
 
     console.log('Migrations completed successfully.');
   });

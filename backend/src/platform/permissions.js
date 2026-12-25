@@ -13,7 +13,7 @@ const MAP = {
 
 // Every permission that exists (the super_admin list is derived from the routes' own declarations).
 const KNOWN = ['account.self', 'dashboard.view', 'restaurants.view', 'restaurants.support', 'restaurants.manage', 'messages.use',
-  'health.view', 'errors.view', 'audit.view', 'finance.view', 'finance.manage', 'settings.team', 'settings.platform'];
+  'health.view', 'errors.view', 'audit.view', 'restaurants.transfer', 'finance.view', 'finance.manage', 'settings.team', 'settings.platform'];
 
 const can = (role, perm) => { const p = MAP[role]; return !!p && (p.includes(ALL) || p.includes(perm)); };
 const listFor = (role) => (MAP[role] ? (MAP[role].includes(ALL) ? KNOWN.slice() : MAP[role].slice()) : []);

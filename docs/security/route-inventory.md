@@ -12,6 +12,20 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | GET | `/api/health` | none (public) | none | OPEN | OPEN | n/a |
 | GET | `/api/getConfig` | none (public) | none | OPEN | OPEN | n/a |
 | POST | `/api/login` | none (public) | none | refused | refused | n/a |
+| GET | `/api/account/me` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| POST | `/api/account/change-pin` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
+| GET | `/api/account/sessions` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| POST | `/api/account/sign-out-others` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| GET | `/api/account/activity` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| GET | `/api/account/access` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| GET | `/api/account/theme` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| PUT | `/api/account/theme` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
+| GET | `/api/team/messages` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| POST | `/api/team/messages` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
+| DELETE | `/api/team/messages/:id` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
+| POST | `/api/team/read` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| GET | `/api/team/unread` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
+| GET | `/api/team/summary` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
 | POST | `/api/platform-invite/lookup` | none (public) | none | refused | refused | n/a |
 | POST | `/api/platform-invite/accept` | none (public) | none | refused | refused | n/a |
 | GET | `/api/platform/me` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
@@ -24,6 +38,8 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/platform/restaurants/:id/reactivate` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants/:id/reset-owner-pin` | platform session | platform:restaurants.support | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants/:id/unlock` | platform session | platform:restaurants.support | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/restaurants/:id/managers` | platform session | platform:restaurants.transfer | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/restaurants/:id/transfer-ownership` | platform session | platform:restaurants.transfer | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/country-presets` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
 | PUT | `/api/platform/country-presets` | platform session | platform:settings.platform | refused (401) | n/a | refused (401) |
 | DELETE | `/api/platform/country-presets/:code` | platform session | platform:settings.platform | refused (401) | n/a | refused (401) |
@@ -74,11 +90,11 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/platform/finance/expenses` | platform session | platform:finance.manage | refused (401) | n/a | refused (401) |
 | PATCH | `/api/platform/finance/expenses/:id` | platform session | platform:finance.manage | refused (401) | n/a | refused (401) |
 | DELETE | `/api/platform/finance/expenses/:id` | platform session | platform:finance.manage | refused (401) | n/a | refused (401) |
-| GET | `/api/support/tickets` | restaurant session | support.use | refused (401) | refused (403) | n/a |
-| GET | `/api/support/unread` | restaurant session | support.use | refused (401) | refused (403) | n/a |
-| POST | `/api/support/tickets` | restaurant session | support.use | refused (401) | refused (403) | n/a |
-| GET | `/api/support/tickets/:id` | restaurant session | support.use | refused (401) | refused (403) | n/a |
-| POST | `/api/support/tickets/:id/messages` | restaurant session | support.use | refused (401) | refused (403) | n/a |
+| GET | `/api/support/tickets` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
+| GET | `/api/support/unread` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
+| POST | `/api/support/tickets` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
+| GET | `/api/support/tickets/:id` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
+| POST | `/api/support/tickets/:id/messages` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
 | GET | `/api/config` | none (public) | none | OPEN | OPEN | n/a |
 | POST | `/api/logout` | none (public) | none | OPEN | n/a (acts on own session) | n/a |
 | POST | `/api/change-pin` | restaurant session | any signed-in user | refused (401) | n/a (acts on own session) | n/a |
@@ -154,6 +170,7 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | DELETE | `/api/roles/:id` | restaurant session | settings.manage | refused (401) | refused (403) | n/a |
 | GET | `/api/roles/:id/permissions` | restaurant session | settings.manage | refused (401) | refused (403) | n/a |
 | PUT | `/api/roles/:id/permissions` | restaurant session | settings.manage | refused (401) | refused (403) | n/a |
+| POST | `/api/staff/:id/unlock` | restaurant session | staff.edit | refused (401) | refused (403) | n/a |
 | DELETE | `/api/staff/:id` | restaurant session | staff.edit | refused (401) | refused (403) | n/a |
 | GET | `/api/staff/:id/history` | restaurant session | staff.edit | refused (401) | refused (403) | n/a |
 | PATCH | `/api/staff/:id` | restaurant session | staff.edit | refused (401) | refused (403) | n/a |

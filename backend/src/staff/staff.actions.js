@@ -47,6 +47,23 @@ async function update(req, res) {
   }
 }
 
+// POST /api/staff/:id/unlock (staff.edit): clears the sign-in lockout for that username. The owner account can be unlocked by the owner only
+// (or by the platform admin through its own route).
+async function unlock(req, res) {
+  try {
+    const r = await query(`SELECT id, name, username, is_owner FROM users WHERE id = $1 AND restaurant_id = $2 AND is_deleted = FALSE`, [req.params.id, req.auth.restaurantId]);
+    const u = r.rows[0];
+    if (!u) return res.json({ ok: false, code: 'NOT_FOUND', error: 'Staff member not found.' });
+    if (u.is_owner && req.auth.isOwner !== true) return res.status(403).json({ ok: false, code: 'OWNER_PROTECTED', error: 'Only the owner can unlock the owner account.' });
+    require('../loginGuard').clearUser(u.username);
+    await logActivity(req.auth.restaurantId, req.auth.userId, 'STAFF_UNLOCKED', `Sign-in lock cleared for "${u.name}"`, { entity: 'user', entityId: u.id });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('staff unlock error:', err.message);
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: 'Something went wrong.' });
+  }
+}
+
 async function usernamePreview(req, res) {
   try {
     const username = await service.previewUsername(req.auth.restaurantId, req.query.name);
@@ -88,4 +105,4 @@ async function historyCheck(req, res) {
   }
 }
 
-module.exports = { list, create, update, usernamePreview, remove, historyCheck };
+module.exports = { list, create, update, unlock, usernamePreview, remove, historyCheck };

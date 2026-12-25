@@ -64,8 +64,16 @@ router.post('/restaurants/:id/reset-owner-pin', need('restaurants.support'), h(a
 }));
 router.post('/restaurants/:id/unlock', need('restaurants.support'), h(async (req, res) => {
   const r = await svc.unlockOwner(req.params.id);
+  require('../loginGuard').clearUser(r.username);
   await audit(A(req), 'OWNER_UNLOCKED', { id: r.restaurant.id, name: r.restaurant.name }, { owner: r.username }, req.platform.ip);
   res.json({ ok: true, username: r.username });
+}));
+
+router.get('/restaurants/:id/managers', need('restaurants.transfer'), h(async (req, res) => res.json({ ok: true, managers: await svc.managersOf(req.params.id) })));
+router.post('/restaurants/:id/transfer-ownership', need('restaurants.transfer'), h(async (req, res) => {
+  const r = await svc.transferOwnership(req.params.id, (req.body || {}).userId);
+  await audit(A(req), 'OWNER_TRANSFERRED', { id: r.restaurant.id, name: r.restaurant.name }, { from: r.from, to: r.to }, req.platform.ip);
+  res.json({ ok: true, owner: r.to });
 }));
 
 router.get('/country-presets', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, presets: await svc.listPresets() })));

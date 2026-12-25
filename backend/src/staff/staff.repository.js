@@ -3,7 +3,7 @@ const { query } = require('../../database');
 async function listStaff(restaurantId) {
   const res = await query(
     `SELECT u.id, u.name, u.username, u.role, u.role_id, r.name AS role_name,
-            COALESCE(r.is_system, FALSE) AS role_is_system, u.is_active, u.created_at
+            COALESCE(r.is_system, FALSE) AS role_is_system, u.is_active, u.created_at, u.is_owner
      FROM users u LEFT JOIN roles r ON r.id = u.role_id
      WHERE u.restaurant_id = $1 AND u.is_deleted = FALSE
      ORDER BY u.name ASC`,
@@ -44,6 +44,10 @@ async function updateStaff(userId, restaurantId, fields) {
   if (fields.password_hash !== undefined) {
     sets.push(`password_hash = $${idx++}`);
     values.push(fields.password_hash);
+  }
+  if (fields.must_change_pin !== undefined) {
+    sets.push(`must_change_pin = $${idx++}`);
+    values.push(fields.must_change_pin);
   }
   if (fields.role_id !== undefined) {
     sets.push(`role_id = $${idx++}`);

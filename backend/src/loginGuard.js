@@ -32,6 +32,11 @@ function recordFailure(username, ip, now = Date.now()) {
   if (fails.size > 20000) for (const [k, v] of fails) if (!v.length || now - v[v.length - 1] > 2 * WIN) fails.delete(k);
 }
 function recordSuccess(username, ip) { fails.delete(RULES[0].key(norm(username), ip)); }
+// Clear every lockout counter that involves this username (any address). The address-only counter is left alone.
+function clearUser(username) {
+  const u = norm(username);
+  for (const k of [...fails.keys()]) if (k === 'u:' + u || k.startsWith('ui:' + u + '|')) fails.delete(k);
+}
 function reset() { fails.clear(); }
 
-module.exports = { blockedFor, recordFailure, recordSuccess, ipOf, reset, RULES };
+module.exports = { blockedFor, recordFailure, recordSuccess, clearUser, ipOf, reset, RULES };

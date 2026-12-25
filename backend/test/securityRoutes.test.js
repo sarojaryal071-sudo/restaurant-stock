@@ -60,7 +60,7 @@ test('SEC-B3 a signed-in user whose role has no switches is refused on every rou
   assert.strictEqual((await t.call(bareTok, 'GET', '/api/serving-units')).ok, true, 'the zero-switch user is really signed in');
   for (const r of routes) {
     const key = r.method + ' ' + r.path;
-    if (PUBLIC.has(key) || ANY_SIGNED_IN.has(key) || r.path.startsWith('/api/platform') || r.path.startsWith('/api/support')) continue;
+    if (PUBLIC.has(key) || ANY_SIGNED_IN.has(key) || r.path.startsWith('/api/platform') || r.path.startsWith('/api/support') || r.path.startsWith('/api/account') || r.path.startsWith('/api/team')) continue;   // account + team: any signed-in member by design (own data only; see accountTeam.test.js)
     const res = await t.call(bareTok, r.method, fill(r.path), {});
     if (res.body && res.body.ok === true) bad.push(key + ' ALLOWED');
     if (res.status >= 500) bad.push(key + ' -> 500');

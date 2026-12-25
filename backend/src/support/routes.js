@@ -5,10 +5,13 @@ const svc = require('./support.service');
 const hub = require('./hub');
 const { limited } = require('../platform/rateLimit');
 const { requireAuth } = require('../../auth');
-const requirePermission = require('../middleware/requirePermission');
 
 const router = express.Router();
-router.use(requireAuth, requirePermission('support', 'use'));
+// Contacting platform support is owner-only: decided by users.is_owner on the server, never by a permission switch.
+router.use(requireAuth, (req, res, next) => {
+  if (!req.auth || !req.auth.userId || req.auth.isOwner !== true) return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'Only the restaurant owner can contact platform support.' });
+  next();
+});
 router.use((req, res, next) => { if (req.sessionToken) hub.bump(req.sessionToken); next(); });
 
 const h = (fn) => async (req, res) => {

@@ -85,15 +85,29 @@ test('platform and restaurant tokens are not interchangeable for support routes'
   assert.strictEqual(r.body.ok, false);
 });
 
-test('staff without support.use is refused (REST and socket)', async (tc) => {
+test('a non-owner is refused on every support route and cannot join a support room (even with every switch on)', async (tc) => {
   if (!t) return tc.skip('no Postgres');
   const uid = t.uuid();
   await t.db.query(`INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active) VALUES ($1,'Sam','sam@alpha','staff',$2,'x',TRUE)`, [uid, t.A.rid]);
   const tok = await t.auth.createSession(uid, t.A.rid);
-  const r = await t.call(tok, 'GET', '/api/support/tickets');
-  assert.strictEqual(r.body.ok, false); assert.strictEqual(r.body.code, 'FORBIDDEN');
-  assert.strictEqual((await t.call(tok, 'POST', '/api/support/tickets', { text: 'hi' })).body.ok, false);
-  assert.strictEqual(await connect('restaurant', tok), null);
+  for (const [m, p, b] of [['GET', '/api/support/tickets'], ['GET', '/api/support/unread'], ['POST', '/api/support/tickets', { text: 'hi' }], ['GET', '/api/support/tickets/' + t.uuid()], ['POST', '/api/support/tickets/' + t.uuid() + '/messages', { text: 'x' }]]) {
+    const r = await t.call(tok, m, p, b);
+    assert.strictEqual(r.status, 403, m + ' ' + p); assert.strictEqual(r.body.code, 'FORBIDDEN');
+  }
+  // Even a Manager who is NOT the owner is refused (the owner flag decides, no switch does).
+  const mgrRole = (await t.db.query(`SELECT id FROM roles WHERE restaurant_id = $1 AND is_system = TRUE`, [t.A.rid])).rows[0].id;
+  const mid = t.uuid();
+  await t.db.query(`INSERT INTO users (id, name, username, role, role_id, restaurant_id, password_hash, is_active) VALUES ($1,'Second','second@alpha','manager',$2,$3,'x',TRUE)`, [mid, mgrRole, t.A.rid]);
+  const mtok = await t.auth.createSession(mid, t.A.rid);
+  assert.strictEqual((await t.call(mtok, 'GET', '/api/support/tickets')).status, 403);
+  // Socket: the team room is open to any active member, but the support rooms are not.
+  const s = await connect('restaurant', tok);
+  assert.ok(s, 'a non-owner may connect (team chat)');
+  const ack = await new Promise((res) => { const to = setTimeout(() => res(null), 1500); s.emit('ticket:join', t.uuid(), (a) => { clearTimeout(to); res(a); }); });
+  assert.deepStrictEqual(ack, { ok: false });
+  const rooms = require('../src/support/hub')._rooms();
+  assert.ok(!rooms.has('restaurant:' + t.A.rid) || ![...rooms.get('restaurant:' + t.A.rid)].some((id) => id === s.id), 'not in the support room');
+  s.close();
 });
 
 test('length limit, plain text storage and rate limit', async (tc) => {
@@ -191,10 +205,9 @@ test('announcements: one active banner delivered with login and session restore;
   assert.strictEqual(bad.body.ok, false);
 });
 
-test('support.use permission exists, is on for Manager and absent for ordinary Staff', async (tc) => {
+test('the old support.use switch is hidden from the permission UI; the owner (by flag) can use support', async (tc) => {
   if (!t) return tc.skip('no Postgres');
   const d = await t.db.query(`SELECT enabled FROM permission_definitions WHERE module='support' AND permission='use'`);
-  assert.strictEqual(d.rows[0].enabled, true);
-  const perms = await t.call(t.A.token, 'GET', '/api/health');
-  assert.strictEqual(perms.body.permissions.support.use, true);
+  assert.strictEqual(d.rows[0].enabled, false);
+  assert.strictEqual((await t.call(t.A.token, 'GET', '/api/support/tickets')).body.ok, true, 'the owner is allowed');
 });
