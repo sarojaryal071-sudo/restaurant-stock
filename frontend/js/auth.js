@@ -240,6 +240,7 @@ usernameEl.addEventListener('input', () => {
   const v = usernameEl.value.trim();
   const staff = !v || v.indexOf('@') !== -1;
   if (staff) STAFF_PIN_DEFAULTS(); else { pinEl.setAttribute('inputmode', 'text'); pinEl.maxLength = 128; }
+  if (window.PwEye) window.PwEye.refresh(pinEl);
 });
 
 usernameEl.addEventListener('keydown', e => {
@@ -327,6 +328,7 @@ function requirePinChange(knownCurrent) {
       <div class="modal-actions"><button class="btn btn-ghost" id="cpOut" type="button">Sign out</button><button class="btn btn-gold" id="cpSave" type="button">Save PIN</button></div></div>`;
     o.querySelectorAll('.field-input').forEach(i => { i.style.fontSize = '16px'; i.style.minHeight = 'var(--tap)'; });
     document.body.appendChild(o);
+    if (window.PwEye) window.PwEye.auto(o);
     const q = (id) => o.querySelector('#' + id);
     q('cpOut').addEventListener('click', () => { try { api.logout(); } catch (e) { /* ignore */ } clearAuth(); location.reload(); });
     q('cpSave').addEventListener('click', async () => {

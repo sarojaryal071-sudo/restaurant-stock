@@ -5154,3 +5154,13 @@ body.msg-active { overflow: hidden; padding-bottom: 0; }
   .st-bar-title { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; }
   .st-content .settings-detail-title { display: none; }
 }
+
+/* ---------- Show / hide eye for password-type fields (js/pweye.js) ---------- */
+.pw-wrap { position: relative; display: block; width: 100%; min-width: 0; }
+.pw-wrap > input.pw-has-eye { padding-right: 48px !important; text-overflow: ellipsis; }
+.pw-eye { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 44px; height: 44px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 10px; background: transparent; color: var(--paper-dim); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; z-index: 3; -webkit-tap-highlight-color: transparent; }
+.pw-eye:hover { color: var(--paper); }
+.pw-eye:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
+.pw-wrap.pw-shown .pw-eye { color: var(--gold-bright); }
+.pw-eye svg, .auth-input-group .pw-eye svg { position: static; left: auto; top: auto; transform: none; width: 20px; height: 20px; color: inherit; pointer-events: none; z-index: auto; transition: none; }
+.auth-input-group:focus-within .pw-eye svg { color: inherit; }

@@ -22,7 +22,9 @@ if (!PIN || !ADMIN.pass || !process.env.PLATFORM_2FA_KEY) { console.error('Set D
 const totp = require('../../backend/src/platform/totp');
 const { hashPassword } = require('../../backend/src/platform/passwords');
 
-const PROFILES = [['desktop', { W: 1440, H: 900 }], ['iphone', { device: 'iPhone 14' }], ['pixel', { device: 'Pixel 7' }]];
+const QUICK = process.env.QUICK === '1';          // fast run: desktop + iPhone, 3 cycles, no 32 s wait for the server's session cache
+const PROFILES = [['desktop', { W: 1440, H: 900 }], ['iphone', { device: 'iPhone 14' }], ['pixel', { device: 'Pixel 7' }]].slice(0, QUICK ? 2 : 3);
+const CYCLES = QUICK ? 3 : 5;
 const results = []; let fails = 0, seq = 0;
 const ok = (name, cond, extra) => { results.push(cond); if (!cond) fails++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  [' + extra + ']' : '')); };
 const call = async (path, tok, body, method) => { const r = await fetch(API + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
@@ -69,12 +71,12 @@ const brief = (e) => e ? `${e.status}/${e.code || (e.ok ? 'ok' : '-')}${e.auth ?
     // (a) staff, five times in a row
     {
       const s = await session(opt); let allOk = true, detail = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < CYCLES; i++) {
         const e = await attempt(s, 'maya@demobar', PIN); detail.push(brief(e));
         if (!(e && e.ok && !e.auth && await inApp(s.p))) allOk = false;
         await logout(s.p); const st = await state(s.p); if (!clean(st)) { allOk = false; detail.push('DIRTY ' + JSON.stringify({ ...st, pin: st.pin ? 'x' : '', user: st.user ? 'x' : '' })); }
       }
-      ok(T + '(a) staff: login/logout x5, each login ok, no Authorization header, form clean after each logout', allOk, detail.join(' '));
+      ok(T + '(a) staff: login/logout x' + CYCLES + ', each login ok, no Authorization header, form clean after each logout', allOk, detail.join(' '));
       ok(T + '(h-i) every logout reached the server with the old token and every login carried none', s.log.filter((x) => x.kind === 'login').every((x) => !x.auth));
       await s.close();
     }
@@ -104,10 +106,10 @@ const brief = (e) => e ? `${e.status}/${e.code || (e.ok ? 'ok' : '-')}${e.auth ?
       const s = await session(opt), s2 = await session(opt); await attempt(s, 'maya@demobar', PIN); await attempt(s2, 'jon@demobar', PIN);
       await db.query(`UPDATE sessions SET last_activity_at = NOW() - INTERVAL '3 days' WHERE user_id = (SELECT id FROM users WHERE username = 'maya@demobar')`);
       await db.query(`DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'jon@demobar')`);
-      await s.p.waitForTimeout(32000);
+      if (!QUICK) await s.p.waitForTimeout(32000);
       const back = async (x, label) => { await x.p.evaluate(() => apiCall('GET', '/account/me').catch(() => {})); await x.p.waitForSelector('#authScreen:not(.hidden)', { timeout: 8000 }).catch(() => {}); await x.p.waitForTimeout(400); const st = await state(x.p); ok(T + '(d) ' + label + ': login screen shown, button enabled, PIN and username empty', st.shown && st.btn && !st.pin && !st.user, 'message: ' + (st.err || '(none)')); };
-      await back(s, 'idle-expired session (401 SESSION_EXPIRED)'); const e = await attempt(s, 'maya@demobar', PIN); ok(T + '(d) login right after the idle-expired sign-out', e && e.ok && await inApp(s.p), brief(e));
-      await back(s2, 'deleted session (401)'); const e2 = await attempt(s2, 'jon@demobar', PIN); ok(T + '(d) login right after the 401', e2 && e2.ok && await inApp(s2.p), brief(e2));
+      if (!QUICK) { await back(s, 'idle-expired session (401 SESSION_EXPIRED)'); const e = await attempt(s, 'maya@demobar', PIN); ok(T + '(d) login right after the idle-expired sign-out', e && e.ok && await inApp(s.p), brief(e));
+        await back(s2, 'deleted session (401)'); const e2 = await attempt(s2, 'jon@demobar', PIN); ok(T + '(d) login right after the 401', e2 && e2.ok && await inApp(s2.p), brief(e2)); }
       await s.p.evaluate(() => window.handleSessionExpired()); await s.p.waitForSelector('#authScreen:not(.hidden)'); await s.p.waitForTimeout(400);
       const st = await state(s.p); ok(T + '(d) client idle timer sign-out: form clean and usable, message shown', st.shown && st.btn && !st.pin && /inactivity/.test(st.err), st.err);
       const e3 = await attempt(s, 'maya@demobar', PIN); ok(T + '(d) login right after the idle sign-out', e3 && e3.ok && await inApp(s.p), brief(e3));
