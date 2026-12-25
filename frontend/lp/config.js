@@ -1,0 +1,9 @@
+/* The only file the owner edits for the public landing page (see lp/README.md). Plain script, no build step. */
+window.LP_CONFIG = {
+  LANDING_ENABLED: true,          // false = "/" immediately redirects to /app (kill switch)
+  PRODUCT_NAME: 'Stock Counter',
+  SIGNUP_URL: '',                 // empty for now; later e.g. '/signup'. While empty, "Start free trial" opens an email to CONTACT_EMAIL
+  SIGNIN_URL: '/app',
+  CONTACT_EMAIL: 'hello@example.com', // PLACEHOLDER - replace with the real address before launch
+  CANONICAL_ORIGIN: 'https://stockcounter.example' // PLACEHOLDER - replace with the real domain before launch
+};

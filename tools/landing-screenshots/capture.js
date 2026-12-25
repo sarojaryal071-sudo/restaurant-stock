@@ -86,7 +86,7 @@ async function openApp(page, theme) {
   const offset = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Helsinki', timeZoneName: 'shortOffset' }).format(new Date()).match(/GMT([+-]\d+)/);
   const hh = String(Math.abs(parseInt(offset ? offset[1] : '+2', 10))).padStart(2, '0');
   await page.clock.setFixedTime(new Date(`${iso}${offset && parseInt(offset[1], 10) < 0 ? '-' : '+'}${hh}:00`));
-  await page.goto(FRONTEND + '/index.html', { waitUntil: 'domcontentloaded' });
+  await page.goto(FRONTEND + '/app.html', { waitUntil: 'domcontentloaded' });
   await page.addStyleTag({ content: HIDE_CSS });
   await page.waitForSelector('#usernameInput', { state: 'visible' });
   await page.fill('#usernameInput', USERNAME);

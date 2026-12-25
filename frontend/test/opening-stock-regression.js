@@ -8,7 +8,7 @@
 // 10 items of known starting quantity:
 //
 //   npm install playwright   (once, outside this repo's own deps)
-//   BUGCHECK_BASE=http://localhost:8099/index.html \
+//   BUGCHECK_BASE=http://localhost:8099/app.html \
 //   BUGCHECK_USER=bugcheck BUGCHECK_PIN=1234 \
 //   node frontend/test/opening-stock-regression.js
 //
@@ -16,7 +16,7 @@
 // each block to see what each result should show on a passing run.
 const { chromium } = require('playwright');
 
-const BASE = process.env.BUGCHECK_BASE || 'http://localhost:8099/index.html';
+const BASE = process.env.BUGCHECK_BASE || 'http://localhost:8099/app.html';
 const USERNAME = process.env.BUGCHECK_USER || 'bugcheck';
 const PIN = process.env.BUGCHECK_PIN || '1234';
 const results = {};
