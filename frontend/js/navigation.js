@@ -15,11 +15,17 @@ const fab = document.getElementById('fabAction');
 const fabLbl = document.getElementById('fabActionLabel');
 const svBtn = document.getElementById('saveBtn');
 
+const pgMsg = document.getElementById('pageMessages');
+const pgAcc = document.getElementById('pageAccount');
+const navMsg = document.getElementById('navMessages');
+const navMore = document.getElementById('navMore');
+
 const pgNoAccess = document.getElementById('pageNoAccess');
 
 // Each main page needs its View permission (Sales, Stock Intake and
 // Settings are manager-level screens gated by settings.manage).
 function pageAllowed(p) {
+  if (p === 'messages' || p === 'account') return true;   // every signed-in person
   if (p === 'inventory') return can('inventory', 'view');
   if (p === 'recipes') return can('recipes', 'view');
   if (p === 'stockintake') return can('intake', 'view');
@@ -32,11 +38,12 @@ function firstAllowedPage() {
 }
 
 function switchPage(p) {
-  if (typeof supportLeave === 'function') { supportLeave(); supportCheckUnread(); }
+  if (p !== 'messages' && typeof msgLeave === 'function') msgLeave();
+  if (typeof msgRefreshUnread === 'function') msgRefreshUnread();
   if (!pageAllowed(p)) {
     currentPage = p;
-    [pgInv, pgRec, pgSet, pgSI, pgSales, pgItem].forEach(el => el.classList.add('hidden'));
-    [navInv, navRec, navSet, navSI, navSales].forEach(el => el.classList.remove('active'));
+    [pgInv, pgRec, pgSet, pgSI, pgSales, pgItem, pgMsg, pgAcc].forEach(el => el.classList.add('hidden'));
+    [navInv, navRec, navSet, navSI, navSales, navMsg, navMore].forEach(el => el.classList.remove('active'));
     fab.classList.add('hidden');
     svBtn.classList.add('hidden');
     pgNoAccess.classList.remove('hidden');
@@ -50,6 +57,10 @@ function switchPage(p) {
   pgSI.classList.add('hidden');
   pgSales.classList.add('hidden');
   pgItem.classList.add('hidden');
+  pgMsg.classList.add('hidden');
+  pgAcc.classList.add('hidden');
+  navMsg.classList.remove('active');
+  navMore.classList.remove('active');
   navInv.classList.remove('active');
   navRec.classList.remove('active');
   navSet.classList.remove('active');
@@ -87,9 +98,21 @@ function switchPage(p) {
     navSales.classList.add('active');
     fab.classList.add('hidden');
     showSalesDetail();
+  } else if (p === 'messages') {
+    pgMsg.classList.remove('hidden');
+    navMsg.classList.add('active');
+    navMore.classList.add('active');
+    fab.classList.add('hidden');
+    msgOpen();
+  } else if (p === 'account') {
+    pgAcc.classList.remove('hidden');
+    navMore.classList.add('active');
+    fab.classList.add('hidden');
+    accountOpen();
   } else if (p === 'settings') {
     pgSet.classList.remove('hidden');
     navSet.classList.add('active');
+    navMore.classList.add('active');
     fab.classList.add('hidden');
     if (!settingsData) loadSettings();
     else showSettingsMenu();
@@ -130,12 +153,16 @@ function showPageRaw(p) {
   pgSI.classList.toggle('hidden', p !== 'stockintake');
   pgSales.classList.toggle('hidden', p !== 'sales');
   pgSet.classList.toggle('hidden', p !== 'settings');
+  pgMsg.classList.toggle('hidden', p !== 'messages');
+  pgAcc.classList.toggle('hidden', p !== 'account');
   pgItem.classList.add('hidden');
   navInv.classList.toggle('active', p === 'inventory');
   navRec.classList.toggle('active', p === 'recipes');
   navSI.classList.toggle('active', p === 'stockintake');
   navSales.classList.toggle('active', p === 'sales');
   navSet.classList.toggle('active', p === 'settings');
+  navMsg.classList.toggle('active', p === 'messages');
+  navMore.classList.toggle('active', p === 'messages' || p === 'settings' || p === 'account');
   fab.classList.add('hidden');
   svBtn.classList.toggle('hidden', !(p === 'inventory' && isDirty));
   applyUIPermissions();
@@ -145,6 +172,7 @@ navInv.addEventListener('click', () => switchPage('inventory'));
 navRec.addEventListener('click', () => switchPage('recipes'));
 navSI.addEventListener('click', () => switchPage('stockintake'));
 navSales.addEventListener('click', () => switchPage('sales'));
+navMsg.addEventListener('click', () => switchPage('messages'));
 navSet.addEventListener('click', () => switchPage('settings'));
 
 fab.addEventListener('click', () => {
@@ -197,6 +225,10 @@ window.navRec = navRec;
 window.navSet = navSet;
 window.navSI = navSI;
 window.navSales = navSales;
+window.pgMsg = pgMsg;
+window.pgAcc = pgAcc;
+window.navMsg = navMsg;
+window.navMore = navMore;
 window.fab = fab;
 window.fabLbl = fabLbl;
 window.svBtn = svBtn;

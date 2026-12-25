@@ -783,9 +783,9 @@
   "count": 1,
   "reason": "numeric/boolean field from the API (counts, flags); not free text"
  },
- "frontend/js/settings.js :: sec.icon": {
+ "frontend/js/settings.js :: s.is_owner ? '<span class=\"owner-label\">Owner</span>' : s.id === window.currentUserId ? '' : `<button class=\"btn btn-ghost btn-small edit-staff-btn\" data-id=\"${s.id}\" data-name=\"${escapeHtml(s.name)}\" data-active=\"${s.is_active}\" data-role=\"${escapeHtml(s.role_id || '')}\">Edit</button>`": {
   "count": 1,
-  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+  "reason": "Staff table action cell: constant owner label or the Edit button whose data-name and data-role are escaped; data-id is a server uuid (reviewed)"
  },
  "frontend/js/settings.js :: x": {
   "count": 2,
@@ -838,13 +838,5 @@
  "frontend/js/stock-intake.js :: resultLine": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
- },
- "frontend/js/support.js :: t[0]": {
-  "count": 1,
-  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
- },
- "frontend/js/support.js :: t[1]": {
-  "count": 1,
-  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
  }
 }

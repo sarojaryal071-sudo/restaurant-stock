@@ -31,6 +31,7 @@ function showApp() {
   appEl.classList.remove('hidden');
   document.getElementById('loadingScreen').classList.add('fade-out');
   applyUIPermissions();
+  if (typeof msgStart === 'function') msgStart();
   if (typeof pageAllowed === 'function' && !pageAllowed(currentPage)) {
     const first = firstAllowedPage();
     switchPage(first || currentPage);
@@ -172,6 +173,7 @@ loginBtn.addEventListener('click', async () => {
       userPermissions = r.permissions || {};
       savePermissions(userPermissions);
       supportInit(r);
+      if (typeof accountApplyProfile === 'function') accountApplyProfile(r.user);
       if (r.mustChangePin) { await requirePinChange(pin); authSc.classList.remove('hidden'); showAuthLoading(); }
       if (r.restaurant) applyBranding(r.restaurant);
       if (r.user && r.user.name) document.getElementById('brandSub').textContent = r.user.name;
@@ -236,6 +238,8 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
 
 function clearAuth() {
   if (typeof supportLeave === 'function') supportLeave();
+  if (typeof msgStop === 'function') msgStop();
+  window.currentIsOwner = false;
   // Bug A fix: a pending debounced draft write (scheduleDraftWrite's
   // 300ms timer) must not fire AFTER state.categories is wiped below -
   // it would then see no dirty rows and erase the very draft it was
@@ -283,10 +287,10 @@ function requirePinChange(knownCurrent) {
     hideAuthLoading();
     document.getElementById('authScreen').classList.add('hidden');
     const o = document.createElement('div');
-    o.className = 'modal-overlay';
-    o.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cpTitle">
-      <div class="modal-title" id="cpTitle">Choose a new PIN</div>
-      <p class="field-help">You signed in with a temporary PIN. Choose your own PIN (4 to 6 digits) to continue.</p>
+    o.className = 'pin-screen';
+    o.innerHTML = `<div class="pin-card" role="dialog" aria-modal="true" aria-labelledby="cpTitle">
+      <h1 class="page-title" id="cpTitle">Choose a new PIN</h1>
+      <p class="field-help">You signed in with a temporary PIN. Choose your own PIN (4 to 6 digits) to continue. Not all the same digit, and not a straight run such as 1234.</p>
       ${knownCurrent ? '' : '<label class="field-label" for="cpCur">Temporary PIN</label><input class="field-input" id="cpCur" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">'}
       <label class="field-label" for="cpNew">New PIN</label><input class="field-input" id="cpNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
       <label class="field-label" for="cpNew2">New PIN again</label><input class="field-input" id="cpNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
@@ -294,7 +298,6 @@ function requirePinChange(knownCurrent) {
       <div class="modal-actions"><button class="btn btn-ghost" id="cpOut" type="button">Sign out</button><button class="btn btn-gold" id="cpSave" type="button">Save PIN</button></div></div>`;
     o.querySelectorAll('.field-input').forEach(i => { i.style.fontSize = '16px'; i.style.minHeight = 'var(--tap)'; });
     document.body.appendChild(o);
-    o.classList.add('open');
     const q = (id) => o.querySelector('#' + id);
     q('cpOut').addEventListener('click', () => { try { api.logout(); } catch (e) { /* ignore */ } clearAuth(); location.reload(); });
     q('cpSave').addEventListener('click', async () => {
@@ -304,7 +307,7 @@ function requirePinChange(knownCurrent) {
       if (a !== b) { err.textContent = 'The two PINs do not match.'; return; }
       q('cpSave').disabled = true;
       try {
-        const r = await apiCall('POST', '/change-pin', { currentPin: cur, newPin: a });
+        const r = await apiCall('POST', '/account/change-pin', { currentPin: cur, newPin: a });
         if (r && r.ok) { o.remove(); toast('PIN changed.'); resolve(); return; }
         err.textContent = (r && r.error) || 'Could not change the PIN.';
       } catch (e) { err.textContent = e.message; }

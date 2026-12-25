@@ -10,102 +10,109 @@ async function loadSettings() {
   }
 }
 
-function showSettingsMenu() {
-  if (typeof supportLeave === 'function') supportLeave();
-  settingsSubPage = 'menu';
-  const container = document.getElementById('settingsContainer');
-  if (!container) return;
-  container.innerHTML = '';
-
-  const sections = [
-    { key: 'inventoryConfig', title: 'Inventory Configuration', icon: '🗂️', desc: 'Categories, items, and purchase packages' },
-    { key: 'inventory', title: 'Inventory Behaviour', icon: '📦', desc: 'Negative stock rules & warnings' },
-    { key: 'salesReport', title: 'Sales Report Dates', icon: '📅', desc: 'How dates in imported sales reports are read' },
-    { key: 'servingUnits', title: 'Serving units', icon: '🥃', desc: 'Glass, bottle, can... and their sizes' },
-    { key: 'taxRates', title: 'Tax Rates', icon: '🧾', desc: 'Tax rates for categories and recipe VAT' },
-    { key: 'staff', title: 'Staff Management', icon: '👥', desc: 'Manage staff accounts' },
-    { key: 'permissions', title: 'Staff Permissions', icon: '🔐', desc: 'Control staff access' }
+// ---------------------------------------------------------------- Settings shell
+// Grouped hairline list. Desktop: the list stays on the left and the chosen section opens on the right. Phone: the list is its own
+// page and a section opens full screen with a back arrow in a title bar.
+const SETTINGS_TITLES = {
+  inventoryConfig: 'Inventory configuration', inventory: 'Inventory behaviour', servingUnits: 'Serving units',
+  salesReport: 'Sales report dates', taxRates: 'Tax rates', staff: 'Staff management', permissions: 'Staff permissions',
+  activityLog: 'Activity log', reports: 'Reports'
+};
+const SETTINGS_DESCS = {
+  inventoryConfig: 'Manage categories, items and purchase packages.',
+  inventory: 'Control how negative stock is handled and warned about.',
+  servingUnits: 'The units sales are counted in. Used in the import preview and on items.',
+  salesReport: 'Choose how dates written in a sales report are interpreted.',
+  taxRates: 'Manage tax rates and assign them to categories.',
+  staff: 'Create and manage staff accounts and their active status.',
+  permissions: 'Control what staff members are allowed to do.',
+  activityLog: 'A read-only record of changes made in the app.',
+  reports: 'Read-only sales and stock reports for a period.'
+};
+function settingsGroups() {
+  const g = [
+    { title: 'Inventory', keys: ['inventoryConfig', 'inventory', 'servingUnits'] },
+    { title: 'Sales', keys: ['salesReport', 'taxRates'] },
+    { title: 'Team', keys: [can('staff', 'view') ? 'staff' : null, 'permissions'] },
+    { title: 'Records', keys: [can('audit', 'view') ? 'activityLog' : null, can('reports', 'view') ? 'reports' : null] }
   ];
-
-  if (!can('staff', 'view')) {
-    const i = sections.findIndex(x => x.key === 'staff');
-    if (i >= 0) sections.splice(i, 1);
-  }
-
-  if (can('audit', 'view')) {
-    sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
-  }
-
-  if (supportState.enabled   /* owner only: the server sets support.enabled for the owner */) {
-    sections.push({ key: 'support', title: 'Help and feedback', icon: '💬', desc: 'Contact support and read replies' });
-  }
-
-  if (can('reports', 'view')) {
-    sections.push({ key: 'reports', title: 'Reports', icon: '📊', desc: 'Sales, stock movement and waste' });
-  }
-
-  sections.forEach(sec => {
-    const card = document.createElement('div');
-    card.className = 'settings-menu-card';
-    card.innerHTML = `
-      <button class="cat-header">
-        <div class="settings-menu-icon">${sec.icon}</div>
-        <div class="cat-title-wrap" style="flex:1; text-align:left;">
-          <div class="cat-name">${escapeHtml(sec.title)}${sec.key === 'support' ? ' <span class="sup-dot sup-menu-dot' + (supportState.unread > 0 ? '' : ' hidden') + '" aria-label="New reply"></span>' : ''}</div>
-          <div class="settings-menu-desc">${escapeHtml(sec.desc)}</div>
-        </div>
-        <svg class="cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
-      </button>
-    `;
-    card.querySelector('.cat-header').addEventListener('click', () => showSettingsDetail(sec.key));
-    container.appendChild(card);
-  });
+  return g.map(x => ({ title: x.title, keys: x.keys.filter(Boolean) })).filter(x => x.keys.length);
 }
+const settingsDesktop = () => window.matchMedia('(min-width: 900px)').matches;
 
-function showSettingsDetail(sectionKey) {
-  if (sectionKey !== 'support' && typeof supportLeave === 'function') supportLeave();
-  settingsSubPage = sectionKey;
+function settingsBuildShell() {
   const container = document.getElementById('settingsContainer');
-  if (!container) return;
-  const titles = {
-    inventoryConfig: 'Inventory Configuration',
-    inventory: 'Inventory Behaviour',
-    salesReport: 'Sales Report Dates',
-    activityLog: 'Activity Log',
-    reports: 'Reports',
-    taxRates: 'Tax Rates',
-    servingUnits: 'Serving units',
-    staff: 'Staff Management',
-    permissions: 'Staff Permissions',
-    support: 'Help and feedback'
-  };
-  const title = titles[sectionKey] || sectionKey;
-  const descriptions = {
-    inventoryConfig: 'Manage categories, items, and purchase packages.',
-    inventory: 'Control how negative stock is handled and warned about.',
-    salesReport: 'Choose how dates written in a sales report are interpreted.',
-    activityLog: 'A read-only record of changes made in the app.',
-    reports: 'Read-only sales and stock reports for a period.',
-    taxRates: 'Manage tax rates and assign them to categories.',
-    servingUnits: 'The units sales are counted in. Used in the import preview and on items.',
-    staff: 'Create and manage staff accounts and their active status.',
-    permissions: 'Control what staff members are allowed to do.',
-    support: 'Send feedback, report a problem or ask a question. Replies appear here.'
-  };
-  container.innerHTML = `
-    <button class="btn btn-ghost btn-small" id="settingsBackBtn" style="margin-bottom:var(--space-3);">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;"><path d="M15 18l-6-6 6-6"/></svg> Back
-    </button>
-    <div class="settings-detail-header">
-      <div class="settings-detail-title">${escapeHtml(title)}</div>
-      <div class="settings-detail-desc">${escapeHtml(descriptions[sectionKey] || '')}</div>
-    </div>
-    <div id="settingsDetailContent"></div>
-  `;
-  document.getElementById('settingsBackBtn').addEventListener('click', () => {
+  if (!container) return null;
+  container.textContent = '';
+  const shell = document.createElement('div'); shell.className = 'st-shell'; shell.id = 'stShell'; shell.dataset.view = 'list';
+  const nav = document.createElement('nav'); nav.className = 'st-nav'; nav.setAttribute('aria-label', 'Settings');
+  const t = document.createElement('h1'); t.className = 'page-title st-page-title'; t.textContent = 'Settings'; nav.appendChild(t);
+  const sub = document.createElement('p'); sub.className = 'page-sub st-page-sub'; sub.textContent = 'Restaurant setup, team and records.'; nav.appendChild(sub);
+  settingsGroups().forEach(grp => {
+    const sec = document.createElement('div'); sec.className = 'st-group';
+    const h = document.createElement('div'); h.className = 'st-group-title'; h.textContent = grp.title; sec.appendChild(h);
+    const list = document.createElement('div'); list.className = 'st-rows';
+    grp.keys.forEach(k => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'st-row'; b.dataset.key = k;
+      const tx = document.createElement('span'); tx.className = 'st-row-text';
+      const n = document.createElement('span'); n.className = 'st-row-title'; n.textContent = SETTINGS_TITLES[k];
+      const d = document.createElement('span'); d.className = 'st-row-desc'; d.textContent = SETTINGS_DESCS[k];
+      tx.append(n, d); b.appendChild(tx);
+      b.insertAdjacentHTML('beforeend', '<svg class="st-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>');
+      b.addEventListener('click', () => {
+        if (typeof settingsLeaveGuard === 'function' && !settingsLeaveGuard(() => showSettingsDetail(k))) return;
+        showSettingsDetail(k);
+      });
+      list.appendChild(b);
+    });
+    sec.appendChild(list); nav.appendChild(sec);
+  });
+  const content = document.createElement('section'); content.className = 'st-content';
+  const bar = document.createElement('div'); bar.className = 'st-bar';
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'st-back'; back.id = 'settingsBackBtn'; back.setAttribute('aria-label', 'Back to Settings');
+  back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+  back.addEventListener('click', () => {
     if (typeof settingsLeaveGuard === 'function' && !settingsLeaveGuard(showSettingsMenu)) return;
     showSettingsMenu();
   });
+  const bt = document.createElement('span'); bt.className = 'st-bar-title'; bt.id = 'stBarTitle';
+  bar.append(back, bt);
+  const head = document.createElement('div'); head.className = 'settings-detail-header';
+  const dt = document.createElement('h2'); dt.className = 'settings-detail-title page-title'; dt.id = 'stDetailTitle';
+  const dd = document.createElement('p'); dd.className = 'settings-detail-desc page-sub'; dd.id = 'stDetailDesc';
+  head.append(dt, dd);
+  const body = document.createElement('div'); body.id = 'settingsDetailContent'; body.className = 'st-detail-body';
+  content.append(bar, head, body);
+  shell.append(nav, content); container.appendChild(shell);
+  return shell;
+}
+function settingsMarkActive(key) {
+  document.querySelectorAll('#stShell .st-row').forEach(r => r.classList.toggle('active', r.dataset.key === key));
+}
+
+function showSettingsMenu() {
+  settingsSubPage = 'menu';
+  const shell = settingsBuildShell();
+  if (!shell) return;
+  const first = settingsGroups()[0];
+  if (settingsDesktop() && first) { showSettingsDetail(first.keys[0]); return; }
+  shell.dataset.view = 'list';
+  window.scrollTo(0, 0);
+}
+
+function showSettingsDetail(sectionKey) {
+  let shell = document.getElementById('stShell');
+  if (!shell) shell = settingsBuildShell();
+  if (!shell) return;
+  settingsSubPage = sectionKey;
+  shell.dataset.view = 'detail';
+  settingsMarkActive(sectionKey);
+  const title = SETTINGS_TITLES[sectionKey] || sectionKey;
+  document.getElementById('stBarTitle').textContent = title;
+  document.getElementById('stDetailTitle').textContent = title;
+  document.getElementById('stDetailDesc').textContent = SETTINGS_DESCS[sectionKey] || '';
+  const box = document.getElementById('settingsDetailContent'); if (box) box.textContent = '';
+  if (!settingsDesktop()) window.scrollTo(0, 0);
 
   if (sectionKey === 'inventoryConfig') {
     showInventoryConfigDetail();
@@ -125,10 +132,17 @@ function showSettingsDetail(sectionKey) {
     showStaffManagementDetail();
   } else if (sectionKey === 'permissions') {
     showPermissionsDetail();
-  } else if (sectionKey === 'support') {
-    showSupportDetail();
   }
 }
+// Resizing across the desktop breakpoint: open a section on the right (desktop) or fall back to the list (phone).
+(function () {
+  const mq = window.matchMedia('(min-width: 900px)');
+  const fn = () => {
+    const shell = document.getElementById('stShell'); if (!shell || document.getElementById('pageSettings').classList.contains('hidden')) return;
+    if (mq.matches && shell.dataset.view === 'list') showSettingsMenu();
+  };
+  if (mq.addEventListener) mq.addEventListener('change', fn);
+})();
 
 async function showInventoryConfigDetail() {
   const content = document.getElementById('settingsDetailContent');
@@ -530,7 +544,7 @@ function renderStaffList(staffArray) {
         <td data-label="Role"><span class="status-chip">${escapeHtml(s.role_name || (s.role === 'manager' ? 'Manager' : 'Staff'))}</span></td>
         <td data-label="Status">${statusBadge}</td>
         <td data-label="Created">${escapeHtml(created)}</td>
-        ${canEdit ? `<td data-label="">${s.id === window.currentUserId ? '' : `<button class="btn btn-ghost btn-small edit-staff-btn" data-id="${s.id}" data-name="${escapeHtml(s.name)}" data-active="${s.is_active}" data-role="${escapeHtml(s.role_id || '')}">Edit</button>`}</td>` : ''}
+        ${canEdit ? `<td data-label="">${s.is_owner ? '<span class="owner-label">Owner</span>' : s.id === window.currentUserId ? '' : `<button class="btn btn-ghost btn-small edit-staff-btn" data-id="${s.id}" data-name="${escapeHtml(s.name)}" data-active="${s.is_active}" data-role="${escapeHtml(s.role_id || '')}">Edit</button>`}</td>` : ''}
       </tr>`;
     });
     html += '</tbody></table>';

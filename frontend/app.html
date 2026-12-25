@@ -24,7 +24,7 @@
   <meta name="theme-color" content="#1a1819">
 
   <title>Stock Counter</title>
-  <link rel="stylesheet" href="css/styles.css?v=79099cbb">
+  <link rel="stylesheet" href="css/styles.css?v=16596acc">
   <link rel="stylesheet" href="css/platform-admin.css?v=0f0c0189">
 </head>
 
@@ -239,6 +239,9 @@
       <div class="container"><div class="empty-state show"><div>You do not have access to this page.</div></div></div>
     </div>
 
+    <div id="pageMessages" class="hidden"></div>
+    <div id="pageAccount" class="hidden"></div>
+
     <div id="pageSettings" class="hidden">
       <div class="container" id="settingsContainer"></div>
     </div>
@@ -372,14 +375,22 @@
           <rect x="10.5" y="9" width="3" height="12" />
           <rect x="16" y="4" width="3" height="17" />
         </svg><span class="label">Sales</span></button>
+      <button class="bottom-nav-btn nav-item" id="navMessages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg><span class="label">Messages</span><span class="unread-badge nav-badge hidden" data-msg-badge aria-hidden="true"></span></button>
       <button class="bottom-nav-btn nav-item hidden" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2">
           <circle cx="12" cy="12" r="3" />
           <path
             d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
         </svg><span class="label">Settings</span></button>
+      <button class="bottom-nav-btn nav-item nav-more" id="navMore" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round">
+          <circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" />
+        </svg><span class="label">More</span></button>
       <div class="sidebar-foot" id="sidebarFoot">
-        <div class="sf-who"><span class="sf-avatar" id="sfAvatar" aria-hidden="true">?</span><span class="sf-text"><span class="sf-rest" id="sfRest"></span><span class="sf-user" id="sfUser"></span></span></div>
+        <button class="sf-who" id="sfWho" type="button" aria-label="My account"><span class="sf-avatar" id="sfAvatar" aria-hidden="true">?</span><span class="sf-text"><span class="sf-rest" id="sfRest"></span><span class="sf-user" id="sfUser"></span></span></button>
         <button class="sf-signout" id="sfSignout" type="button" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg><span class="label">Sign out</span></button>
       </div>
     </nav>
@@ -659,7 +670,7 @@
   <script src="js/api.js?v=e32a8bea"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
   <script src="js/modals.js?v=0fd7e46e"></script>
-  <script src="js/navigation.js?v=ad44b8b0"></script>
+  <script src="js/navigation.js?v=054fca8e"></script>
   <script src="js/inventory.js?v=b092a752"></script>
   <script src="js/inventory-config.js?v=9a0fbf5f"></script>
   <script src="js/packages.js?v=dcf2cd2e"></script>
@@ -673,13 +684,16 @@
   <script src="js/activity-log.js?v=3fc0b61d"></script>
   <script src="js/reports.js?v=9f179ef5"></script>
   <script src="js/roles.js?v=549646bc"></script>
-  <script src="js/settings.js?v=530a87e2"></script>
-  <script src="js/support.js?v=59c3bf39"></script>
+  <script src="js/settings.js?v=5b3489b1"></script>
+  <script src="js/support.js?v=1446f50d"></script>
+  <script src="js/thread.js?v=7f735ea6"></script>
+  <script src="js/messages.js?v=dd265a54"></script>
+  <script src="js/account.js?v=1dda4fc8"></script>
   <script src="js/platform-charts.js?v=4e7f3e2c"></script>
   <script src="js/platform-admin.js?v=0a06367a"></script>
-  <script src="js/auth.js?v=a836a329"></script>
+  <script src="js/auth.js?v=3e4ba509"></script>
   <script src="js/session.js?v=a002ba02"></script>
-  <script src="js/app.js?v=ae9a3ff4"></script>
+  <script src="js/app.js?v=af05fc81"></script>
 </body>
 
 </html>

@@ -2,7 +2,7 @@
 const { query } = require('../../database');
 
 const fail = (code, error) => { throw { code, error }; };
-const TYPES = ['feedback', 'problem', 'question'];
+const TYPES = ['feedback', 'problem', 'question', 'account', 'billing', 'export'];
 const STATUSES = ['open', 'in_progress', 'waiting', 'resolved', 'closed'];
 const DEPARTMENTS = ['technical', 'finance', 'general'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];

@@ -34,6 +34,7 @@ async function init() {
       // be set here too, or a reload can never find its own draft.
       setDraftIdentity(h.user && h.user.id, h.restaurant && h.restaurant.id);
       window.currentUserId = (h.user && h.user.id) || null;
+      if (typeof accountApplyProfile === 'function') accountApplyProfile(h.user);
       if (h.mustChangePin) { document.getElementById('loadingScreen').classList.add('fade-out'); await requirePinChange(null); }
       document.getElementById('loadingText').textContent = 'Preparing your workspace…';
       try {

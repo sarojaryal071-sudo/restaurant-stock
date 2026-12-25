@@ -991,6 +991,9 @@ async function runMigrations() {
     `);
     await tx(`CREATE INDEX IF NOT EXISTS support_tickets_restaurant_idx ON support_tickets (restaurant_id, last_message_at DESC);`);
     await tx(`CREATE INDEX IF NOT EXISTS support_tickets_status_idx ON support_tickets (status, last_message_at DESC);`);
+    // More request topics (Account or login, Billing, Export). Loosens the old CHECK; existing rows stay valid.
+    await tx(`ALTER TABLE support_tickets DROP CONSTRAINT IF EXISTS support_tickets_type_check;`);
+    await tx(`ALTER TABLE support_tickets ADD CONSTRAINT support_tickets_type_check CHECK (type IN ('feedback','problem','question','account','billing','export'));`);
     await tx(`
       CREATE TABLE IF NOT EXISTS support_messages (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
