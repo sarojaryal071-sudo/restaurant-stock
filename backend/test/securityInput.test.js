@@ -81,3 +81,10 @@ test('SEC-C3 absurd quantities are refused: negative, NaN, Infinity, overflow ne
   const qty = Number((await t.db.query(`SELECT quantity FROM stocks WHERE item_id = $1`, [item])).rows[0].quantity);
   assert.ok(Number.isFinite(qty) && qty >= 0 && qty < 1e9, 'stock is ' + qty);
 });
+
+test('SEC-C9 an oversize JSON body is refused with 413 and no stack text', async (tc) => {
+  if (!t) return tc.skip('no Postgres');
+  const res = await fetch(t.base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'a', pin: 'x'.repeat(400000) }) });
+  assert.strictEqual(res.status, 413);
+  assert.ok(!/at \w+ \(|node_modules/.test(await res.text()));
+});
