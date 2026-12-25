@@ -530,3 +530,17 @@ test('MGR-3 new restaurants created by the platform admin get an owner; roles/pe
   assert.strictEqual(rp.body.ok, true);
   assert.ok(!JSON.stringify(rp.body).includes('Help and feedback'), 'the switch is not offered any more');
 });
+
+test('ADM-1 restaurant detail shows owner role label and an active-user COUNT only; the new support topics are accepted', async (tc) => {
+  if (skip(tc)) return;
+  const d = await t.call(superTok, 'GET', P('/restaurants/' + t.A.rid));
+  assert.strictEqual(d.body.ok, true, JSON.stringify(d.body));
+  const det = d.body.restaurant || d.body;
+  assert.ok(det.owner && typeof det.owner.roleLabel === 'string' && det.owner.roleLabel.length > 0, 'owner role label');
+  assert.strictEqual(typeof det.activeUsers, 'number');
+  assert.ok(!/password_hash|pin_hash/i.test(JSON.stringify(d.body)), 'no credentials in the detail');
+  for (const type of ['account', 'billing', 'export']) {
+    const r = await t.call(t.A.token, 'POST', '/api/support/tickets', { type, text: 'Topic ' + type });
+    assert.strictEqual(r.body.ok, true, type + ' ' + JSON.stringify(r.body));
+  }
+});

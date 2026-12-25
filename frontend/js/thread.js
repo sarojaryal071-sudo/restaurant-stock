@@ -38,7 +38,24 @@
     const ta = el('textarea', 'th-input'); ta.rows = 1; ta.maxLength = opts.maxLength || 2000; ta.placeholder = opts.placeholder || 'Write a message'; ta.setAttribute('aria-label', opts.placeholder || 'Write a message'); ta.autocomplete = 'off';
     const send = el('button', 'btn btn-gold th-send', 'Send'); send.type = 'submit'; send.disabled = true;
     form.append(ta, send);
+    let curMode = opts.modes ? opts.modes[0][0] : null;
+    if (opts.modes) {
+      const seg = el('div', 'th-modes'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Message type');
+      opts.modes.forEach(([k, label]) => {
+        const b = el('button', 'th-mode', label); b.type = 'button'; b.dataset.mode = k; b.setAttribute('aria-pressed', String(k === curMode));
+        b.addEventListener('click', () => {
+          curMode = k; seg.querySelectorAll('.th-mode').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === k)));
+          composer.classList.toggle('th-note-mode', k === 'note');
+          if (opts.modeHints && opts.modeHints[k]) { ta.placeholder = opts.modeHints[k].placeholder; hint.textContent = opts.modeHints[k].hint; }
+          ta.focus();
+        });
+        seg.appendChild(b);
+      });
+      composer.appendChild(seg);
+    }
+    const hint = el('div', 'th-composer-note', opts.modeHints && curMode ? opts.modeHints[curMode].hint : '');
     composer.append(pill, err, form);
+    if (opts.modes) composer.appendChild(hint);
     if (opts.note) composer.appendChild(el('div', 'th-composer-note', opts.note));
     if (opts.readOnlyText) { composer.textContent = ''; composer.appendChild(el('div', 'th-composer-note', opts.readOnlyText)); }
     root.append(scroll, composer);
@@ -202,6 +219,7 @@
       setDisabled(v, text) { ta.disabled = !!v; send.disabled = !!v || !ta.value.trim(); if (text) ta.placeholder = text; },
       focus() { if (!coarse()) ta.focus(); },
       destroy() { destroyed = true; clearTimeout(seenTimer); window.removeEventListener('focus', seenCheck); document.removeEventListener('visibilitychange', seenCheck); },
+      mode: () => curMode,
       seenCheck
     };
     render('none');

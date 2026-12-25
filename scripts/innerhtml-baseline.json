@@ -223,10 +223,6 @@
   "count": 1,
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
- "frontend/js/platform-admin.js :: !wasNote": {
-  "count": 1,
-  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
- },
  "frontend/js/platform-admin.js :: (sink value) (d.restaurants.length ? tbl(['Restaurant', 'Status', 'Monthly fee', 'Last invoice', 'Outstanding', '": {
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"

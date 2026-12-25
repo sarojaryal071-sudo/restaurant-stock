@@ -50,8 +50,9 @@ async function detail(id) {
   if (!row) fail('NOT_FOUND', 'Restaurant not found.');
   const full = await query(`SELECT currency, pos_type, internal_note, phone, address FROM restaurants WHERE id = $1`, [row.id]);
   const owner = await query(
-    `SELECT u.username, u.is_active FROM users u JOIN roles ro ON ro.id = u.role_id
+    `SELECT u.username, u.is_active, ro.name AS role_name FROM users u JOIN roles ro ON ro.id = u.role_id
      WHERE u.restaurant_id = $1 AND ro.is_system = TRUE AND u.is_deleted = FALSE ORDER BY u.is_owner DESC, u.created_at LIMIT 1`, [row.id]);
+  const au = await query(`SELECT COUNT(*)::int AS n FROM users WHERE restaurant_id = $1 AND is_active = TRUE AND is_deleted = FALSE`, [row.id]);
   const settings = await require('../settings/settings.service').getAllSettings(row.id);
   if (settings.posIntegration) settings.posIntegration = { provider: settings.posIntegration.provider, status: settings.posIntegration.status };
   const counts = await query(
@@ -63,7 +64,8 @@ async function detail(id) {
   const hm = await health.forRestaurant(row.id);
   return {
     ...shape(row), dot: hm.dot, reason: hm.reason, reasons: hm.reasons, health: hm.cards, currency: full.rows[0].currency, posType: full.rows[0].pos_type, internalNote: full.rows[0].internal_note,
-    owner: owner.rows[0] ? { username: owner.rows[0].username, active: owner.rows[0].is_active } : null,
+    owner: owner.rows[0] ? { username: owner.rows[0].username, active: owner.rows[0].is_active, roleLabel: owner.rows[0].role_name || 'Manager' } : null,
+    activeUsers: au.rows[0].n,
     counts: { recipes: counts.rows[0].recipes, categories: counts.rows[0].categories, imports: counts.rows[0].imports, salesLines: counts.rows[0].sales_lines, servingUnits: units.rows[0].n },
     settings
   };

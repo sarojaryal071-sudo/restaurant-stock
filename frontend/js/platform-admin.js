@@ -46,10 +46,28 @@
     sync(); themeObs = new MutationObserver(sync); themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sync);
   }
+  // ---------- Admin theme: own preference (pf-theme), follows the system until the admin chooses; the restaurant app's theme is restored on sign-out ----------
+  const PF_THEME = 'pf-theme';
+  let themePrev = null;
+  const sysTheme = () => (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const themePref = () => { let v = null; try { v = localStorage.getItem(PF_THEME); } catch (e) { /* ignore */ } return v === 'light' || v === 'dark' ? v : 'system'; };
+  function themeApply() {
+    const p = themePref(); document.documentElement.setAttribute('data-theme', p === 'system' ? sysTheme() : p);
+    const cur = document.documentElement.getAttribute('data-theme');
+    root().querySelectorAll('.pf-themebtn').forEach(b => { b.setAttribute('aria-label', cur === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'); b.title = b.getAttribute('aria-label'); });
+    root().querySelectorAll('.pf-theme-seg [data-v]').forEach(b => { const on = b.dataset.v === p; b.setAttribute('aria-pressed', String(on)); });
+  }
+  function themeSet(v) { try { if (v === 'system') localStorage.removeItem(PF_THEME); else localStorage.setItem(PF_THEME, v); } catch (e) { /* ignore */ } themeApply(); }
+  function themeBegin() { themePrev = document.documentElement.getAttribute('data-theme'); themeApply(); if (window.matchMedia) window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (admin && themePref() === 'system') themeApply(); }); }
+  function themeEnd() {
+    let v = null; try { v = localStorage.getItem('sc_theme'); } catch (e) { /* ignore */ }
+    document.documentElement.setAttribute('data-theme', v === 'light' || v === 'dark' ? v : (themePrev || sysTheme()));
+  }
+  const themeBtn = () => `<button class="pf-themebtn" type="button" aria-label="Switch theme"><svg class="pf-ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><svg class="pf-ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>`;
   function signOut(msg) {
     closeLive(); token = null; admin = null;
     try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    root().classList.add('hidden'); root().innerHTML = ''; isolate(false); chromeColour(false);
+    root().classList.add('hidden'); root().innerHTML = ''; isolate(false); chromeColour(false); themeEnd();
     if (typeof showLogin === 'function') showLogin();
     if (msg) document.getElementById('authError').textContent = msg;
   }
@@ -380,14 +398,14 @@
         <header class="pf-topbar"><div class="pf-crumbs" id="pfCrumbs" aria-label="Breadcrumb"></div>
           <div class="pf-topright">
             <div class="pf-topsearch">${ic('search')}<input class="field-input" id="pfSearchBox" type="search" placeholder="Search restaurants" aria-label="Search restaurants by name" autocomplete="off"><div class="pf-results" id="pfResults" hidden></div></div>
-            <span class="pf-online" id="pfOnline" hidden><i></i>Online</span>
+            <span class="pf-online" id="pfOnline" hidden><i></i>Online</span>${themeBtn()}
             <div class="pf-acct pf-menu-wrap"><button class="pf-avatar" id="pfAvatar" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account menu">${initial()}</button>
               <div class="pf-menu" id="pfAcct" hidden><div class="pf-eyebrow" style="padding:8px 12px 4px;">${esc(admin.username)}</div><button type="button" class="pf-logout">Sign out</button></div></div>
           </div></header>
         <header class="app-header pf-phone-header"><div class="header-row">
           <div class="brand-block"><div class="brand-name">Stock Counter <span class="pf-label">Platform admin</span></div>
             <div class="brand-sub">${esc(admin.username)}</div></div>
-          <button class="logout-btn pf-logout" title="Sign out" aria-label="Sign out">${ic('out')}</button>
+          ${themeBtn()}<button class="logout-btn pf-logout" title="Sign out" aria-label="Sign out">${ic('out')}</button>
         </div></header>
         <div class="container pf-main" id="pfMain"></div>
       </div>
@@ -764,7 +782,7 @@
       ${has('restaurants.support') ? `<button class="btn pf-btn-ghost btn-small" id="pfReset" type="button">${ic('lock')}Reset owner PIN</button>` : ''}
       ${has('restaurants.support') && locked ? `<button class="btn pf-btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>` : ''}
       ${!has('restaurants.manage') ? '' : d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
-    const profile = card('Profile', `${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}${kv('Owner login', d.owner ? d.owner.username + (d.owner.active ? ' (on)' : ' (off)') : 'none')}
+    const profile = card('Profile', `${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}<div class="pf-kv pf-ownline"><span>Ownership</span><span>${esc(d.owner ? d.owner.roleLabel + ' (owner)' : '-')}${has('restaurants.transfer') ? ' <button class="pf-link" id="pfTransfer" type="button">Transfer ownership</button>' : ''}</span></div>${kv('Owner login', d.owner ? d.owner.username + (d.owner.active ? ' (on)' : ' (off)') : 'none')}
       <div class="pf-kv" style="display:block;"><span class="pf-muted">Internal note</span><div class="pf-note">${d.internalNote ? esc(d.internalNote) : '<i class="pf-faint">No note available.</i>'}</div></div>`,
       has('restaurants.manage') ? '<button class="pf-link" id="pfEdit2" type="button">Edit</button>' : '');
     const activity = card('Activity, last 30 days', `<div class="pf-fig3"><div><b>${ins.totals.imports}</b><span>Imports</span></div><div><b>${ins.totals.counts}</b><span>Counts</span></div><div><b>${activeDays}</b><span>Active days</span></div></div><div class="pf-chartbox" id="pfDetChart"></div><p class="pf-faint" style="font-size:var(--fs-sm);margin:6px 0 0;">UTC days.</p>`);
@@ -794,6 +812,7 @@
     if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
     if (unl) unl.addEventListener('click', () => actUnlock(id, reload));
     const rs0 = document.getElementById('pfReset'); if (rs0) rs0.addEventListener('click', () => actReset(id));
+    const tr0 = document.getElementById('pfTransfer'); if (tr0) tr0.addEventListener('click', () => actTransfer(id, reload));
     rowClicks(main(), '.pf-conv', (r) => { pendingThread = r.dataset.t; cf.restaurantId = ''; cf.status = ''; commTab = 'conversations'; wantTop(); go('communication'); });
   }
 
@@ -830,6 +849,23 @@
       o.addEventListener('click', (e) => { if (e.target === o) close(); });
     }
     return { o, close, done, err: (m) => { o.querySelector('#pfErr').textContent = m || ''; }, q: (s) => o.querySelector(s) };
+  }
+  // Ownership moves only here (super_admin). The server checks the target is an active Manager of THIS restaurant and audits OWNER_TRANSFERRED.
+  async function actTransfer(id, reload) {
+    let r; try { r = await pf('GET', `/restaurants/${id}/managers`); } catch (e) { toast(e.message, true); return; }
+    const cands = (r.managers || []).filter(m => !m.isOwner);
+    if (!cands.length) { toast('There is no other active Manager in this restaurant to hand ownership to.', true); return; }
+    const m = modal('Transfer ownership', `<p class="pf-muted">The owner is the only person who can contact platform support, and nobody else in the restaurant can edit, demote or remove them. Choose an active Manager to become the owner. Nobody is signed out.</p>
+      <label class="field-label" for="trTo">New owner</label>
+      <select class="field-select" id="trTo">${cands.map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.username)})</option>`).join('')}</select>
+      <div class="field-help pf-warnbox">The previous owner becomes an ordinary Manager and loses access to platform support.</div>`,
+      '<button class="btn btn-ghost" id="trNo" type="button">Cancel</button><button class="btn btn-gold" id="trGo" type="button">Transfer ownership</button>');
+    m.q('#trNo').addEventListener('click', m.close);
+    m.q('#trGo').addEventListener('click', async () => {
+      const b = m.q('#trGo'); b.disabled = true; m.err('');
+      try { await pf('POST', `/restaurants/${id}/transfer-ownership`, { userId: m.q('#trTo').value }); m.done(); toast('Ownership transferred.'); reload(); }
+      catch (x) { m.err(x.message || 'Could not transfer ownership.'); b.disabled = false; }
+    });
   }
   function showPin(title, username, pin) {
     const m = modal(title, `<p>Username: <b>${esc(username)}</b></p><p>Temporary PIN: <b class="pf-pin" id="pfPinVal">${esc(pin)}</b></p>
@@ -1176,57 +1212,88 @@
     if (pendingThread) { const t0 = pendingThread; pendingThread = null; renderThread(t0).catch(e => toast(e.message, true)); }
   }
 
+  let thCtl = null, thId = null, thUnbind = null;
+  const thDestroy = () => { if (thCtl) { thCtl.destroy(); thCtl = null; } if (thUnbind) { thUnbind(); thUnbind = null; } };
+  const TYPE_LABEL = { question: 'Question', problem: 'Problem', feedback: 'Feedback', account: 'Account or login', billing: 'Billing', export: 'Export' };
+  const deviceLine = (c) => { if (!c) return ''; const dv = String(c.device || ''); const dev = /Mozilla|AppleWebKit|\//.test(dv) ? AccountDevice.label(dv) : dv; return [c.page ? 'Page: ' + c.page : '', dev, c.viewport || ''].filter(Boolean).join(' - '); };
+
   async function renderThread(id, quiet) {
     const r = await pf('GET', '/support/tickets/' + id);
     const t = r.ticket; openTicket = id;
     const body = document.getElementById('commBody'); if (!body) return;
-    document.getElementById('pfMsgs').classList.add('pf-has-thread'); body.classList.remove('pf-thread-empty');
-    if (!quiet) { toTop(); const th = document.getElementById('commBody'); if (th) th.scrollTop = 0; }
-    document.querySelectorAll('.pf-conv-row').forEach(b => { if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
-    const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
-    const wasNote = quiet && document.getElementById('tInternal') ? document.getElementById('tInternal').value === '1' : false;
     const rname = dn(t.restaurantId, t.restaurant);
+    const mapMsg = (m) => m.from === 'internal_note' ? { id: m.id, note: true, body: m.body, at: m.at, name: m.author || '' }
+      : m.from === 'admin' ? { id: m.id, mine: true, name: 'Support', userId: 'admin', body: m.body, at: m.at }
+      : { id: m.id, mine: false, name: rname, userId: 'restaurant', body: m.body, at: m.at };
+    document.querySelectorAll('.pf-conv-row').forEach(b => { if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    if (quiet && thCtl && thId === id && document.getElementById('pfThreadMount')) { thCtl.merge(r.messages.map(mapMsg)); refreshBadge(); return; }
+    thDestroy();
+    thId = id;
+    const msgsEl = document.getElementById('pfMsgs'); msgsEl.classList.add('pf-has-thread'); body.classList.remove('pf-thread-empty');
+    const ph = root().querySelector('.pf-phone-header'); if (ph) msgsEl.style.setProperty('--pf-mtop', Math.round(Math.max(0, ph.getBoundingClientRect().bottom)) + 'px');
     const sel = (idn, label, opts, cur) => `<label class="pf-sel"><span class="pf-sr">${esc(label)}</span><select class="field-select" id="${idn}" aria-label="${esc(label)}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
-    const msgHtml = (m) => {
-      if (m.from === 'internal_note') return `<div class="pf-msg pf-msg-note"><div class="pf-msg-meta">${ic('warn')}<b>Internal note, only you can see this</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div>`;
-      if (m.from === 'admin') return `<div class="pf-msg-row pf-msg-row-me"><div class="pf-msg pf-msg-admin"><div class="pf-msg-meta"><b>Support</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div><span class="pf-av pf-av-gold">${initial()}</span></div>`;
-      return `<div class="pf-msg-row"><span class="pf-av">${esc((rname || '?').charAt(0).toUpperCase())}</span><div class="pf-msg"><div class="pf-msg-meta"><b>${esc(rname)}</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div></div>`;
-    };
-    body.innerHTML = `<div class="pf-thread-head">
+    const ctx = deviceLine(t.context);
+    body.innerHTML = `<div class="pf-thread-head pf-th-head">
         <button class="pf-link pf-thread-back" id="tBack" type="button">&larr; Conversations</button>
-        <div><h2 class="pf-cardtitle pf-thread-title">${esc(rname)}</h2><div class="pf-thread-subj">${esc(t.subject)}</div>
-          <div class="pf-faint pf-thread-ctx">${esc(t.type)}${t.context ? ' - page ' + esc(t.context.page || '?') + ' - ' + esc((t.context.device || '').slice(0, 80)) + ' ' + esc(t.context.viewport || '') : ''}</div></div>
-        <div class="pf-thread-ctl">
+        <div class="pf-th-id">
+          <span class="pf-av">${esc((rname || '?').charAt(0).toUpperCase())}</span>
+          <div class="pf-th-main">
+            <div class="pf-th-name"><h2 class="pf-cardtitle pf-thread-title">${esc(rname)}</h2><button class="pf-link" id="tDetails" type="button" aria-haspopup="dialog" aria-expanded="false">Restaurant details</button></div>
+            <div class="pf-thread-subj">${esc(t.subject)}</div>
+            <div class="pf-faint pf-thread-ctx">${esc(TYPE_LABEL[t.type] || t.type)}${ctx ? ' - ' + esc(ctx) : ''}</div>
+          </div>
+          ${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}
+        </div>
+        <div class="pf-thread-ctl pf-toolbar">
           ${sel('tStatus', 'Status', Object.keys(STATUS_LABEL).map(k => [k, STATUS_LABEL[k]]), t.status)}
           ${sel('tPrio', 'Priority', ['low', 'normal', 'high', 'urgent'].map(k => [k, 'Priority: ' + k]), t.priority)}
           ${sel('tAssign', 'Assigned to', [['', 'Assignee: nobody']].concat((admins || []).map(a => [a.id, 'Assignee: ' + a.username])), t.assignedAdminId)}
           ${sel('tDept', 'Department (changing it escalates)', DEPTS.map(k => [k, k]), t.department)}
         </div></div>
-      <div class="pf-thread" id="pfThread">${r.messages.map(msgHtml).join('')}</div>
-      <div class="pf-composer">
-        <div class="pf-seg" role="group" aria-label="Message type"><button type="button" id="tModeR" aria-pressed="${!wasNote}">Reply</button><button type="button" id="tModeN" aria-pressed="${wasNote}">Internal note</button></div>
-        <input type="hidden" id="tInternal" value="${wasNote ? '1' : '0'}">
-        <textarea class="field-input" id="tReply" rows="3" maxlength="4000" aria-label="Message" placeholder="Type your message...">${esc(draft)}</textarea>
-        <div class="field-help pf-err" id="tErr" role="alert"></div>
-        <div class="pf-composer-foot"><span class="pf-faint" id="tHint">${wasNote ? 'Only admins will see this note.' : 'The restaurant will see this reply.'}</span><button class="btn btn-gold" id="tSend" type="button">Send</button></div>
-      </div>`;
-    const th = document.getElementById('pfThread'); th.scrollTop = th.scrollHeight;
-    document.getElementById('tBack').addEventListener('click', () => { if (sock) sock.emit('ticket:leave', id); openTicket = null; document.getElementById('pfMsgs').classList.remove('pf-has-thread'); placeholderThread(); document.querySelectorAll('.pf-conv-row').forEach(b => b.removeAttribute('aria-current')); renderTicketList().catch(() => {}); });
+      <div class="pf-th-mount" id="pfThreadMount"></div>
+      <div class="pf-pop pf-details" id="pfDetails" hidden role="dialog" aria-label="Restaurant details"></div>`;
+    thCtl = ChatThread.create({
+      label: 'Conversation with ' + rname, placeholder: 'Type your message...', maxLength: 4000, empty: { title: 'No messages' },
+      modes: [['reply', 'Reply'], ['note', 'Internal note']],
+      modeHints: { reply: { placeholder: 'Type your message...', hint: 'The restaurant will see this reply.' }, note: { placeholder: 'Write an internal note...', hint: 'Only admins will see this note.' } },
+      onSend: async (text, mode) => {
+        await pf('POST', `/support/tickets/${id}/messages`, { text, internal: mode === 'note' });
+        renderThread(id, true).catch(() => {}); renderTicketList().catch(() => {}); return true;
+      },
+      onSeen: () => { refreshBadge(); }
+    });
+    document.getElementById('pfThreadMount').appendChild(thCtl.root);
+    thCtl.setMessages(r.messages.map(mapMsg), { hasMore: false });
+    thUnbind = ChatThread.bindViewport(body);
+    document.getElementById('tBack').addEventListener('click', () => { if (sock) sock.emit('ticket:leave', id); openTicket = null; thDestroy(); msgsEl.classList.remove('pf-has-thread'); placeholderThread(); document.querySelectorAll('.pf-conv-row').forEach(b => b.removeAttribute('aria-current')); renderTicketList().catch(() => {}); });
     const patch = (field, key) => document.getElementById(field).addEventListener('change', async (e) => {
-      try { await pf('PATCH', '/support/tickets/' + id, { [key]: e.target.value || null }); toast('Saved.'); renderTicketList().catch(() => {}); } catch (x) { toast(x.message, true); }
+      try { await pf('PATCH', '/support/tickets/' + id, { [key]: e.target.value || null }); toast('Saved.'); renderTicketList().catch(() => {}); renderThread(id).catch(() => {}); } catch (x) { toast(x.message, true); }
     });
     patch('tStatus', 'status'); patch('tDept', 'department'); patch('tPrio', 'priority'); patch('tAssign', 'assignedAdminId');
-    const mode = (note) => { document.getElementById('tInternal').value = note ? '1' : '0'; document.getElementById('tModeR').setAttribute('aria-pressed', String(!note)); document.getElementById('tModeN').setAttribute('aria-pressed', String(note)); document.getElementById('tHint').textContent = note ? 'Only admins will see this note.' : 'The restaurant will see this reply.'; };
-    document.getElementById('tModeR').addEventListener('click', () => mode(false)); document.getElementById('tModeN').addEventListener('click', () => mode(true));
-    document.getElementById('tSend').addEventListener('click', async () => {
-      const ta = document.getElementById('tReply'); const err = document.getElementById('tErr'); err.textContent = '';
-      if (!ta.value.trim()) { err.textContent = 'Write a message first.'; return; }
-      const b = document.getElementById('tSend'); b.disabled = true;
-      try { await pf('POST', `/support/tickets/${id}/messages`, { text: ta.value, internal: document.getElementById('tInternal').value === '1' }); ta.value = ''; renderThread(id, true).catch(() => {}); renderTicketList().catch(() => {}); }
-      catch (x) { err.textContent = x.message; b.disabled = false; }
+    const detBtn = document.getElementById('tDetails'), pop = document.getElementById('pfDetails');
+    detBtn.addEventListener('click', async () => {
+      if (Ov.isOpen()) { Ov.close(false); return; }
+      pop.textContent = ''; const l = document.createElement('div'); l.className = 'pf-faint'; l.textContent = 'Loading'; pop.appendChild(l);
+      Ov.open(detBtn, pop, { align: 'start', focus: 'none' });
+      try { await fillDetails(pop, t.restaurantId, id); Ov.place(); } catch (x) { l.textContent = x.message || 'Could not load.'; }
     });
     if (sock) sock.emit('ticket:join', id, () => {});
     refreshBadge();
+  }
+  // "Restaurant details": counts, dates and statuses only. No sales, prices, recipes or staff personal data.
+  async function fillDetails(pop, rid, currentTicket) {
+    const [dd, tk] = await Promise.all([pf('GET', '/restaurants/' + rid), pf('GET', '/support/tickets?restaurantId=' + rid)]);
+    const d = dd.restaurant;
+    const kv = (k, v) => `<div class="pf-kv"><span>${esc(k)}</span><span>${esc(v == null || v === '' ? '-' : v)}</span></div>`;
+    const prev = tk.tickets.filter(x => x.id !== currentTicket).slice(0, 6);
+    pop.innerHTML = `<h3 class="pf-pop-t">${esc(d.displayName || d.name)}</h3>
+      ${kv('Status', d.status)}${kv('Country and time zone', [d.country, d.timezone].filter(Boolean).join(' - '))}${kv('Member since', date(d.createdAt))}
+      ${kv('Active users', d.activeUsers)}${kv('Owner', d.owner ? d.owner.roleLabel : '-')}${kv('Conversations', tk.tickets.length)}
+      <div class="pf-pop-sub">Previous conversations</div>
+      ${prev.length ? `<ul class="pf-prevlist">${prev.map(x => `<li><button class="pf-link" type="button" data-t="${esc(x.id)}">${esc(x.subject)}</button><span class="pf-faint">${esc(STATUS_LABEL[x.status] || x.status)} - ${esc(date(x.lastMessageAt))}</span></li>`).join('')}</ul>` : '<div class="pf-faint">None.</div>'}
+      <div class="pf-pop-foot"><button class="pf-link" id="pfOpenRest" type="button">Open restaurant page</button></div>`;
+    pop.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { Ov.close(false); renderThread(b.dataset.t).catch(e => toast(e.message, true)); }));
+    const o = pop.querySelector('#pfOpenRest'); if (o && has('restaurants.view')) o.addEventListener('click', () => { Ov.close(false); go('restaurants', rid); }); else if (o) o.remove();
   }
   let admins = [];
   async function loadAdmins() { try { admins = (await pf('GET', '/support/admins')).admins || []; } catch (e) { admins = []; } }
@@ -1382,7 +1449,9 @@
         <label class="field-label" for="pwNew2">Repeat new password</label><input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
         <div class="field-help pf-err" id="pwErr" role="alert"></div><button class="btn btn-gold" id="pwSave" type="submit">Change password</button>
         <p class="pf-muted">Your other sessions are signed out.</p></form>`)}
+      ${card('Appearance', `<p class="pf-muted">Applies to this browser only.</p><div class="pf-theme-seg" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="false">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button><button type="button" data-v="system" aria-pressed="false">Follow system</button></div>`)}
       ${card('Two-factor sign-in', '<div id="pf2fa" class="pf-muted">Loading...</div>')}</div>`;
+    body.querySelectorAll('.pf-theme-seg [data-v]').forEach(b => b.addEventListener('click', () => themeSet(b.dataset.v))); themeApply();
     render2fa(document.getElementById('pf2fa'));
     const hint = () => { const v = document.getElementById('pwNew').value; document.getElementById('pwHint').textContent = v.length >= 12 ? 'Strength: ' + strength(v) : 'At least 12 characters (' + v.length + ' so far).'; };
     document.getElementById('pwNew').addEventListener('input', hint);
@@ -1502,6 +1571,7 @@
   }
 
   // ---------------- entry ----------------
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.pf-themebtn'); if (b && admin) themeSet(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); });
   function start(r) {
     token = r.token; admin = r.admin; applyPerms();
     try { sessionStorage.setItem(KEY, token); } catch (e) { /* ignore */ }
@@ -1509,7 +1579,7 @@
     document.getElementById('app').classList.add('hidden');
     document.getElementById('loadingScreen').classList.add('fade-out');
     root().classList.remove('hidden'); isolate(true); chromeColour(true);
-    shell();
+    shell(); themeBegin();
     Promise.all([has('restaurants.view') ? loadNames().catch(() => {}) : null, has('messages.use') ? loadAdmins().catch(() => {}) : null]).then(async () => {
       let need = false; try { const me = await pf('GET', '/me'); need = !!(me.admin.twoFactor && me.admin.twoFactor.required && !me.admin.twoFactor.enabled); } catch (e) { /* signed out */ }
       if (need) { setTab = 'account'; go('settings'); toast('Set up two-factor sign-in to continue.'); return; }
