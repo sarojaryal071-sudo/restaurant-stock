@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const { query } = require('../../database');
 const { verifyPassword, DUMMY_HASH, MIN_LENGTH } = require('./passwords');
-const { limited } = require('./rateLimit');
+const { limited, refund } = require('./rateLimit');
 const { audit } = require('./audit');
 const { listFor } = require('./permissions');
 const lockout = require('./lockout');
@@ -36,6 +36,7 @@ async function tryLogin(req, res) {
     if (admin && !locked && !admin.disabled) await lockout.bump(admin, ip, now);
     return res.json(GENERIC);
   }
+  refund('pl-ip:' + ip); refund('pl-user:' + name);   // the password was right: not a guess (a wrong code below still counts through the lockout)
   if (admin.totp_enabled) {
     // Second step: a 6-digit authenticator code or a single-use recovery code. A missing code is a prompt, not a failure; a wrong one counts toward the lockout.
     if (!tf.keyAvailable()) { console.error('platform 2FA is enabled for an account but PLATFORM_2FA_KEY is not set: sign-in refused'); return res.json(GENERIC); }

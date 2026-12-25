@@ -166,6 +166,21 @@ async function getRestaurant(restaurantId) {
 // -------------------------------------------------------------------
 // Login handler
 // -------------------------------------------------------------------
+// LOGIN_FAILED audit entry with a reason code (unknown_user | bad_pin | locked). Never contains the PIN.
+// 'locked' is written at most once a minute per name so a locked-out guesser cannot flood the log.
+const lockedLogged = new Map();
+function auditLoginFailure(username, restaurantId, reason, ip) {
+  const name = String(username).replace(/[^\w@.\- ]/g, '?').slice(0, 60);
+  if (reason === 'locked') {
+    const k = name.toLowerCase() + '|' + ip, now = Date.now();
+    if (lockedLogged.get(k) > now - 60000) return;
+    lockedLogged.set(k, now);
+    if (lockedLogged.size > 5000) for (const [kk, v] of lockedLogged) if (v < now - 60000) lockedLogged.delete(kk);
+  }
+  query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'LOGIN_FAILED', $2, NULL, $3, NOW())`,
+    [uuidv4(), 'Failed login for "' + name + '" (reason: ' + reason + ')', restaurantId]).catch(() => {});
+}
+
 async function login(req, res) {
   const { username, pin } = req.body;
   if (!username || !pin) return res.json({ ok: false, code: 'INVALID_PIN', error: 'Username and PIN are required.' });
@@ -186,6 +201,7 @@ async function login(req, res) {
   const wait = guard.blockedFor(username, ip);
   if (wait > 0) {
     res.set('Retry-After', String(wait));
+    auditLoginFailure(username, null, 'locked', ip);
     return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again in ' + Math.max(1, Math.ceil(wait / 60)) + ' minute(s).' });
   }
   const candidates = await query(
@@ -204,10 +220,12 @@ async function login(req, res) {
 
   if (userRes.rows.length === 0) {
     guard.recordFailure(username, ip);
-    query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'LOGIN_FAILED', $2, NULL, $3, NOW())`,
-      [uuidv4(), 'Failed login for "' + username.replace(/[^\w@.\- ]/g, '?').slice(0, 60) + '"', candidates.rows[0] ? candidates.rows[0].restaurant_id : null]).catch(() => {});
-    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' });
+    auditLoginFailure(username, candidates.rows[0] ? candidates.rows[0].restaurant_id : null, candidates.rows.length ? 'bad_pin' : 'unknown_user', ip);
+    // Same wording whether or not the name exists. From the 3rd wrong try on, say what the limit is.
+    const hint = guard.failuresFor(username, ip) >= 3 ? ' After 5 wrong tries this name is locked for 15 minutes.' : '';
+    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' + hint });
   }
+  guard.clearUser(username);   // a correct PIN clears every wrong-try counter for this name
   guard.recordSuccess(username, ip);
   if (isLegacy(matched.password_hash)) {
     // Upgrade the old unsalted hash to salted scrypt now that the PIN is known to be right.

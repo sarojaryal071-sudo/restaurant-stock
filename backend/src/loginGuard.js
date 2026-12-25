@@ -37,6 +37,8 @@ function clearUser(username) {
   const u = norm(username);
   for (const k of [...fails.keys()]) if (k === 'u:' + u || k.startsWith('ui:' + u + '|')) fails.delete(k);
 }
+// Wrong tries recorded for this name from this address (the strictest window). Counts unknown names exactly like real ones.
+function failuresFor(username, ip, now = Date.now()) { return live(RULES[0].key(norm(username), ip), RULES[0].ms, now).length; }
 function reset() { fails.clear(); }
 
-module.exports = { blockedFor, recordFailure, recordSuccess, clearUser, ipOf, reset, RULES };
+module.exports = { failuresFor, blockedFor, recordFailure, recordSuccess, clearUser, ipOf, reset, RULES };

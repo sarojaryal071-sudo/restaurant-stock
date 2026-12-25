@@ -10,6 +10,22 @@ const codeGroupEl = document.getElementById('codeGroup');   // platform-admin tw
 const codeEl = document.getElementById('codeInput');
 function hideCodeStep() { codeGroupEl.classList.add('hidden'); codeEl.value = ''; }
 
+// ---- Login form state. Every way back to the login screen (logout, idle logout, 401, sign-out from the More sheet or the
+// sidebar, platform admin sign-out, forced sign-out) ends in showLogin(), which puts the whole form back to a clean state.
+let loginInFlight = false;
+let pinTyped = false;                       // the person typed in the PIN field since the screen was last reset
+const STAFF_PIN_DEFAULTS = () => { pinEl.setAttribute('inputmode', 'numeric'); pinEl.maxLength = 6; };
+function resetLoginForm() {
+  loginInFlight = false;
+  loginBtn.disabled = false;
+  hideAuthLoading();                        // also shows the form again if the "Preparing your workspace" state was up
+  usernameEl.value = '';
+  pinEl.value = ''; pinTyped = false;
+  STAFF_PIN_DEFAULTS();
+  hideCodeStep();
+  authErr.textContent = '';
+  if (window.PwEye) window.PwEye.reset(authSc);
+}
 function showLogin() {
   appEl.classList.add('hidden');
   authSc.classList.remove('hidden');
@@ -17,13 +33,14 @@ function showLogin() {
   document.getElementById('authRestaurantName').textContent = 'Stock Counter';
   document.getElementById('authLogoImg').src = GENERIC_LOGO;
   document.getElementById('brandSub').textContent = 'Stock Counter';
-  hideAuthLoading();
-  usernameEl.value = '';
-  pinEl.value = '';
-  hideCodeStep();
-  authErr.textContent = '';
+  resetLoginForm();
+  // A keyboard or browser may push a saved value in a moment later: clear it again unless the person has started typing.
+  [60, 400].forEach((ms) => setTimeout(() => { if (!authSc.classList.contains('hidden') && !pinTyped && !loginInFlight) pinEl.value = ''; }, ms));
   usernameEl.focus();
 }
+// Back/forward cache: a page restored from it must not show the previous person's input.
+window.addEventListener('pageshow', (e) => { if (e.persisted && !authSc.classList.contains('hidden') && !loginInFlight) { pinEl.value = ''; pinTyped = false; if (window.PwEye) window.PwEye.reset(authSc); } });
+pinEl.addEventListener('input', () => { pinTyped = true; });
 
 function showApp() {
   if (typeof sessionStart === 'function') sessionStart();
@@ -150,20 +167,26 @@ async function preloadWorkspace() {
 }
 
 loginBtn.addEventListener('click', async () => {
+  if (loginInFlight) return;                // a second click or Enter while a request is running is ignored, not queued
   const username = usernameEl.value.trim();
   if (!username) { authErr.textContent = 'Enter username'; return; }
-  const pin = pinEl.value.trim();
+  // A PIN is digits: stray spaces (a keyboard's autofill or paste) are removed. A platform admin password may contain spaces inside: only the ends are trimmed.
+  const pin = /^[\d\s]+$/.test(pinEl.value) ? pinEl.value.replace(/\s+/g, '') : pinEl.value.trim();
   if (!pin) { authErr.textContent = 'Enter PIN'; return; }
   authErr.textContent = '';
+  loginInFlight = true;
   loginBtn.disabled = true;
+  if (window.PwEye) window.PwEye.reset(authSc);
+  // The login screen is only ever shown signed out: never send a leftover session token with a login request.
+  if (authToken) { authToken = null; try { delToken(); } catch (e) { /* ignore */ } }
   showAuthLoading();
+  let entered = false;                      // true once the app (or the platform admin console) has taken over
   try {
     const r = await api.login(username, pin, codeGroupEl.classList.contains('hidden') ? '' : codeEl.value.trim());
     if (r && r.kind === 'platform' && r.token && window.PlatformAdmin) {
-      hideAuthLoading();
-      loginBtn.disabled = false;
-      pinEl.value = '';
+      pinEl.value = ''; pinTyped = false;
       hideCodeStep();
+      entered = true;
       window.PlatformAdmin.start(r);
       return;
     }
@@ -186,23 +209,27 @@ loginBtn.addEventListener('click', async () => {
       clearSessionCache(CACHE_KEYS.inventory);
       clearCache();
       await preloadWorkspace();
+      entered = true;
+      pinEl.value = ''; pinTyped = false;
       showApp();
     } else {
-      hideAuthLoading();
       authErr.textContent = 'Invalid response from server.';
-      loginBtn.disabled = false;
     }
   } catch (e) {
-    hideAuthLoading();
-    loginBtn.disabled = false;
     if (e.code === 'TOTP_REQUIRED' || e.code === 'INVALID_CODE') {      // platform admin, password accepted: ask for / retry the authenticator code (the password stays typed)
       codeGroupEl.classList.remove('hidden'); codeEl.value = ''; codeEl.focus();
       authErr.textContent = e.code === 'INVALID_CODE' ? e.message : 'Enter the code from your authenticator app.';
       return;
     }
     hideCodeStep();
-    pinEl.value = '';
-    authErr.textContent = e.message || 'Login failed';
+    pinEl.value = ''; pinTyped = false;
+    authErr.textContent = e.message === 'Request timed out' ? 'The server did not answer in time. Check your connection and try again.' : (e.message || 'Login failed');
+    // The sign-in itself worked but opening the workspace failed: do not keep a half-open session behind the login screen.
+    if (authToken && !entered) { try { api.logout(); } catch (x) { /* ignore */ } clearAuth(); }
+  } finally {
+    loginInFlight = false;
+    loginBtn.disabled = false;
+    hideAuthLoading();
   }
 });
 codeEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loginBtn.click(); } });
@@ -212,8 +239,7 @@ usernameEl.addEventListener('input', () => {
   hideCodeStep();
   const v = usernameEl.value.trim();
   const staff = !v || v.indexOf('@') !== -1;
-  pinEl.setAttribute('inputmode', staff ? 'numeric' : 'text');
-  pinEl.maxLength = staff ? 6 : 128;
+  if (staff) STAFF_PIN_DEFAULTS(); else { pinEl.setAttribute('inputmode', 'text'); pinEl.maxLength = 128; }
 });
 
 usernameEl.addEventListener('keydown', e => {
@@ -231,9 +257,12 @@ pinEl.addEventListener('keydown', e => {
 });
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
-  try { if (authToken) await api.logout(); } catch (e) { }
+  // Sign out locally at once; tell the server in the background with the OLD token (a slow or failing request must never
+  // block the next login, and the next login never carries this token).
+  const old = authToken;
   clearAuth();
   showLogin();
+  if (old && API_BASE) { try { fetch(API_BASE + '/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + old, 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ } }
 });
 
 function clearAuth() {
