@@ -622,3 +622,28 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
   #platformRoot .pf-grid-2, #platformRoot .pf-grid-21, #platformRoot .pf-grid-3, #platformRoot .pf-grid-111, #platformRoot .pf-detail-top { align-items: stretch; }
   #platformRoot .pf-grid-21 > .pf-card, #platformRoot .pf-grid-3 > .pf-card, #platformRoot .pf-grid-111 > .pf-card, #platformRoot .pf-detail-top > .pf-card, #platformRoot .pf-grid-2 > .pf-card { margin-bottom: var(--space-3); }
 }
+
+/* ---------- Messages as a messenger: two full-height panes, composer pinned, designed empty states ---------- */
+#platformRoot .pf-pane-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 28px 20px; min-height: 100%; color: var(--paper-dim); }
+#platformRoot .pf-pane-ic { width: 76px; height: 76px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--charcoal-2); border: 1px solid var(--line); color: var(--gold-bright); }
+#platformRoot .pf-pane-ic svg { width: 34px; height: 34px; stroke-width: 1.5; }
+#platformRoot .pf-pane-t { font-family: var(--font-display); font-weight: 600; font-size: 1.35rem; margin: 6px 0 0; color: var(--paper); }
+#platformRoot .pf-pane-empty p { margin: 0; max-width: 34ch; line-height: 1.5; }
+#platformRoot .pf-pane-stats { margin-top: 8px; font-size: var(--fs-sm); color: var(--paper-faint); letter-spacing: 0.04em; }
+#platformRoot .pf-pane-empty .btn { margin-top: 6px; }
+#platformRoot .pf-msglist .pf-dc-foot { margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-3)); border-radius: 0 0 10px 10px; }
+#platformRoot .pf-msglist .pf-convs-list { scrollbar-gutter: stable; }
+@media (min-width: 768px) {
+  #platformRoot .pf-main:has(#pfMsgs) .pf-pagehead { align-items: center; }
+  #platformRoot .pf-msgs.pf-fillgrid { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  #platformRoot .pf-msgs.pf-fillgrid > .pf-card { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  #platformRoot .pf-msgs .pf-msglist #commListBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #platformRoot .pf-msgs .pf-msglist #commListBody > * { flex: none; }
+  #platformRoot .pf-msgs .pf-msglist #commListBody > .pf-convs-list { flex: 1 1 0; min-height: 0; overflow-y: auto; display: block; }
+  #platformRoot .pf-msgs.pf-fillgrid .pf-msgthread { min-height: 0; }
+  #platformRoot .pf-msgs.pf-fillgrid .pf-msgthread > * { flex: none; }
+  #platformRoot .pf-msgs.pf-fillgrid .pf-msgthread > .pf-thread { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
+  #platformRoot .pf-msgs.pf-fillgrid .pf-msgthread.pf-thread-empty { justify-content: center; }
+  #platformRoot .pf-msgs.pf-fillgrid .pf-msgthread > .pf-pane-empty { flex: 1 1 auto; }
+}
+#platformRoot .pf-msglist .pf-dc-size { display: none; }

@@ -81,6 +81,7 @@
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', pause: '<path d="M8 5v14M16 5v14"/>', warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    chat: '<path d="M4 5h10a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H9l-3 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v2.5L16 18h-4a2 2 0 0 1-1.6-.8"/>',
     rest: '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', check: '<path d="M5 12l5 5 9-10"/>'
   };
@@ -93,6 +94,8 @@
   const HEALTH_WORD = { green: 'Healthy', amber: 'Needs attention', red: 'At risk' };
   const healthPill = (d) => `<span class="pf-pill pf-pill-${d === 'green' ? 'good' : d === 'amber' ? 'low' : 'zero'} pf-pill-lg"><span class="pf-dot pf-dot-${d}"></span>${esc(HEALTH_WORD[d] || d)}</span>`;
   const card = (title, body, action, icon) => `<section class="pf-card"><div class="pf-card-h"><h2 class="pf-cardtitle">${icon ? ic(icon) : ''}${esc(title)}</h2>${action || ''}</div>${body}</section>`;
+  // Designed empty state for a pane: soft circle with a thin line icon, serif title, one sentence, optional action / extra line.
+  const paneEmpty = (icon, title, hint, extraHtml) => `<div class="pf-pane-empty"><span class="pf-pane-ic">${ic(icon)}</span><h2 class="pf-pane-t">${esc(title)}</h2>${hint ? `<p>${esc(hint)}</p>` : ''}${extraHtml || ''}</div>`;
   const emptyState = (title, hint, actionHtml) => `<div class="pf-empty"><strong>${esc(title)}</strong>${hint ? `<span>${esc(hint)}</span>` : ''}${actionHtml ? `<div>${actionHtml}</div>` : ''}</div>`;
   const seg = (id, opts, cur, label) => `<div class="pf-seg" role="group" aria-label="${esc(label || 'Period')}" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
   const rel = (iso) => {                                   // "2 hours ago"
@@ -270,16 +273,19 @@
     }
     let t = null;
     window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => live.forEach(render), 120); });
-    return { scan, attach, render, serverFoot, relayout: () => live.forEach(render) };
+    return { key: keyOf, scan, attach, render, serverFoot, relayout: () => live.forEach(render) };
   })();
   // Pages whose main data card fills the content area on desktop (no inner scrollbar for a few rows).
-  const fillPage = () => (page === 'restaurants' && !lastArg) || page === 'health' || page === 'errors' || page === 'audit' || (page === 'settings' && setTab === 'team');
+  const fillPage = () => (page === 'restaurants' && !lastArg) || page === 'health' || page === 'errors' || page === 'audit' || page === 'communication' || (page === 'settings' && setTab === 'team');
   function layoutFill() {
     const m = main(); if (!m) return;
-    m.querySelectorAll('.pf-fillbox, .pf-fillcard').forEach(e => e.classList.remove('pf-fillbox', 'pf-fillcard'));
-    const c = fillPage() ? m.querySelector('.pf-tablecard') : null;
+    m.querySelectorAll('.pf-fillbox, .pf-fillcard, .pf-fillgrid').forEach(e => e.classList.remove('pf-fillbox', 'pf-fillcard', 'pf-fillgrid'));
+    const msgs = page === 'communication' ? m.querySelector('#pfMsgs') : null;
+    const c = msgs || (fillPage() ? m.querySelector('.pf-tablecard') : null);
     m.classList.toggle('pf-fill', !!c);
-    if (c) { c.classList.add('pf-fillcard'); for (let e = c.parentElement; e && e !== m; e = e.parentElement) e.classList.add('pf-fillbox'); }
+    if (!c) return;
+    c.classList.add(msgs ? 'pf-fillgrid' : 'pf-fillcard');
+    for (let e = c.parentElement; e && e !== m; e = e.parentElement) e.classList.add('pf-fillbox');
   }
   // Row heights are only final once the web fonts are in and the layout has settled: measure again then.
   let settleT = null;
@@ -1124,12 +1130,23 @@
     placeholderThread();
     return renderTicketList();
   }
-  const placeholderThread = () => { const b = document.getElementById('commBody'); if (b) b.innerHTML = emptyState('Select a conversation', 'Pick one from the list to read it and reply.'); };
+  const msgStats = { open: 0, waiting: 0 };
+  const statsText = () => `${msgStats.open} open - ${msgStats.waiting} waiting`;
+  const placeholderThread = () => {
+    const b = document.getElementById('commBody'); if (!b) return;
+    b.classList.add('pf-thread-empty');
+    b.innerHTML = paneEmpty('chat', 'Select a conversation', 'Choose a conversation from the list to read it and reply. New messages from restaurants appear here live.', `<div class="pf-pane-stats" id="pfMsgStats">${esc(statsText())}</div>`);
+  };
 
   async function renderTicketList() {
     const qs = new URLSearchParams(); Object.keys(cf).forEach(k => { if (cf[k]) qs.set(k, cf[k]); });
-    const [d, rs] = await Promise.all([pf('GET', '/support/tickets?' + qs), pf('GET', '/restaurants')]);
+    const hasFilter = !!(qs.toString());
+    const [d, rs, all] = await Promise.all([pf('GET', '/support/tickets?' + qs), pf('GET', '/restaurants'), hasFilter ? pf('GET', '/support/tickets') : null]);
     const body = document.getElementById('commListBody'); if (!body) return;
+    const everyone = (all || d).tickets;
+    msgStats.open = everyone.filter(t => t.status === 'open' || t.status === 'in_progress').length; msgStats.waiting = everyone.filter(t => t.status === 'waiting').length;
+    const stEl = document.getElementById('pfMsgStats'); if (stEl) stEl.textContent = statsText();
+    const hadFocus = document.activeElement && document.activeElement.id === 'cSearch';
     const sch = (v, label) => `<button class="pf-chip" type="button" data-cs="${v}" aria-pressed="${cf.status === v}">${label}</button>`;
     const row = (t) => `<button class="pf-conv-row" type="button" data-id="${t.id}"${openTicket === t.id ? ' aria-current="true"' : ''}>
         <span class="pf-conv-dot">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</span>
@@ -1143,7 +1160,13 @@
         <select class="field-select" id="cDept" aria-label="Department"><option value="">All departments</option>${DEPTS.map(x => `<option${cf.department === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
         <select class="field-select" id="cRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${cf.restaurantId === r.id ? ' selected' : ''}>${esc(r.displayName || r.name)}</option>`).join('')}</select>
       </div>
-      <div class="pf-convs-list">${d.tickets.map(row).join('') || emptyState('No conversations match.', 'Try All, or clear the search and filters.')}</div>`;
+      <div class="pf-convs-list">${d.tickets.map(row).join('') || (everyone.length
+        ? paneEmpty('search', 'No conversations match', 'Nothing fits the current search and filters.', '<button class="btn btn-ghost btn-small" id="cClear" type="button">Clear filters</button>')
+        : paneEmpty('chat', 'No conversations yet', 'When a restaurant asks for help or sends feedback, it shows up here.'))}</div>
+      ${d.tickets.length ? '<div class="pf-dc-foot"></div>' : ''}`;
+    const clr = document.getElementById('cClear'); if (clr) clr.addEventListener('click', () => { cf.status = ''; cf.department = ''; cf.restaurantId = ''; cf.search = ''; renderTicketList().catch(() => {}); });
+    if (d.tickets.length) { const list = body.querySelector('.pf-convs-list'); Pg.attach({ key: Pg.key('conv'), foot: body.querySelector('.pf-dc-foot'), view: list, fill: true, groups: () => [...list.querySelectorAll('.pf-conv-row')].map(e => [e]) }); }
+    if (hadFocus) { const si = document.getElementById('cSearch'); si.focus(); si.setSelectionRange(si.value.length, si.value.length); }
     let timer = null; const sIn = document.getElementById('cSearch');
     sIn.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { cf.search = sIn.value.trim(); renderTicketList().catch(() => {}); }, 350); });
     body.querySelectorAll('[data-cs]').forEach(b => b.addEventListener('click', () => { cf.status = b.dataset.cs; renderTicketList().catch(() => {}); }));
@@ -1157,7 +1180,7 @@
     const r = await pf('GET', '/support/tickets/' + id);
     const t = r.ticket; openTicket = id;
     const body = document.getElementById('commBody'); if (!body) return;
-    document.getElementById('pfMsgs').classList.add('pf-has-thread');
+    document.getElementById('pfMsgs').classList.add('pf-has-thread'); body.classList.remove('pf-thread-empty');
     if (!quiet) { toTop(); const th = document.getElementById('commBody'); if (th) th.scrollTop = 0; }
     document.querySelectorAll('.pf-conv-row').forEach(b => { if (b.dataset.id === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
