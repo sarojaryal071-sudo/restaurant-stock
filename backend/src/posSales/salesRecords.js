@@ -392,7 +392,8 @@ async function list(req, res) {
 // Cells starting with = + @ are prefixed so spreadsheets never run them as formulas.
 function csvCell(v) {
   let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+@\t\r]/.test(s)) s = "'" + s;
+  // Text starting with = + - @ tab or CR would run as a formula in a spreadsheet; plain numbers (including negatives) are left alone.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

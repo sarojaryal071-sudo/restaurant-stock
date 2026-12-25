@@ -87,7 +87,9 @@ function parseXlsxContent(buffer) {
     cellDates: false,
     cellNF: true,
     cellFormula: false,
-    cellText: true
+    cellText: true,
+    sheetRows: 20001,       // hard row cap: a small zip cannot expand into millions of cells
+    bookVBA: false
   });
 
   const firstSheetName = workbook.SheetNames[0];

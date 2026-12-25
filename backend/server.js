@@ -335,7 +335,9 @@ app.all('/api', async (req, res, next) => {
 // ---------------------------------------------------------------
 // POS test endpoint
 // ---------------------------------------------------------------
+// The POS simulator is a development tool: in production it does not exist (it would let a staff token inject fake sales).
 app.post('/api/pos/testSale', (req, res, next) => {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_POS_SIMULATOR !== 'true') return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Not found.' });
   requireAuth(req, res, () => requirePermission('pos', 'sale')(req, res, () => {
     const { productId, productName, quantity } = req.body;
     if (!productId || !quantity) {
