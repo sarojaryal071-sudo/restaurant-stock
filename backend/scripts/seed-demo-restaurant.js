@@ -223,9 +223,11 @@ function csvFor(period) {
   const rows = [['Product Name', 'Sale'], ['Period:', `${ymd(daysAgo(from))} - ${ymd(daysAgo(to))}`], ['Generated', ymd(daysAgo(0))]];
   const lines = [...plan.exact.map(l => [l.name, l.qty]), ...plan.near.map(n => [n[0], n[1]]), ...plan.unmatched];
   // deterministic shuffle so the report does not look grouped
-  const order = lines.map((l, i) => [rnd(), l]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const exactLines = plan.exact.map(l => [l.name, l.qty]);
+  const head = period === 'next' ? [...plan.near.map(n => [n[0], n[1]]), ...plan.unmatched] : [];
+  const order = (period === 'next' ? exactLines : lines).map((l, i) => [rnd(), l]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   const esc = (v) => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
-  const body = [...rows.slice(0, 1), ...rows.slice(1), ...order].map(r => r.map(esc).join(',')).join('\n') + '\n';
+  const body = [...rows.slice(0, 1), ...rows.slice(1), ...head, ...order].map(r => r.map(esc).join(',')).join('\n') + '\n';
   return { body, lines: lines.length, plan };
 }
 

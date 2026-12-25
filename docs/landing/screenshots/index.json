@@ -1,0 +1,142 @@
+[
+  {
+    "file": "01-counting-list-phone-dark.png",
+    "route": "Inventory > Spirits (counting list)",
+    "viewport": "390x844@2x",
+    "device": "phone",
+    "theme": "dark"
+  },
+  {
+    "file": "01-counting-list-phone-light.png",
+    "route": "Inventory > Spirits (counting list)",
+    "viewport": "390x844@2x",
+    "device": "phone",
+    "theme": "light"
+  },
+  {
+    "file": "02-counting-entry-phone-dark.png",
+    "route": "Inventory > Spirits (quantity entry, unsaved)",
+    "viewport": "390x844@2x",
+    "device": "phone",
+    "theme": "dark"
+  },
+  {
+    "file": "02-counting-entry-phone-light.png",
+    "route": "Inventory > Spirits (quantity entry, unsaved)",
+    "viewport": "390x844@2x",
+    "device": "phone",
+    "theme": "light"
+  },
+  {
+    "file": "03-sales-import-matching-desktop-dark.png",
+    "route": "Sales > upload report (first-import name matching)",
+    "viewport": "1440x1100@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "03-sales-import-matching-desktop-light.png",
+    "route": "Sales > upload report (first-import name matching)",
+    "viewport": "1440x1100@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "04-sales-overview-desktop-dark.png",
+    "route": "Sales > Sales Overview",
+    "viewport": "1440x1000@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "04-sales-overview-desktop-light.png",
+    "route": "Sales > Sales Overview",
+    "viewport": "1440x1000@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "05-recipe-detail-desktop-dark.png",
+    "route": "Recipes > Spicy Pineapple Margarita",
+    "viewport": "1440x1000@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "05-recipe-detail-desktop-light.png",
+    "route": "Recipes > Spicy Pineapple Margarita",
+    "viewport": "1440x1000@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "06-recipes-list-desktop-dark.png",
+    "route": "Recipes (all)",
+    "viewport": "1440x1250@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "06-recipes-list-desktop-light.png",
+    "route": "Recipes (all)",
+    "viewport": "1440x1250@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "07-inventory-overview-desktop-dark.png",
+    "route": "Inventory overview (low and out highlighted)",
+    "viewport": "1440x1250@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "07-inventory-overview-desktop-light.png",
+    "route": "Inventory overview (low and out highlighted)",
+    "viewport": "1440x1250@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "08-reports-desktop-dark.png",
+    "route": "Settings > Reports",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "08-reports-desktop-light.png",
+    "route": "Settings > Reports",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "09-staff-roles-desktop-dark.png",
+    "route": "Settings > Staff Management",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "09-staff-roles-desktop-light.png",
+    "route": "Settings > Staff Management",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "light"
+  },
+  {
+    "file": "10-activity-log-desktop-dark.png",
+    "route": "Settings > Activity Log (stock counts)",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "dark"
+  },
+  {
+    "file": "10-activity-log-desktop-light.png",
+    "route": "Settings > Activity Log (stock counts)",
+    "viewport": "1440x900@2x",
+    "device": "desktop",
+    "theme": "light"
+  }
+]

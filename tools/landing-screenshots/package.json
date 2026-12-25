@@ -1,0 +1,13 @@
+{
+  "name": "landing-screenshots",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dev tooling only: captures marketing screenshots of the restaurant app against a throwaway local demo database. Never imported by the app or the backend.",
+  "scripts": {
+    "capture": "node capture.js"
+  },
+  "dependencies": {
+    "playwright": "1.63.0",
+    "sharp": "^0.34.0"
+  }
+}

@@ -56,3 +56,27 @@ cd frontend && python3 -m http.server 5173
 
 The frontend has the production API URL hard-coded in `frontend/js/state.js`. `capture.js` rewrites that one request
 in the browser (Playwright route) so the page talks to your local backend; the file itself is never changed.
+
+## 4. Capture the screenshots
+
+```bash
+cd tools/landing-screenshots
+npm install                      # own package.json (playwright 1.63 + sharp); nothing is added to the app
+node capture.js                  # all 10 shots x 2 themes -> docs/landing/screenshots/
+ONLY=03,04 THEMES=dark node capture.js      # a subset;  OUT=/some/dir to write elsewhere
+```
+
+Needs the backend (`:3000`) and the static frontend (`:5173`) running against the seeded demo database (section 3).
+Re-seed first (`--reset`, then seed) if you ran anything that wrote to the demo data.
+
+* Logs in as `alex@demobar` through the normal login screen; theme is switched with the header toggle.
+* 390x844 phone (mobile UA, touch) and 1440x900 desktop at deviceScaleFactor 2; a few tall list/detail shots use a
+  taller desktop viewport (`height` in the shot list) so the whole list fits. Viewport shots only, no browser chrome.
+* Fixed clock (`page.clock.setFixedTime`, today 18:30 Helsinki), animations/transitions, caret, scrollbars and toasts
+  hidden; waits for fonts and network idle.
+* Any request that is not to the local frontend/backend is aborted. The "Confirm" clicks on the matching screen are
+  answered locally in the browser, so nothing is written to the database.
+* Quality gate before each shot: aborts if the page text contains a real venue/brand name (e.g. "Klandestina",
+  "Forno"), an error-looking message, or lacks the text that proves the right screen is showing.
+* Output: `NN-slug-device-theme.png` (optimised, lossless), `web/*.webp` (max 1600 px wide, never upscaled),
+  `overview.png` (contact sheet of the dark images) and `index.json` (file, route, viewport, theme).
