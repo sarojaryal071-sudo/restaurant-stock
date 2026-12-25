@@ -57,6 +57,7 @@ test('SEC-B2 the action dispatcher refuses every action without a token', async 
 test('SEC-B3 a signed-in user whose role has no switches is refused on every route that needs a permission, and on every action', async (tc) => {
   if (!t) return tc.skip('no Postgres');
   const bad = [];
+  assert.strictEqual((await t.call(bareTok, 'GET', '/api/serving-units')).ok, true, 'the zero-switch user is really signed in');
   for (const r of routes) {
     const key = r.method + ' ' + r.path;
     if (PUBLIC.has(key) || ANY_SIGNED_IN.has(key) || r.path.startsWith('/api/platform') || r.path.startsWith('/api/support')) continue;
@@ -71,6 +72,7 @@ test('SEC-B3 a signed-in user whose role has no switches is refused on every rou
     const res = await t.call(bareTok, 'POST', '/api', { action: a });
     if (res.body && res.body.ok === true && a !== 'listRecipeCategories') bad.push('action ' + a + ' ALLOWED');
   }
+  assert.strictEqual((await t.call(bareTok, 'GET', '/api/serving-units')).ok, true, 'the sweep did not just sign the user out');
   assert.deepStrictEqual(bad, []);
 });
 
