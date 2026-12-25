@@ -313,4 +313,88 @@ async function deleteExpense(id) {
   return { id: r.rows[0].id, category: r.rows[0].category, amountCents: r.rows[0].amount_cents };
 }
 
-module.exports = { summary, trend, restaurantsTable, setFee, listInvoices, generate, markPaid, voidInvoice, setNote, listExpenses, createExpense, updateExpense, deleteExpense, splitEqually, CATEGORIES, addMonths, utcMonth };
+// ---------------------------------------------------------------------------------------------------------------------
+// Overview (Finance first tab) and the small Home summary. Only the platform owner's own billing data: fees, invoices,
+// expenses. Restaurant names and amounts only; never sales, prices, recipes or staff data. Everything in integer cents.
+const dateStr = (d) => d.toISOString().slice(0, 10);
+const dim = (y, m0) => new Date(Date.UTC(y, m0 + 1, 0)).getUTCDate();          // days in month m0 (0-based)
+// Next charge date on or after `from` for a recurring expense (start = its first charge date, every `n` months). The day is
+// clamped to the month length (a charge on the 31st falls on the 30th/28th in shorter months). Null when it has ended.
+function nextCharge(startStr, n, endStr, from) {
+  const [sy, sm, sd] = startStr.split('-').map(Number);
+  let k = Math.max(0, (from.getUTCFullYear() * 12 + from.getUTCMonth() - (sy * 12 + sm - 1)));
+  k = Math.floor(k / n) * n;
+  for (let guard = 0; guard < 4; guard++, k += n) {
+    const t = sy * 12 + (sm - 1) + k, y = Math.floor(t / 12), m0 = t % 12;
+    const d = new Date(Date.UTC(y, m0, Math.min(sd, dim(y, m0))));
+    if (d < from) continue;
+    if (endStr && dateStr(d) > endStr) return null;
+    return d;
+  }
+  return null;
+}
+const pct = (cur, prev) => (prev == null || prev === 0 ? null : Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10);
+
+async function overview(monthParam, basisParam) {
+  const ym = period(monthParam, utcMonth());
+  const basis = basisOf(basisParam);
+  const [sum, tr, active, oldest, byRest, top, rec, today] = await Promise.all([
+    summary(ym, basis),
+    trend(12, ym, basis),
+    query(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE monthly_fee_cents > 0)::int AS fees_set, (SELECT COUNT(*)::int FROM restaurants WHERE monthly_fee_cents IS NOT NULL) AS any_fee FROM restaurants WHERE status = 'active'`),
+    query(`SELECT (${TODAY} - MIN(due_on))::int AS days FROM platform_invoices WHERE status = 'issued' AND due_on < ${TODAY}`),
+    query(`SELECT COALESCE(r.display_name, r.name) AS name, SUM(i.amount_cents)::bigint AS c
+           FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id
+           WHERE i.status = 'paid' AND i.paid_on >= ($1::date - interval '11 months') AND i.paid_on < ($1::date + interval '1 month')
+           GROUP BY i.restaurant_id, 1 ORDER BY c DESC, 1 ASC`, [ym + '-01']),
+    query(`SELECT i.id, i.invoice_no, i.amount_cents, COALESCE(r.display_name, r.name) AS restaurant, (${TODAY} - i.due_on)::int AS days
+           FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id
+           WHERE i.status = 'issued' AND i.due_on < ${TODAY} ORDER BY i.due_on ASC, i.amount_cents DESC, i.id ASC LIMIT 5`),
+    query(`SELECT description, category, amount_cents, recurring, spent_on::text AS spent_on, end_on::text AS end_on FROM platform_expenses WHERE recurring <> 'none'`),
+    query(`SELECT ${TODAY}::text AS d`)
+  ]);
+  const ix = tr.labels.length - 1, px = ix - 1;
+  const at = (arr, i) => (i >= 0 ? arr[i] : null);
+  const cur = { mrr: sum.mrrCents, billed: sum.billedCents, collected: sum.collectedCents, costs: sum.costsCents, margin: sum.marginCents };
+  // Previous-month figures come from the same 12-month series (MRR there uses today's fees: the platform keeps no fee history).
+  const prev = { mrr: at(tr.mrrCents, px), billed: at(tr.billedCents, px), collected: at(tr.collectedCents, px), costs: at(tr.costsCents, px), margin: at(tr.marginCents, px) };
+  const delta = {};
+  for (const k of Object.keys(cur)) delta[k] = { previousCents: prev[k], changeCents: prev[k] == null ? null : cur[k] - prev[k], changePct: pct(cur[k], prev[k]) };
+
+  const rows = byRest.rows.map((r) => ({ name: r.name, cents: N(r.c) }));
+  const topN = rows.slice(0, 5), others = rows.slice(5).reduce((a, r) => a + r.cents, 0);
+  const incomeByRestaurant = topN.slice();
+  if (others > 0) incomeByRestaurant.push({ name: 'Others', cents: others, others: true });
+
+  const from = new Date(today.rows[0].d + 'T00:00:00Z'), to = new Date(from.getTime() + 30 * 86400000);
+  const upcoming = [];
+  for (const e of rec.rows) {
+    const d = nextCharge(e.spent_on, PERIOD_MONTHS[e.recurring], e.end_on, from);
+    if (d && d <= to) upcoming.push({ description: e.description, category: e.category, amountCents: e.amount_cents, recurring: e.recurring, dueOn: dateStr(d) });
+  }
+  upcoming.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : b.amountCents - a.amountCents));
+
+  const a = active.rows[0];
+  return {
+    currency: CURRENCY, month: ym, basis,
+    mrrCents: sum.mrrCents, invoicedCents: sum.billedCents, collectedCents: sum.collectedCents,
+    outstandingCents: sum.outstandingCents, outstandingCount: sum.outstandingCount,
+    overdueCents: sum.overdueCents, overdueCount: sum.overdueCount, oldestOverdueDays: oldest.rows[0].days == null ? null : oldest.rows[0].days,
+    expensesCents: sum.costsCents, marginCents: sum.marginCents,
+    payingRestaurants: sum.payingRestaurants, activeRestaurants: a.n, hasFees: a.any_fee > 0,
+    previous: { month: addMonths(ym, -1), mrrCents: prev.mrr, invoicedCents: prev.billed, collectedCents: prev.collected, expensesCents: prev.costs, marginCents: prev.margin },
+    deltas: { mrr: delta.mrr, invoiced: delta.billed, collected: delta.collected, expenses: delta.costs, margin: delta.margin },
+    series: { labels: tr.labels, collectedCents: tr.collectedCents, invoicedCents: tr.billedCents, expensesCents: tr.costsCents, marginCents: tr.marginCents },
+    incomeByRestaurant,
+    overdueInvoices: top.rows.map((r) => ({ id: r.id, invoiceNo: r.invoice_no, restaurant: r.restaurant, amountCents: r.amount_cents, daysOverdue: r.days })),
+    upcomingExpenses: upcoming
+  };
+}
+
+// Four numbers and a 6-month sparkline for the Home screen (current month, spread basis).
+async function summaryLite() {
+  const [s, t] = await Promise.all([summary(utcMonth(), 'spread'), trend(6, utcMonth(), 'spread')]);
+  return { currency: CURRENCY, month: s.month, mrrCents: s.mrrCents, collectedCents: s.collectedCents, outstandingCents: s.outstandingCents, marginCents: s.marginCents, series: { labels: t.labels, collectedCents: t.collectedCents } };
+}
+
+module.exports = { overview, summaryLite, nextCharge, summary, trend, restaurantsTable, setFee, listInvoices, generate, markPaid, voidInvoice, setNote, listExpenses, createExpense, updateExpense, deleteExpense, splitEqually, CATEGORIES, addMonths, utcMonth };

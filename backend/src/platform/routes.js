@@ -222,6 +222,8 @@ router.get('/platform-info', need('settings.platform'), h(async (req, res) => re
 
 // ---------------- Finance (the platform owner's own billing; no restaurant sales data) ----------------
 const money = (n) => ({ amountCents: n });
+router.get('/finance/overview', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.overview(req.query.month, req.query.basis)) })));
+router.get('/finance/summary-lite', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.summaryLite()) })));
 router.get('/finance/summary', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.summary(req.query.month, req.query.basis)) })));
 router.get('/finance/trend', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.trend(req.query.months, req.query.end, req.query.basis)) })));
 router.get('/finance/restaurants', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.restaurantsTable(req.query.month, req.query.basis)) })));
