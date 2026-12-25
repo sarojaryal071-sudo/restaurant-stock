@@ -2,7 +2,8 @@ const repository = require('./posSalesImport.repository');
 const salesResolver = require('../sales/salesResolver.service');
 const { v4: uuidv4 } = require('uuid');
 const { query, transaction } = require('../../database');
-const XLSX = require('xlsx');
+const { readSheet } = require('read-excel-file/node');
+const { unzipSync } = require('fflate');
 const path = require('path');
 const { detectPeriod, isValidDateString } = require('./salesPeriod');
 const { logActivity } = require('../audit/audit.service');
@@ -78,53 +79,43 @@ function parseCSVContent(buffer) {
   return text.split(/\r?\n/).map(line => line.split(','));
 }
 
+const XLSX_MAX_ROWS = 20000, XLSX_MAX_COLS = 100, XLSX_MAX_UNPACKED = 30 * 1024 * 1024, XLSX_MAX_PARTS = 300;
+const invalidXlsx = (msg) => ({ code: 'INVALID_SALES_FILE', error: msg || 'This Excel file could not be read. Export it again as .xlsx or use CSV.' });
+
+// Look inside the zip WITHOUT inflating anything: refuse macro/binary parts, absurd part counts and declared sizes.
+function guardWorkbook(buffer) {
+  let total = 0, count = 0, bad = null;
+  try {
+    unzipSync(buffer, { filter: (f) => { count++; total += f.originalSize; if (/(^|\/)vbaProject\.bin$|\.(exe|dll|bin|ocx)$|oleObject|activeX|externalLinks/i.test(f.name)) bad = f.name; return false; } });
+  } catch (e) { throw invalidXlsx(); }
+  if (bad) throw invalidXlsx('This workbook contains macros or embedded objects, which are not accepted. Save a plain .xlsx or use CSV.');
+  if (count > XLSX_MAX_PARTS || total > XLSX_MAX_UNPACKED) throw invalidXlsx('This Excel file is too large when unpacked.');
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
 /**
- * Parse XLSX content into row arrays.
+ * Parse XLSX content into row arrays (first sheet only). Cells become text; date cells also record their real calendar day.
  */
-function parseXlsxContent(buffer) {
-  const workbook = XLSX.read(buffer, {
-    type: 'buffer',
-    cellDates: false,
-    cellNF: true,
-    cellFormula: false,
-    cellText: true,
-    sheetRows: 20001,       // hard row cap: a small zip cannot expand into millions of cells
-    bookVBA: false
-  });
-
-  const firstSheetName = workbook.SheetNames[0];
-
-  if (!firstSheetName) {
-    throw { code: 'INVALID_SALES_FILE', error: 'Sales file does not contain any sheets.' };
-  }
-
-  const sheet = workbook.Sheets[firstSheetName];
-
-  const rows = XLSX.utils.sheet_to_json(sheet, {
-    header: 1,
-    defval: '',
-    raw: false
-  });
-
-  // Real calendar days of date-formatted cells (from the Excel serial number),
-  // so period detection never has to guess day/month from formatted text.
-  const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
+async function parseXlsxContent(buffer) {
+  guardWorkbook(buffer);
+  let data;
+  try { data = await readSheet(buffer); } catch (e) { throw invalidXlsx(); }
+  if (!Array.isArray(data)) throw invalidXlsx();
+  if (data.length > XLSX_MAX_ROWS) throw invalidXlsx(`This file has more than ${XLSX_MAX_ROWS} rows. Split it into smaller files.`);
   const dateCells = new Map();
-  if (range) {
-    for (let r = range.s.r; r <= range.e.r; r++) {
-      for (let c = range.s.c; c <= range.e.c; c++) {
-        const cell = sheet[XLSX.utils.encode_cell({ r, c })];
-        if (cell && cell.t === 'n' && cell.z && XLSX.SSF.is_date(cell.z)) {
-          const d = XLSX.SSF.parse_date_code(cell.v);
-          if (d && d.y) {
-            const iso = `${String(d.y).padStart(4, '0')}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
-            if (!dateCells.has(r - range.s.r)) dateCells.set(r - range.s.r, []);
-            dateCells.get(r - range.s.r).push({ col: c - range.s.c, iso });
-          }
-        }
-      }
+  const rows = data.map((row, r) => (Array.isArray(row) ? row : []).slice(0, XLSX_MAX_COLS).map((v, c) => {
+    if (v === null || v === undefined) return '';
+    if (v instanceof Date) {
+      if (isNaN(v.getTime())) return '';
+      const y = v.getUTCFullYear(), m = v.getUTCMonth() + 1, d = v.getUTCDate();
+      if (!dateCells.has(r)) dateCells.set(r, []);
+      dateCells.get(r).push({ col: c, iso: `${String(y).padStart(4, '0')}-${pad2(m)}-${pad2(d)}` });
+      return `${m}/${d}/${y}`;
     }
-  }
+    return String(v).slice(0, 1000);
+  }));
+  if (!rows.length) throw { code: 'INVALID_SALES_FILE', error: 'Sales file does not contain any sheets.' };
   rows.dateCells = dateCells;
   return rows;
 }
@@ -150,7 +141,7 @@ function periodFromDateCells(headerRow, cells) {
 /**
  * Parse the uploaded sales file into normalized sales rows.
  */
-function parseSalesFile(file) {
+async function parseSalesFile(file) {
   const { buffer, originalname = '', mimetype = '' } = file || {};
 
   if (!buffer) {
@@ -170,7 +161,7 @@ function parseSalesFile(file) {
     };
   }
 
-  const rows = isXlsx ? parseXlsxContent(buffer) : parseCSVContent(buffer);
+  const rows = isXlsx ? await parseXlsxContent(buffer) : parseCSVContent(buffer);
 
   if (!rows.length) {
     throw { code: 'INVALID_SALES_FILE', error: 'Sales file is empty.' };
@@ -574,7 +565,7 @@ async function previewSales(restaurantId, file) {
 }
 
 async function previewSalesTimed(restaurantId, file, tm) {
-  const parsed = await tm.step('parse', async () => parseSalesFile(file));
+  const parsed = await tm.step('parse', async () => await parseSalesFile(file));
   const fileHash = repository.computeFileHash(file.buffer);
   const mappings = await tm.step('getMappings', () => repository.getMappings(restaurantId));
 
