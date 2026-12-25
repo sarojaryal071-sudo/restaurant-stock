@@ -56,6 +56,7 @@ async function setup() {
 
   // Calls the API like the frontend does (token in the Authorization header only).
   async function call(token, method, path, body) {
+    require('../../src/rateStore').reset();   // the fuzz/route-sweep suites make thousands of calls from one IP; rate limiting has its own tests (raw fetch)
     const url = new URL(base + path);
     const opts = { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } };
     if (method !== 'GET') opts.body = JSON.stringify(body || {});

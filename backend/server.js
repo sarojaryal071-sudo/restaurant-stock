@@ -56,6 +56,7 @@ app.use(cors({
 app.use(compression());
 
 app.use(express.json());   // default 100 KB body limit kept (hostile oversize bodies get a 413)
+app.use('/api', require('./src/middleware/rateLimit').middleware);   // generous global + stricter per-route request limits (429 + Retry-After)
 // Platform error log (dormant unless PLATFORM_ADMIN_ENABLED=true): records 5xx responses only, never bodies/headers/tokens.
 if (process.env.PLATFORM_ADMIN_ENABLED === 'true') app.use(require('./src/platform/errors').capture);
 
