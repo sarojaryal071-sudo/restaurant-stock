@@ -529,7 +529,7 @@ function renderStaffList(staffArray) {
         <td data-label="Username">${escapeHtml(s.username || '—')}</td>
         <td data-label="Role"><span class="status-chip">${escapeHtml(s.role_name || (s.role === 'manager' ? 'Manager' : 'Staff'))}</span></td>
         <td data-label="Status">${statusBadge}</td>
-        <td data-label="Created">${created}</td>
+        <td data-label="Created">${escapeHtml(created)}</td>
         ${canEdit ? `<td data-label="">${s.id === window.currentUserId ? '' : `<button class="btn btn-ghost btn-small edit-staff-btn" data-id="${s.id}" data-name="${escapeHtml(s.name)}" data-active="${s.is_active}" data-role="${escapeHtml(s.role_id || '')}">Edit</button>`}</td>` : ''}
       </tr>`;
     });
@@ -626,7 +626,7 @@ function openServingUnitModal(u) {
     <label class="field-label" for="suName">Name</label>
     <input class="field-input" id="suName" type="text" maxlength="40" autocomplete="off" value="${escapeHtml(u ? u.name : '')}">
     <div class="config-row">
-      <div><label class="field-label" for="suSize">Size (optional)</label><input class="field-input" id="suSize" type="number" min="0" step="0.01" inputmode="decimal" value="${u && u.sizeAmount ? u.sizeAmount : ''}"></div>
+      <div><label class="field-label" for="suSize">Size (optional)</label><input class="field-input" id="suSize" type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(u && u.sizeAmount ? u.sizeAmount : '')}"></div>
       <div><label class="field-label" for="suUnit">Unit</label><select class="field-select" id="suUnit">${['ml', 'cl', 'dl', 'l'].map(x => `<option value="${x}"${u && u.sizeUnit === x ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
     </div>
     <div class="field-help" id="suErr" style="color:var(--danger);"></div>

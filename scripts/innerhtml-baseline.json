@@ -1,0 +1,850 @@
+{
+ "frontend/js/activity-log.js :: (() => { let last = null; return items.map(({ r, i }) => (r.day !== last ? (last = r.day, `<tr class=\"period-day-row\"><td colspan=\"4\"><div class=\"period-day\"><span>${periodDayLabel(r.day)}</span><span>${sum(items.filter(x => x.r.day === r.day))}</span></div></td></tr>`) : '') + `<tr data-i=\"${i}\" tabindex=\"0\" role=\"button\"><td class=\"sr-nowrap\">${escapeHtml(fmt.format(new Date(r.timestamp)))}</td><td>${escapeHtml(r.userName || '—')}</td><td>${escapeHtml(alActionName(r.action))}</td><td>${escapeHtml(alFixPlural(r.details))}</td></tr>`).join(''); })()": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/activity-log.js :: (sink value) alRowsHtml(alRows)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/activity-log.js :: (sink value) periodEmptyHtml(alPeriod)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/activity-log.js :: alNum(delta)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/activity-log.js :: alNum(i.after)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/activity-log.js :: alNum(i.before)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/activity-log.js :: m.actions": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/activity-log.js :: meta.changesMore": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/activity-log.js :: meta.itemsMore": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/activity-log.js :: periodDayLabel(r.day)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/adjustment-history.js :: (sink value) ahRowsHtml(rows)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/adjustment-history.js :: (sink value) periodEmptyHtml(ahPeriod)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/adjustment-history.js :: ahNum(Math.abs(it.delta))": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/adjustment-history.js :: ahNum(it.after)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/adjustment-history.js :: ahNum(it.before)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/adjustment-history.js :: chip": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/adjustment-history.js :: m.changes": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/adjustment-history.js :: m.corrections": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/adjustment-history.js :: m.reversals": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/boot.js :: (sink value) '<!DOCTYPE html><html lang=\"en\" data-theme=\"dark\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" ": {
+  "count": 1,
+  "reason": "constant 404 page written in the source (no data)"
+ },
+ "frontend/js/inventory-config.js :: (sink value) eiRowExampleHtml(eiSalesNames[idx])": {
+  "count": 3,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory-config.js :: (sink value) eiRowExampleHtml(row)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory-config.js :: (sink value) eiSalesNames.map((row, idx) => { const rowHtml = eiSalesSizedMode ? `<div class=\"sales-name-row sale": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory-config.js :: (sink value) names.map(n => `<option value=\"${escapeHtml(n)}\"></option>`).join('')": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory-config.js :: row.salesVolume !== null && row.salesVolume !== undefined ? row.salesVolume : ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/inventory-config.js :: u": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/inventory.js :: (sink value) '<p class=\"alloc-empty-hint\">Choose which in-stock item should cover each shortfall below.</p>' + re": {
+  "count": 1,
+  "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
+ },
+ "frontend/js/inventory.js :: (sink value) escapeHtml(it.name) + (it.custom ? '<span class=\"custom-tag\">Custom</span>' : '')": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory.js :: (sink value) escapeHtml(item.name) + (item.custom ? '<span class=\"custom-tag\">Custom</span>' : '')": {
+  "count": 2,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory.js :: (sink value) opts(dec)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory.js :: (sink value) opts(inc)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/inventory.js :: ICONS[c.icon] || ICONS.default": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/inventory.js :: a.totalRequired": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/inventory.js :: d.quantity": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/inventory.js :: oldQty": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/inventory.js :: u.quantity": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/modals.js :: (sink value) (it.icon || '') + '<span>' + escapeHtml(it.label) + '</span>'": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/modals.js :: (sink value) bodyHtml": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/packages.js :: (sink value) pkgs.map(p => ` <div class=\"adjust-reason-row\" data-package-id=\"${p.id}\"> <div class=\"adjust-reason-": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/packages.js :: (sink value) pkgs.map(p => { const num = parseFloat(p.units_per_package); const status = p.enabled ? '' : ' <span": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/packages.js :: p.enabled": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/packages.js :: p.units_per_package": {
+  "count": 2,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/period.js :: (sink value) (renderRows(all) || '<div class=\"sales-state-box\">No records.</div>') + (all.length < total ? '<div ": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/period.js :: (sink value) chips.map((c, i) => `<button class=\"chip active\" data-i=\"${i}\" type=\"button\">${escapeHtml(c.label)} ": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/period.js :: (sink value) optHtml(f)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/period.js :: cfg.empty || 'No records.'": {
+  "count": 1,
+  "reason": "callback/option supplied by the 5 in-repo callers: constant text or escaped/numeric HTML (reviewed)"
+ },
+ "frontend/js/period.js :: cfg.summary(m)": {
+  "count": 1,
+  "reason": "callback/option supplied by the 5 in-repo callers: constant text or escaped/numeric HTML (reviewed)"
+ },
+ "frontend/js/period.js :: daySummary ? daySummary(by[k]) : ''": {
+  "count": 1,
+  "reason": "callback/option supplied by the 5 in-repo callers: constant text or escaped/numeric HTML (reviewed)"
+ },
+ "frontend/js/period.js :: k === 'unknown' ? 'Undated' : periodDayLabel(k)": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/period.js :: periodLabel(state, false)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/period.js :: periodLabel(state, searching)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/period.js :: periodMonthLabel(m.month)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/period.js :: periodYmd(d)": {
+  "count": 2,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/period.js :: state.customOpen ? '' : state.from": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/period.js :: state.customOpen ? '' : state.to": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/period.js :: thisYm": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: !wasNote": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: (sink value) (d.restaurants.length ? tbl(['Restaurant', 'Status', 'Monthly fee', 'Last invoice', 'Outstanding', '": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) errorBox(e.message, () => go(p, arg))": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) foot()": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) ins.events.map(e => `<li><time datetime=\"${esc(e.at)}\">${esc(when(e.at))}</time><span>${esc(eventLab": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) items.map(attnRow).join('')": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) list.map((c, i) => i === list.length - 1 ? `<span class=\"pf-crumb-now\" aria-current=\"page\">${esc(c[0": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) paneEmpty('chat', 'Select a conversation', 'Choose a conversation from the list to read it and reply": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: (sink value) presetCache.length ? `<div class=\"pf-tablecard pf-only-desktop\"><div class=\"pf-table-wrap\"><table cl": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/platform-admin.js :: PfCharts.donut(csSeg, { centreLabel: 'Total', size: 112 })": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: PfCharts.miniBars(r.activity, { w: 84, h: 26, label: 'Imports and counts per day, last 14 days' })": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: PfCharts.spark(act.get(r.id), { w: 90, h: 26, label: 'Imports and counts per day, last 14 days' })": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: a.countsLast7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: a.importsLast7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: action || ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: actionHtml": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: actions": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: actionsHtml": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: body": {
+  "count": 2,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: c": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: c[1]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: cls ? ' ' + cls : ''": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: countryCell(r)": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: d === 'green' ? 'good' : d === 'amber' ? 'low' : 'zero'": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: d": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: errTotal": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: eurShort(Math.abs(d))": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/platform-admin.js :: h.activity.countsLast7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.activity.importsLast7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.daysSinceLastCount == null ? 'never' : h.dataQuality.daysSinceLastCount": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.duplicateImportAttempts7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.failedImportAttempts7Days": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.itemsBelowZero": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.unmatchedSalesLines": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.dataQuality.unresolvedSalesLines": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: h.errors.serverErrors24Hours": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: i.severity === 'red' ? 'red' : i.severity === 'amber' ? 'amber' : 'grey'": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: idn": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: info.inviteHours": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: ins.totals.counts": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: ins.totals.imports": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: items": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: kind || 'muted'": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: last(r)": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: n.amber": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: n.green": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: n.red": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: n[0]": {
+  "count": 3,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: n[1]": {
+  "count": 5,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: now": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o && o.nextCls ? ' ' + o.nextCls : ''": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o && o.prevCls ? ' ' + o.prevCls : ''": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: o[1]": {
+  "count": 3,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: open": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: path": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: q.itemsBelowZero": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: q.unmatchedSalesLines + q.unresolvedSalesLines": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: r.cards.errors.serverErrors24Hours": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: r.kind === 'invite' ? last(r) : 'Last sign-in: ' + last(r)": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: rows": {
+  "count": 4,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: sm.outstandingCount ? sm.outstandingCount + ' open, none overdue' : 'nothing open'": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: sm.overdueCount": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/platform-admin.js :: spark || ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: sparkSvg": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: sub": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: t[0]": {
+  "count": 2,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: t[1]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: today": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: toolbar": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: txt": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: u[0]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: u[1]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/platform-admin.js :: v": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: val": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: x": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: x.cls.slice(5)": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/platform-charts.js :: (sink value) draw(Math.floor(el.clientWidth) || 300)": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: H - 6": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: H": {
+  "count": 4,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: W - m.r": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: cls": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: h - pad": {
+  "count": 4,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: h": {
+  "count": 6,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: ih": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: m.l - 6": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: m.l": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: m.t": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: pts.join(' ')": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: pts.join(' L')": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: pts[0]": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: r": {
+  "count": 2,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: s.cls": {
+  "count": 5,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: s.value": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: size / 2": {
+  "count": 6,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: t": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: w - pad": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: w": {
+  "count": 6,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: x(0)": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/platform-charts.js :: y(s.v[0] || 0)": {
+  "count": 1,
+  "reason": "SVG geometry: numbers computed from numeric options and data (no text from users)"
+ },
+ "frontend/js/preps.js :: fmtNum(r.yieldAmount)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/preps.js :: fmtNum(stock)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/recipes.js :: (sink value) '<option value=\"\">Uncategorised</option>' + recipeState.categories.map(c => `<option value=\"${escape": {
+  "count": 1,
+  "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
+ },
+ "frontend/js/recipes.js :: (sink value) recipeState.categories.map(c => ` <div class=\"recipe-cat-manage-row\" data-id=\"${escapeHtml(c.id)}\"> ": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/recipes.js :: c.recipeCount": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/recipes.js :: escapeHtml(r.method).replace(/\\n/g, '<br>')": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/reports.js :: desc": {
+  "count": 1,
+  "reason": "constant ids/titles/descriptions passed at the call sites in the same file (reviewed)"
+ },
+ "frontend/js/reports.js :: key": {
+  "count": 3,
+  "reason": "constant ids/titles/descriptions passed at the call sites in the same file (reviewed)"
+ },
+ "frontend/js/reports.js :: t.opts.height || '18rem'": {
+  "count": 1,
+  "reason": "constant ids/titles/descriptions passed at the call sites in the same file (reviewed)"
+ },
+ "frontend/js/reports.js :: t.page": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/reports.js :: title": {
+  "count": 1,
+  "reason": "constant ids/titles/descriptions passed at the call sites in the same file (reviewed)"
+ },
+ "frontend/js/roles.js :: (sink value) '<option value=\"\">Nothing (all switches off)</option>' + roleOptionsHtml(null)": {
+  "count": 1,
+  "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
+ },
+ "frontend/js/roles.js :: (sink value) '<option value=\"\">Select a role…</option>' + roleOptionsHtml(null)": {
+  "count": 2,
+  "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
+ },
+ "frontend/js/roles.js :: (sink value) roleOptionsHtml(roleId)": {
+  "count": 2,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/roles.js :: role.memberCount": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/sales-import.js :: (sink value) html": {
+  "count": 4,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/sales-import.js :: (sink value) periodEmptyHtml(importPeriod)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/sales-import.js :: badge": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-import.js :: buildMappingOptionsHtml(item)": {
+  "count": 1,
+  "reason": "builds <option> elements with escapeHtml on every label and value (reviewed)"
+ },
+ "frontend/js/sales-import.js :: buildUnitOptionsHtml(defaultUnit)": {
+  "count": 1,
+  "reason": "builds <option> elements with escapeHtml on every label and value (reviewed)"
+ },
+ "frontend/js/sales-import.js :: m.cancelled ? ` · ${m.cancelled} cancelled` : ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-import.js :: m.imports": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/sales-import.js :: max": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/sales-import.js :: opts": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-import.js :: pick": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-import.js :: salesTodayPlusOne()": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/sales-import.js :: totalSales": {
+  "count": 2,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-records.js :: (sink value) products.map((p, i) => { const warn = (p.warnings || []).length; const opts = p.ready ? `<option val": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/sales-records.js :: data.ready": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/sales-records.js :: m.lines": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/sales-records.js :: num(it.after)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/sales-records.js :: num(it.before)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/sales-records.js :: num(p.quantity)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/sales-records.js :: opts": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/sales-records.js :: periodDayLabel(r.salesDate)": {
+  "count": 1,
+  "reason": "number/date formatter returning digits and punctuation only"
+ },
+ "frontend/js/sales-records.js :: r.lines": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/settings.js :: o[0]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/settings.js :: o[1]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/settings.js :: r.categoryCount": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/settings.js :: s.is_active": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/settings.js :: sec.icon": {
+  "count": 1,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/settings.js :: x": {
+  "count": 2,
+  "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
+ },
+ "frontend/js/stock-intake.js :: (sink value) '<div class=\"field-label\">Purchase Summary</div><div class=\"purchase-summary-count\">' + escapeHtml(c": {
+  "count": 1,
+  "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
+ },
+ "frontend/js/stock-intake.js :: (sink value) buildPurchaseUnitOptionsHtml(itemSel.value, '')": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/stock-intake.js :: (sink value) buildPurchaseUnitOptionsHtml(itemSel.value, item.packageId || '__stock__')": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/stock-intake.js :: (sink value) periodEmptyHtml(purchasePeriod)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/stock-intake.js :: (sink value) purchaseGroupsHtml(d.intakes || []) || '<div class=\"sales-state-box\">No purchases.</div>'": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/stock-intake.js :: (sink value) purchaseGroupsHtml(purchaseView.intakes)": {
+  "count": 1,
+  "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
+ },
+ "frontend/js/stock-intake.js :: calc.quantityAdded": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/stock-intake.js :: calc.quantityPurchased": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/stock-intake.js :: intake.id ? '#' + intake.id.slice(0, 8) : ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/stock-intake.js :: m.cancelled ? ` · ${m.cancelled} cancelled` : ''": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/stock-intake.js :: m.purchases": {
+  "count": 1,
+  "reason": "numeric/boolean field from the API (counts, flags); not free text"
+ },
+ "frontend/js/stock-intake.js :: resultLine": {
+  "count": 1,
+  "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/support.js :: t[0]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ },
+ "frontend/js/support.js :: t[1]": {
+  "count": 1,
+  "reason": "element of an in-file constant table (labels/keys/icons written in the source) or of a pair built from escaped parts"
+ }
+}

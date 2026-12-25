@@ -376,7 +376,7 @@ async function renderUnmappedBlock() {
       ${products.map((p, i) => `<tr>
         <td><input type="checkbox" class="wait-check" data-i="${i}" aria-label="Select ${escapeHtml(p.productName)}"></td>
         <td>${escapeHtml(p.productName)}<div class="wait-sub">${escapeHtml(range(p))}${p.matchedName ? ' · ' + escapeHtml(p.matchedName) : ''}</div></td>
-        <td class="sr-nowrap">${p.quantity} sold</td>
+        <td class="sr-nowrap">${escapeHtml(p.quantity)} sold</td>
         <td><span class="status-chip ${p.ready ? 'ready' : 'waiting'}" title="${escapeHtml(p.reason || '')}">${p.ready ? 'Ready' : 'Still waiting'}</span>${p.ready ? '' : `<div class="wait-sub">${escapeHtml(p.reason || '')}</div>`}</td>
       </tr>`).join('')}
       </tbody></table>`;

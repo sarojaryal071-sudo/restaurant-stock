@@ -101,8 +101,8 @@ function buildSalesPeriodHtml() {
   }
   return `<div class="sales-period-box">
     <div class="sales-period-row">
-      <div><label class="field-label" for="salesDateFrom">Sales from</label><input type="date" class="field-input" id="salesDateFrom" value="${salesPeriodStart || ''}" max="${salesTodayPlusOne()}"></div>
-      <div><label class="field-label" for="salesDateTo">Sales to</label><input type="date" class="field-input" id="salesDateTo" value="${salesPeriodEnd || ''}" max="${salesTodayPlusOne()}"></div>
+      <div><label class="field-label" for="salesDateFrom">Sales from</label><input type="date" class="field-input" id="salesDateFrom" value="${escapeHtml(salesPeriodStart || '')}" max="${salesTodayPlusOne()}"></div>
+      <div><label class="field-label" for="salesDateTo">Sales to</label><input type="date" class="field-input" id="salesDateTo" value="${escapeHtml(salesPeriodEnd || '')}" max="${salesTodayPlusOne()}"></div>
     </div>
     ${pick}
     <div class="field-help" id="salesPeriodNote">${escapeHtml(note)}</div>
@@ -365,14 +365,14 @@ function formatSalesNameBreakdown(item) {
 
   if (item.salesVolume !== null && item.salesVolume !== undefined) {
     if (stockUnit && svUnit.toLowerCase() === stockUnit.toLowerCase()) {
-      return `x${qty} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
+      return `x${escapeHtml(qty)} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
     }
     const total = qty * item.salesVolume;
     const totalStr = Number.isInteger(total) ? total : Number(total.toFixed(2));
-    return `x${qty} &rarr; ${totalStr} ${escapeHtml(svUnit)} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
+    return `x${escapeHtml(qty)} &rarr; ${totalStr} ${escapeHtml(svUnit)} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
   }
 
-  return `x${qty} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
+  return `x${escapeHtml(qty)} &rarr; ${reduction} ${escapeHtml(stockUnit)}`;
 }
 
 // ---- Name suggestions (never applied without a click) ----
@@ -545,7 +545,7 @@ function renderSalesPreview() {
     html += `<tr${needsAttention ? ' style="background:rgba(224,80,63,0.06);"' : ''}>
       <td>${escapeHtml(item.sourceProductName)}</td>
       <td>${resolvedTo}</td>
-      <td>${item.quantitySold}</td>
+      <td>${escapeHtml(item.quantitySold)}</td>
       <td>${unitControl}</td>
       <td>${badge}</td>
     </tr>`;
@@ -861,8 +861,8 @@ function openEditImportDate(imp) {
   openConfirm(
     'Edit sales dates',
     `<div class="sales-period-row">
-      <div><label class="field-label" for="editImpFrom">Sales from</label><input type="date" class="field-input" id="editImpFrom" value="${imp.salesDateFrom || ''}" max="${max}"></div>
-      <div><label class="field-label" for="editImpTo">Sales to</label><input type="date" class="field-input" id="editImpTo" value="${imp.salesDateTo || ''}" max="${max}"></div>
+      <div><label class="field-label" for="editImpFrom">Sales from</label><input type="date" class="field-input" id="editImpFrom" value="${escapeHtml(imp.salesDateFrom || '')}" max="${max}"></div>
+      <div><label class="field-label" for="editImpTo">Sales to</label><input type="date" class="field-input" id="editImpTo" value="${escapeHtml(imp.salesDateTo || '')}" max="${max}"></div>
     </div>`,
     async () => {
       const from = document.getElementById('editImpFrom').value;

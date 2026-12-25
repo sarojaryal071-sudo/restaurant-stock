@@ -85,7 +85,7 @@ function renderRecipeCard(r) {
     dh += '<div class="recipe-detail"><strong>Ingredients</strong>';
     r.ingredients.forEach(ing => {
       const nm = ing.inventoryItemName || ing.customName || 'Unknown';
-      dh += `<div class="ingredient-row"><span>${escapeHtml(nm)}</span> ${ing.amount || ''} ${escapeHtml(ing.unit || '')}</div>`;
+      dh += `<div class="ingredient-row"><span>${escapeHtml(nm)}</span> ${escapeHtml(ing.amount || '')} ${escapeHtml(ing.unit || '')}</div>`;
     });
     dh += '</div>';
   }
@@ -230,7 +230,7 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
     ingHtml += '<div class="recipe-cost-ing-item">';
     ingHtml += '<div class="recipe-cost-ing-row" data-ing-id="' + escapeHtml(ing.id) + '">';
     ingHtml += '<div class="recipe-cost-ing-info">';
-    ingHtml += `<span><span class="recipe-cost-ing-name">${escapeHtml(ing.name || 'Unknown')}</span> <span class="recipe-cost-ing-qty">${ing.amount ?? ''} ${escapeHtml(ing.unit || '')}</span></span>`;
+    ingHtml += `<span><span class="recipe-cost-ing-name">${escapeHtml(ing.name || 'Unknown')}</span> <span class="recipe-cost-ing-qty">${escapeHtml(ing.amount ?? '')} ${escapeHtml(ing.unit || '')}</span></span>`;
     if (basis) ingHtml += `<span class="recipe-cost-ing-basis">${escapeHtml(basis)}</span>`;
     ingHtml += '</div>';
     ingHtml += '<div class="recipe-cost-ing-right">';
@@ -255,7 +255,7 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
       // cost is entered directly on this recipe's ingredient line
       // (recipe_ingredients.manual_cost) instead of via Inventory.
       const prefill = (ing.manualCost !== null && ing.manualCost !== undefined) ? ing.manualCost : '';
-      ingHtml += `<div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" min="0" step="0.01" class="field-input ing-set-manual-cost-input" placeholder="0.00" value="${prefill}"></div><button type="button" class="btn btn-ghost btn-small ing-set-manual-cost-btn" data-ingredient-id="${escapeHtml(ing.id)}">Save</button></div>`;
+      ingHtml += `<div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" min="0" step="0.01" class="field-input ing-set-manual-cost-input" placeholder="0.00" value="${escapeHtml(prefill)}"></div><button type="button" class="btn btn-ghost btn-small ing-set-manual-cost-btn" data-ingredient-id="${escapeHtml(ing.id)}">Save</button></div>`;
     }
     ingHtml += '</div>';
   });
@@ -304,7 +304,7 @@ function costFieldHtml(label, key, value, editable, affix, affixSide, decimals) 
     return `<div class="recipe-cost-field"><span class="field-label">${escapeHtml(label)}</span><span class="recipe-cost-readout-value">${text}</span></div>`;
   }
   const affixHtml = `<span class="field-affix">${affix}</span>`;
-  const inputHtml = `<input type="number" min="0" step="0.01" class="field-input recipe-cost-input" data-key="${key}" value="${displayVal}">`;
+  const inputHtml = `<input type="number" min="0" step="0.01" class="field-input recipe-cost-input" data-key="${key}" value="${escapeHtml(displayVal)}">`;
   const inner = affixSide === 'prefix' ? affixHtml + inputHtml : inputHtml + affixHtml;
   return `<div class="recipe-cost-field"><label class="field-label">${escapeHtml(label)}</label><div class="field-input-group has-${affixSide}">${inner}</div></div>`;
 }

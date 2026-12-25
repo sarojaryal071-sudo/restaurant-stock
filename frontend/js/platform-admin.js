@@ -97,7 +97,7 @@
   // Designed empty state for a pane: soft circle with a thin line icon, serif title, one sentence, optional action / extra line.
   const paneEmpty = (icon, title, hint, extraHtml) => `<div class="pf-pane-empty"><span class="pf-pane-ic">${ic(icon)}</span><h2 class="pf-pane-t">${esc(title)}</h2>${hint ? `<p>${esc(hint)}</p>` : ''}${extraHtml || ''}</div>`;
   const emptyState = (title, hint, actionHtml) => `<div class="pf-empty"><strong>${esc(title)}</strong>${hint ? `<span>${esc(hint)}</span>` : ''}${actionHtml ? `<div>${actionHtml}</div>` : ''}</div>`;
-  const seg = (id, opts, cur, label) => `<div class="pf-seg" role="group" aria-label="${esc(label || 'Period')}" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
+  const seg = (id, opts, cur, label) => `<div class="pf-seg" role="group" aria-label="${esc(label || 'Period')}" id="${id}">${opts.map(o => `<button type="button" data-v="${esc(o[0])}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
   const rel = (iso) => {                                   // "2 hours ago"
     if (!iso) return 'never';
     const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -372,7 +372,7 @@
       <aside class="pf-sidebar" aria-label="Platform admin">
         <div class="pf-brand-mini" aria-hidden="true">S</div>
         <div class="pf-brand"><div class="pf-wordmark">Stock Counter</div><div class="pf-sublabel">Platform admin</div></div>
-        <nav class="pf-side-nav" id="pfSide" aria-label="Sections">${GROUPS.map(g => `<div class="pf-group"><div class="pf-grouphead">${g[0]}</div>${g[1].map(sideBtn).join('')}</div>`).join('')}</nav>
+        <nav class="pf-side-nav" id="pfSide" aria-label="Sections">${GROUPS.map(g => `<div class="pf-group"><div class="pf-grouphead">${esc(g[0])}</div>${g[1].map(sideBtn).join('')}</div>`).join('')}</nav>
         <div class="pf-sidefoot"><div class="pf-who">${ic('user')}<span>${esc(admin.username)}</span></div>
           <button class="pf-side-btn pf-logout" type="button" aria-label="Sign out" title="Sign out">${ic1(ICON.out)}<span>Sign out</span></button></div>
       </aside>
@@ -567,7 +567,7 @@
     const ivInfo = d.total ? `Showing ${(d.page - 1) * d.pageSize + 1}-${Math.min(d.page * d.pageSize, d.total)} of ${d.total} (${eur(d.totalCents)} in total)` : '';
     const ivFoot = (phone) => d.total ? Pg.serverFoot({ info: ivInfo, prevOff: d.page <= 1, nextOff: d.page >= pages, prevCls: 'ivPrev', nextCls: 'ivNext' }, phone) : '';
     body.innerHTML = `<div class="pf-toolbar">
-        <select class="field-select" id="ivStatus" aria-label="Status">${[['', 'All statuses'], ['issued', 'Issued'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(o => `<option value="${o[0]}"${f.status === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+        <select class="field-select" id="ivStatus" aria-label="Status">${[['', 'All statuses'], ['issued', 'Issued'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(o => `<option value="${esc(o[0])}"${f.status === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
         <select class="field-select" id="ivRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${f.restaurantId === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
         <label class="pf-inl">From <select class="field-select" id="ivFrom" aria-label="From month">${monthOpts(f.from, true)}</select></label>
         <label class="pf-inl">To <select class="field-select" id="ivTo" aria-label="To month">${monthOpts(f.to, true)}</select></label></div>` +
@@ -628,7 +628,7 @@
       <label class="field-label" for="xCat">Category</label><select class="field-select" id="xCat">${Object.keys(CAT_LABEL).map(k => `<option value="${k}"${e && e.category === k ? ' selected' : ''}>${CAT_LABEL[k]}</option>`).join('')}</select>
       <label class="field-label" for="xDesc">Description</label><input class="field-input" id="xDesc" maxlength="200" value="${esc(e ? e.description : '')}" autocomplete="off">
       <label class="field-label" for="xAmt">Amount (${esc(CUR)})</label><input class="field-input" id="xAmt" inputmode="decimal" value="${esc(e ? centsToInput(e.amountCents) : '')}" placeholder="e.g. 25.00" autocomplete="off">
-      <label class="field-label" for="xRec">Recurring</label><select class="field-select" id="xRec">${[['none', 'One-off'], ['monthly', 'Every month'], ['quarterly', 'Every 3 months'], ['yearly', 'Every year']].map(o => `<option value="${o[0]}"${(e ? e.recurring : 'none') === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+      <label class="field-label" for="xRec">Recurring</label><select class="field-select" id="xRec">${[['none', 'One-off'], ['monthly', 'Every month'], ['quarterly', 'Every 3 months'], ['yearly', 'Every year']].map(o => `<option value="${esc(o[0])}"${(e ? e.recurring : 'none') === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
       <div class="field-help" id="xHelp" aria-live="polite"></div>
       <div id="xEndWrap"${e && e.recurring !== 'none' ? '' : ' hidden'}><label class="field-label" for="xEnd">Stops after (optional)</label><input class="field-input" id="xEnd" type="date" value="${esc(e && e.endOn ? e.endOn : '')}"><div class="field-help">The last month counted is the one that contains this date.</div></div>`,
       '<button class="btn btn-ghost" id="xCancel" type="button">Cancel</button><button class="btn btn-gold" id="xSave" type="button">Save</button>', { guard: true });
@@ -701,9 +701,9 @@
         ${has('restaurants.support') ? `<button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button>` : ''}</div></span>`;
     const rows = list.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
         <td>${dot(r.dot, r.reason)}</td><td class="pf-name">${esc(r.displayName)}<small>${countryCell(r)}</small></td><td>${statusPill(r.status)}</td>
-        <td>${esc(rel(r.lastActivity))}</td><td class="pf-num">${r.users}</td><td class="pf-num">${r.items}</td><td class="pf-t-hide-md">${esc(r.lastImport ? when(r.lastImport) : 'never')}</td><td class="pf-t-hide-md">${esc(r.lastCount ? when(r.lastCount) : 'never')}</td>
+        <td>${esc(rel(r.lastActivity))}</td><td class="pf-num">${esc(r.users)}</td><td class="pf-num">${esc(r.items)}</td><td class="pf-t-hide-md">${esc(r.lastImport ? when(r.lastImport) : 'never')}</td><td class="pf-t-hide-md">${esc(r.lastCount ? when(r.lastCount) : 'never')}</td>
         <td class="pf-t-hide-md">${PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
-    const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${label}</button>`;
+    const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${esc(label)}</button>`;
     main().innerHTML = pagehead('Restaurants', null,
         (has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>' : '') ) + `
       <div class="pf-toolbar">
@@ -717,7 +717,7 @@
         <div class="pf-row pf-dotwrap" data-id="${r.id}" role="button" tabindex="0">
           <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<strong>${esc(r.displayName)}</strong>${statusPill(r.status)}</div>
           <div class="pf-muted">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
-          <div class="pf-muted">Last activity ${esc(rel(r.lastActivity))} - ${r.users} users - ${r.items} items</div>
+          <div class="pf-muted">Last activity ${esc(rel(r.lastActivity))} - ${esc(r.users)} users - ${esc(r.items)} items</div>
           <div class="pf-muted">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
         </div>`).join('')}</div>${list.length ? '' : emptyBox(filt.search || filt.status ? 'No restaurants match.' : 'No restaurants yet.', filt.search || filt.status ? 'Clear the search or choose All.' : 'Create the first restaurant to get started.', has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfEmptyNew" type="button">+ New restaurant</button>' : '')}`;
     const s = document.getElementById('pfSearch'); let timer = null;
@@ -769,7 +769,7 @@
       has('restaurants.manage') ? '<button class="pf-link" id="pfEdit2" type="button">Edit</button>' : '');
     const activity = card('Activity, last 30 days', `<div class="pf-fig3"><div><b>${ins.totals.imports}</b><span>Imports</span></div><div><b>${ins.totals.counts}</b><span>Counts</span></div><div><b>${activeDays}</b><span>Active days</span></div></div><div class="pf-chartbox" id="pfDetChart"></div><p class="pf-faint" style="font-size:var(--fs-sm);margin:6px 0 0;">UTC days.</p>`);
     const usage = card('Usage', `<div class="pf-usage">${[['Users', ins.usage.users], ['Items', ins.usage.items], ['Recipes', ins.usage.recipes]].map(u => `<div class="pf-usage-h"><span>${u[0]}</span><b>${u[1]}</b></div>`).join('')}</div>`);
-    const sigCard = card('Health signals', `<ul class="pf-sigs">${ins.signals.map(sg => `<li><span class="pf-dot pf-dot-${sg.dot}"></span><span>${esc(sg.sentence)}</span><b>${sg.value}</b></li>`).join('')}</ul>`);
+    const sigCard = card('Health signals', `<ul class="pf-sigs">${ins.signals.map(sg => `<li><span class="pf-dot pf-dot-${esc(sg.dot)}"></span><span>${esc(sg.sentence)}</span><b>${esc(sg.value)}</b></li>`).join('')}</ul>`);
     const evCard = card('Recent events', ins.events.length ? `<ul class="pf-timeline" id="pfEvList">${ins.events.slice(0, 8).map(e => `<li><time datetime="${esc(e.at)}">${esc(when(e.at))}</time><span>${esc(eventLabel(e.type))}</span></li>`).join('')}</ul>` : emptyState('Nothing has happened yet.', 'Imports, counts and sign-ins show up here.'), ins.events.length > 8 ? `<button class="pf-link" id="pfEvAll" type="button">Show all (${ins.events.length})</button>` : '');
     const convCard = card('Conversations', tk.tickets.length ? `<ul class="pf-sigs pf-convs">${tk.tickets.slice(0, 5).map(t => `<li class="pf-conv" data-t="${t.id}" tabindex="0" role="button"><span>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ic('mail')}</span><span>${esc(t.subject)}<br><small class="pf-faint">${esc(rel(t.lastMessageAt))}</small></span>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</li>`).join('')}</ul>` : emptyState('No conversations yet.', 'Messages from this restaurant appear here.'), tk.tickets.length > 5 ? `<button class="pf-link" id="pfConvAll" type="button">View all (${tk.tickets.length}) &rarr;</button>` : '');
     const settings = card('Settings (read only)', `${kv('Sales report date format', st.salesReport && st.salesReport.dateFormat)}${kv('Ignored words', (st.salesReport && st.salesReport.ignoreWords || []).join(', '))}${kv('Read size from names', st.salesReport && st.salesReport.readSizeFromName === false ? 'off' : 'on')}${kv('Negative stock allowed', st.inventoryBehaviour && st.inventoryBehaviour.negativeStockAllowed ? 'yes' : 'no')}${kv('POS integration', st.posIntegration && (st.posIntegration.provider + ' - ' + st.posIntegration.status))}`);
@@ -841,7 +841,7 @@
 
   let presetCache = [];
   async function loadPresets() { presetCache = (await pf('GET', '/country-presets')).presets; return presetCache; }
-  const presetOptions = (sel) => '<option value="">No country</option>' + presetCache.map(p => `<option value="${p.code}"${sel === p.code ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+  const presetOptions = (sel) => '<option value="">No country</option>' + presetCache.map(p => `<option value="${esc(p.code)}"${sel === p.code ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
 
   async function openCreate() {
     await loadPresets();
@@ -911,7 +911,7 @@
         <label class="field-label" for="cName">Name</label><input class="field-input" id="cName" maxlength="60" value="${esc(p ? p.name : '')}">
         <label class="field-label" for="cTz">Timezone</label><input class="field-input" id="cTz" value="${esc(p ? p.timezone : '')}" placeholder="Europe/Helsinki">
         <label class="field-label" for="cCur">Currency</label><input class="field-input" id="cCur" maxlength="8" value="${esc(p ? p.currency || '' : '')}">
-        <label class="field-label" for="cDf">Date format</label><select class="field-select" id="cDf">${[['auto', 'Auto'], ['dmy', 'Day / Month / Year'], ['mdy', 'Month / Day / Year'], ['ymd', 'Year - Month - Day']].map(o => `<option value="${o[0]}"${p && p.dateFormat === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+        <label class="field-label" for="cDf">Date format</label><select class="field-select" id="cDf">${[['auto', 'Auto'], ['dmy', 'Day / Month / Year'], ['mdy', 'Month / Day / Year'], ['ymd', 'Year - Month - Day']].map(o => `<option value="${esc(o[0])}"${p && p.dateFormat === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
         <label class="field-label" for="cVat">VAT rates (one per line: name, percent)</label><textarea class="field-input" id="cVat" rows="4" placeholder="Standard, 25.5">${esc((p ? p.vatRates : []).map(v => v.name + ', ' + v.percent).join('\n'))}</textarea>`,
         (p ? '<button class="btn btn-danger" id="cDel" type="button">Delete</button>' : '') + '<button class="btn btn-ghost" id="cCancel" type="button">Cancel</button><button class="btn btn-gold" id="cSave" type="button">Save</button>');
       e.q('#cCancel').addEventListener('click', e.close);
@@ -953,7 +953,7 @@
       ${kpi('Imports this week', k.imports.value, k.imports.previous, PfCharts.spark(last(ser.imports, 14), { w: 120, h: 36, label: 'Imports per day, last 14 days' }))}
       ${kpi('Counts this week', k.counts.value, k.counts.previous, PfCharts.spark(last(ser.counts, 14), { w: 120, h: 36, label: 'Counts per day, last 14 days' }))}</div>`;
     const items = ex.needsAttention;
-    const attnRow = (i) => `<li><span class="pf-dot pf-dot-${i.severity === 'red' ? 'red' : i.severity === 'amber' ? 'amber' : 'grey'}"></span><span>${esc(ATTN[i.type](i.count))}</span><button class="pf-link" type="button" data-attn="${i.type}" data-r="${i.restaurantId}">Open</button><span class="pf-attn-r">${esc(i.restaurantName)}</span></li>`;
+    const attnRow = (i) => `<li><span class="pf-dot pf-dot-${i.severity === 'red' ? 'red' : i.severity === 'amber' ? 'amber' : 'grey'}"></span><span>${esc(ATTN[i.type](i.count))}</span><button class="pf-link" type="button" data-attn="${esc(i.type)}" data-r="${i.restaurantId}">Open</button><span class="pf-attn-r">${esc(i.restaurantName)}</span></li>`;
     const attnBody = items.length ? `<ul class="pf-attn" id="pfAttn">${items.slice(0, 6).map(attnRow).join('')}</ul>`
       : `<div class="pf-allclear">${ic('check')}<span>All clear</span></div><div class="pf-muted" style="padding-bottom:10px;">No restaurant needs attention right now.</div>`;
     const attn = card('Needs attention', attnBody, items.length > 6 ? `<button class="pf-link" id="pfAttnAll" type="button">View all (${items.length}) &rarr;</button>` : '', 'warn');
@@ -963,7 +963,7 @@
     const restCard = card('Restaurants', restBody, rests.length > 8 ? '<button class="pf-link" id="pfRestAll" type="button">View all &rarr;</button>' : '', 'rest');
     const cs = ex.conversationsByStatus, csSeg = [
       { name: 'Open', value: cs.open + cs.in_progress, cls: 'pf-c-low' }, { name: 'Waiting', value: cs.waiting, cls: 'pf-c-blue' }, { name: 'Resolved', value: cs.resolved + cs.closed, cls: 'pf-c-good' }];
-    const donutCard = card('Conversations by status', `<div class="pf-donutrow">${PfCharts.donut(csSeg, { centreLabel: 'Total', size: 112 })}<ul class="pf-donutlegend">${csSeg.map(x => `<li><span class="pf-sw pf-c-${x.cls.slice(5)}"></span>${esc(x.name)}<b>${x.value}</b></li>`).join('')}</ul></div>`);
+    const donutCard = card('Conversations by status', `<div class="pf-donutrow">${PfCharts.donut(csSeg, { centreLabel: 'Total', size: 112 })}<ul class="pf-donutlegend">${csSeg.map(x => `<li><span class="pf-sw pf-c-${x.cls.slice(5)}"></span>${esc(x.name)}<b>${esc(x.value)}</b></li>`).join('')}</ul></div>`);
     const errTotal = last(ser.errors, 7).reduce((a, b) => a + b, 0);
     main().innerHTML = pagehead('Dashboard', new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })) + kpis +
       `<div class="pf-grid-21">${attn}${restCard}</div>
@@ -1021,8 +1021,8 @@
     const [d, rs, sr] = await Promise.all([pf('GET', '/errors?' + qs), pf('GET', '/restaurants'), pf('GET', '/errors/series?days=' + days)]);
     const rname = (x) => dn(null, x.restaurant) || 'No restaurant';
     const rows = d.errors.map(x => ef.group
-      ? `<tr class="pf-tr pf-click" data-fp="${esc(x.fingerprint)}" tabindex="0"><td class="pf-name">${esc(x.method)} ${esc(x.route)}</td><td>${esc(x.message)}</td><td class="pf-num">${x.count}</td><td class="pf-num">${x.restaurants}</td><td>${esc(when(x.lastSeen))}</td></tr>`
-      : `<tr class="pf-tr"><td>${esc(when(x.at))}</td><td>${esc(rname(x))}</td><td class="pf-name">${esc(x.method)} ${esc(x.route)}</td><td class="pf-num">${x.status}</td><td>${esc(x.message)}</td></tr>`).join('');
+      ? `<tr class="pf-tr pf-click" data-fp="${esc(x.fingerprint)}" tabindex="0"><td class="pf-name">${esc(x.method)} ${esc(x.route)}</td><td>${esc(x.message)}</td><td class="pf-num">${x.count}</td><td class="pf-num">${esc(x.restaurants)}</td><td>${esc(when(x.lastSeen))}</td></tr>`
+      : `<tr class="pf-tr"><td>${esc(when(x.at))}</td><td>${esc(rname(x))}</td><td class="pf-name">${esc(x.method)} ${esc(x.route)}</td><td class="pf-num">${esc(x.status)}</td><td>${esc(x.message)}</td></tr>`).join('');
     main().innerHTML = heading('Errors', 'Server errors (5xx) only, kept for ' + d.keepDays + ' days. No request data is stored.') +
       card('Errors per day', `<p class="pf-muted" style="margin:10px 0 0;">${sr.total} error${sr.total === 1 ? '' : 's'} in the last ${days} days (UTC days)</p><div class="pf-chartbox" id="pfErrDay"></div>`, '', 'warn') + `
       <div class="pf-toolbar">
@@ -1035,7 +1035,7 @@
       ${d.errors.length ? tbl(ef.group ? ['Route', 'Message', 'Count', 'Restaurants', 'Last seen'] : ['When', 'Restaurant', 'Route', 'Status', 'Message'], rows) : ''}
       <div class="pf-list pf-only-phone">${d.errors.map(x => ef.group
         ? `<button class="pf-row" data-fp="${esc(x.fingerprint)}" type="button"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong>${pill(x.count + ' x', 'gold')}</div>
-            <div class="pf-muted" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="pf-muted">${x.restaurants} restaurant${x.restaurants === 1 ? '' : 's'} - last ${esc(when(x.lastSeen))}</div></button>`
+            <div class="pf-muted" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="pf-muted">${esc(x.restaurants)} restaurant${x.restaurants === 1 ? '' : 's'} - last ${esc(when(x.lastSeen))}</div></button>`
         : `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(x.method)} ${esc(x.route)}</strong>${pill(x.status, 'zero')}</div>
             <div class="pf-muted" style="overflow-wrap:anywhere;">${esc(x.message)}</div><div class="pf-muted">${esc(rname(x))} - ${esc(when(x.at))}</div></div>`).join('')}</div>${d.errors.length ? '' : emptyBox('No errors in this period.', 'Server errors (5xx) appear here as they happen.')}`;
     PfCharts.mount(document.getElementById('pfErrDay'), (w) => PfCharts.bars({ labels: sr.labels, values: sr.values, valueWord: 'error', title: 'Errors per day', cls: 'pf-bar-err', height: 170 }, w));
@@ -1044,7 +1044,7 @@
     rowClicks(main(), '[data-fp]', async (b) => {
       try {
         const o = (await pf('GET', '/errors/' + b.dataset.fp)).occurrences;
-        const m = modal('Occurrences', `<div class="pf-list">${o.map(x => `<div class="pf-row" style="cursor:default;"><div class="pf-muted">${esc(dn(null, x.restaurant) || 'No restaurant')} - ${esc(when(x.at))} - ${x.status}</div><pre class="pf-stack">${esc(x.stack || x.message)}</pre></div>`).join('')}</div>`, '<button class="btn btn-gold" id="oClose" type="button">Close</button>');
+        const m = modal('Occurrences', `<div class="pf-list">${o.map(x => `<div class="pf-row" style="cursor:default;"><div class="pf-muted">${esc(dn(null, x.restaurant) || 'No restaurant')} - ${esc(when(x.at))} - ${esc(x.status)}</div><pre class="pf-stack">${esc(x.stack || x.message)}</pre></div>`).join('')}</div>`, '<button class="btn btn-gold" id="oClose" type="button">Close</button>');
         m.q('#oClose').addEventListener('click', m.close);
       } catch (e) { toast(e.message, true); }
     });
@@ -1147,7 +1147,7 @@
     msgStats.open = everyone.filter(t => t.status === 'open' || t.status === 'in_progress').length; msgStats.waiting = everyone.filter(t => t.status === 'waiting').length;
     const stEl = document.getElementById('pfMsgStats'); if (stEl) stEl.textContent = statsText();
     const hadFocus = document.activeElement && document.activeElement.id === 'cSearch';
-    const sch = (v, label) => `<button class="pf-chip" type="button" data-cs="${v}" aria-pressed="${cf.status === v}">${label}</button>`;
+    const sch = (v, label) => `<button class="pf-chip" type="button" data-cs="${v}" aria-pressed="${cf.status === v}">${esc(label)}</button>`;
     const row = (t) => `<button class="pf-conv-row" type="button" data-id="${t.id}"${openTicket === t.id ? ' aria-current="true"' : ''}>
         <span class="pf-conv-dot">${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ''}</span>
         <span class="pf-conv-main"><span class="pf-conv-top"><strong>${esc(dn(t.restaurantId, t.restaurant))}</strong><time class="pf-faint">${esc(rel(t.lastMessageAt))}</time></span>
@@ -1186,7 +1186,7 @@
     const draft = quiet && document.getElementById('tReply') ? document.getElementById('tReply').value : '';
     const wasNote = quiet && document.getElementById('tInternal') ? document.getElementById('tInternal').value === '1' : false;
     const rname = dn(t.restaurantId, t.restaurant);
-    const sel = (idn, label, opts, cur) => `<label class="pf-sel"><span class="pf-sr">${label}</span><select class="field-select" id="${idn}" aria-label="${label}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+    const sel = (idn, label, opts, cur) => `<label class="pf-sel"><span class="pf-sr">${esc(label)}</span><select class="field-select" id="${idn}" aria-label="${esc(label)}">${opts.map(o => `<option value="${esc(o[0])}"${String(cur || '') === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
     const msgHtml = (m) => {
       if (m.from === 'internal_note') return `<div class="pf-msg pf-msg-note"><div class="pf-msg-meta">${ic('warn')}<b>Internal note, only you can see this</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div>`;
       if (m.from === 'admin') return `<div class="pf-msg-row pf-msg-row-me"><div class="pf-msg pf-msg-admin"><div class="pf-msg-meta"><b>Support</b><time>${esc(when(m.at))}</time></div><div class="pf-msg-body">${esc(m.body)}</div></div><span class="pf-av pf-av-gold">${initial()}</span></div>`;
@@ -1319,7 +1319,7 @@
       const items = r.kind === 'invite'
         ? `<button type="button" data-ta="reissue" data-id="${r.id}">Re-issue invite</button><button type="button" class="pf-menu-danger" data-ta="cancel" data-id="${r.id}" data-name="${esc(r.username)}">Cancel invite</button>`
         : `${r.id !== me && r.twoFactor ? `<button type="button" class="pf-menu-danger" data-ta="reset2fa" data-id="${r.id}" data-name="${esc(r.username)}">Reset two-factor</button>` : ''}
-           ${r.id === me ? '' : `<button type="button" data-ta="role" data-id="${r.id}" data-name="${esc(r.username)}" data-role="${r.role}">Change role</button>`}
+           ${r.id === me ? '' : `<button type="button" data-ta="role" data-id="${r.id}" data-name="${esc(r.username)}" data-role="${esc(r.role)}">Change role</button>`}
            ${r.status === 'disabled' ? `<button type="button" data-ta="enable" data-id="${r.id}" data-name="${esc(r.username)}">Enable</button>` : `<button type="button" class="pf-menu-danger" data-ta="disable" data-id="${r.id}" data-name="${esc(r.username)}">Disable</button>`}`;
       return `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.username)}">&#8943;</button><div class="pf-menu" hidden role="menu">${items}</div></span>`;
     };

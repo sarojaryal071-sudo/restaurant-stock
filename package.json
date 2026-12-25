@@ -1,5 +1,8 @@
 {
   "dependencies": {
     "multer": "^2.2.0"
+  },
+  "scripts": {
+    "check:innerhtml": "node scripts/check-innerhtml.js"
   }
 }
