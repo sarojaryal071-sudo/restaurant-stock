@@ -1234,29 +1234,57 @@
   async function renderAnnouncements() {
     const d = await pf('GET', '/announcements');
     const body = document.getElementById('commListBody'); if (!body) return;
-    body.innerHTML = `<div class="pf-annform">
-        <label class="field-label" for="aMsg">Message (one banner shows at a time, the newest)</label>
-        <textarea class="field-input" id="aMsg" rows="2" maxlength="300"></textarea>
-        <div class="pf-annrow"><div><label class="field-label" for="aLevel">Level</label><select class="field-select" id="aLevel"><option value="info">info</option><option value="warning">warning</option></select></div>
-          <div><label class="field-label" for="aEnds">Ends (optional)</label><input class="field-input" id="aEnds" type="datetime-local"></div></div>
-        <div class="pf-eyebrow" style="margin-top:14px;">Preview: how restaurants see it</div>
-        <div class="announce announce-info pf-preview" id="aPrev" aria-live="polite"><span class="announce-text" id="aPrevText">Your message appears here.</span></div>
+    const now = Date.now();
+    const stateOf = (a) => (!a.active || (a.endsAt && new Date(a.endsAt).getTime() <= now)) ? 'ended' : (new Date(a.startsAt).getTime() > now ? 'scheduled' : 'active');
+    const item = (a) => { const st = stateOf(a); return `<div class="pf-row pf-annitem" style="cursor:default;" data-a="${a.id}">
+        <div class="pf-row-top"><span class="pf-annmsg">${esc(a.message)}</span>
+          ${st === 'ended' ? '' : `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for this announcement">&#8943;</button><div class="pf-menu" hidden role="menu"><button type="button" data-aend="${a.id}">End now</button><button type="button" class="pf-menu-danger" data-adel="${a.id}">Delete</button></div></span>`}
+          ${st === 'ended' ? `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for this announcement">&#8943;</button><div class="pf-menu" hidden role="menu"><button type="button" class="pf-menu-danger" data-adel="${a.id}">Delete</button></div></span>` : ''}</div>
+        <div class="pf-annmeta">${pill(a.level, a.level === 'warning' ? 'low' : 'muted')}${pill(st, st === 'active' ? 'good' : st === 'scheduled' ? 'low' : 'zero')}<span class="pf-muted">${esc(when(a.startsAt))} &rarr; ${a.endsAt ? esc(when(a.endsAt)) : 'no end date'}</span></div></div>`; };
+    body.innerHTML = `<div class="pf-annwrap">
+      <form class="pf-annform" id="aForm" autocomplete="off" novalidate>
+        <h2 class="pf-cardtitle">New announcement</h2>
+        <div class="pf-annfield"><label class="field-label" for="aMsg">Message</label>
+          <textarea class="field-input" id="aMsg" rows="4" maxlength="300" placeholder="Shown as a banner in every restaurant"></textarea>
+          <div class="pf-count"><span class="pf-faint">One banner shows at a time, the newest.</span><span id="aCount" class="pf-faint">0 / 300</span></div></div>
+        <div class="pf-annrow">
+          <div class="pf-annfield"><label class="field-label" for="aLevel">Level</label><select class="field-select" id="aLevel"><option value="info">Info</option><option value="warning">Warning</option></select></div>
+          <div class="pf-annfield"><span class="field-label" id="aEndsLbl">Ends (optional)</span>
+            <div class="pf-range pf-ends" id="aEndsBox"><button type="button" class="pf-range-btn" id="aEnds" aria-haspopup="true" aria-expanded="false" aria-labelledby="aEndsLbl aEndsText"><span id="aEndsText">No end date</span>${ic('cal')}</button>
+              <div class="pf-pop" hidden role="dialog" aria-label="End date and time"><div class="pf-custom"><input class="field-input" type="date" id="aEndD" aria-label="End date"><input class="field-input" type="time" id="aEndT" aria-label="End time" value="23:59">
+                <button type="button" class="btn btn-ghost btn-small" id="aEndClear">No end date</button><button type="button" class="btn btn-gold btn-small" id="aEndOk">Apply</button></div></div></div></div></div>
         <div class="field-help pf-err" id="aErr" role="alert"></div>
-        <button class="btn btn-gold" id="aSave" type="button">Publish</button></div>
-      <h2 class="pf-cardtitle" style="margin:22px 0 8px;">Announcements</h2>
-      <div class="pf-list">${d.announcements.map(a => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(a.level)}</strong>${pill(a.active ? 'active' : 'off', a.active ? 'good' : 'muted')}</div>
-        <div style="overflow-wrap:anywhere;margin:6px 0;">${esc(a.message)}</div><div class="pf-muted">${esc(when(a.startsAt))}${a.endsAt ? ' to ' + esc(when(a.endsAt)) : ''}</div>
-        <div class="pf-headactions" style="margin-top:10px;"><button class="btn btn-ghost btn-small" data-tog="${a.id}" data-on="${a.active ? 1 : 0}" type="button">${a.active ? 'Turn off' : 'Turn on'}</button>
-        <button class="btn btn-danger btn-small" data-del="${a.id}" type="button">Delete</button></div></div>`).join('') || emptyState('No announcements.', 'Publish one above and it appears as a banner in every restaurant.')}</div>`;
-    const prev = () => { const el = document.getElementById('aPrev'); el.className = 'announce announce-' + document.getElementById('aLevel').value + ' pf-preview'; document.getElementById('aPrevText').textContent = document.getElementById('aMsg').value.trim() || 'Your message appears here.'; };
-    document.getElementById('aMsg').addEventListener('input', prev); document.getElementById('aLevel').addEventListener('change', prev);
-    document.getElementById('aSave').addEventListener('click', async () => {
-      const ends = document.getElementById('aEnds').value;
-      try { await pf('POST', '/announcements', { message: document.getElementById('aMsg').value, level: document.getElementById('aLevel').value, endsAt: ends ? new Date(ends).toISOString() : null }); toast('Published.'); renderAnnouncements(); }
-      catch (e) { document.getElementById('aErr').textContent = e.message; }
+        <div class="pf-annactions"><button class="btn btn-gold" id="aSave" type="submit">Publish</button></div>
+      </form>
+      <div class="pf-annside">
+        <div class="pf-eyebrow">How restaurants see it</div>
+        <div class="announce announce-info pf-preview" id="aPrev" aria-live="polite"><span class="announce-text" id="aPrevText">Your message appears here.</span></div>
+        <h2 class="pf-cardtitle pf-annlisth">Announcements</h2>
+        <div class="pf-list pf-annlist" id="aList">${d.announcements.map(item).join('') || paneEmpty('mail', 'No announcements yet', 'Publish one and it appears as a banner in every restaurant.')}</div>
+        ${d.announcements.length ? '<div class="pf-dc-foot" id="aFoot"></div>' : ''}
+      </div></div>`;
+    const msg = document.getElementById('aMsg'), lvl = document.getElementById('aLevel');
+    const prev = () => { const el = document.getElementById('aPrev'); el.className = 'announce announce-' + lvl.value + ' pf-preview'; document.getElementById('aPrevText').textContent = msg.value.trim() || 'Your message appears here.'; document.getElementById('aCount').textContent = msg.value.length + ' / 300'; };
+    msg.addEventListener('input', prev); lvl.addEventListener('change', prev);
+    // One date control (same popover as the Audit and Errors filters): shows "No end date" or the chosen date and time.
+    let ends = '';
+    const box = document.getElementById('aEndsBox'), btn = document.getElementById('aEnds'), pop = box.querySelector('.pf-pop');
+    const endsText = () => { document.getElementById('aEndsText').textContent = ends ? when(new Date(ends).toISOString()) : 'No end date'; };
+    btn.addEventListener('click', (e) => { e.stopPropagation(); Ov.toggle(btn, pop, { align: 'start', focus: 'none' }); if (!pop.hidden) document.getElementById('aEndD').focus(); });
+    btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); Ov.open(btn, pop, { align: 'start', focus: 'none' }); document.getElementById('aEndD').focus(); } });
+    document.getElementById('aEndOk').addEventListener('click', () => { const dd = document.getElementById('aEndD').value, tt = document.getElementById('aEndT').value || '23:59'; ends = dd ? dd + 'T' + tt : ''; endsText(); Ov.close(true); });
+    document.getElementById('aEndClear').addEventListener('click', () => { ends = ''; document.getElementById('aEndD').value = ''; endsText(); Ov.close(true); });
+    document.getElementById('aForm').addEventListener('submit', async (e) => {
+      e.preventDefault(); const err = document.getElementById('aErr'); err.textContent = '';
+      if (!msg.value.trim()) { err.textContent = 'Write the announcement text.'; return; }
+      const sv = document.getElementById('aSave'); sv.disabled = true;
+      try { await pf('POST', '/announcements', { message: msg.value, level: lvl.value, endsAt: ends ? new Date(ends).toISOString() : null }); toast('Published.'); renderAnnouncements(); }
+      catch (x) { err.textContent = x.message; sv.disabled = false; }
     });
-    body.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', async () => { try { await pf('PATCH', '/announcements/' + b.dataset.tog, { active: b.dataset.on !== '1' }); renderAnnouncements(); } catch (e) { toast(e.message, true); } }));
-    body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => openConfirm('Delete this announcement?', 'It disappears for everyone.', async () => { try { await pf('DELETE', '/announcements/' + b.dataset.del); renderAnnouncements(); } catch (e) { toast(e.message, true); } }, 'Delete')));
+    wireKebabs(body);
+    body.querySelectorAll('[data-aend]').forEach(b => b.addEventListener('click', async () => { closePops(); try { await pf('PATCH', '/announcements/' + b.dataset.aend, { endsAt: new Date().toISOString() }); toast('Ended.'); renderAnnouncements(); } catch (x) { toast(x.message, true); } }));
+    body.querySelectorAll('[data-adel]').forEach(b => b.addEventListener('click', () => { closePops(); openConfirm('Delete this announcement?', 'It disappears for everyone.', async () => { try { await pf('DELETE', '/announcements/' + b.dataset.adel); renderAnnouncements(); } catch (x) { toast(x.message, true); } }, 'Delete', 'Keep'); }));
+    if (d.announcements.length) { const list = document.getElementById('aList'); Pg.attach({ key: Pg.key('ann'), foot: document.getElementById('aFoot'), view: list, fill: true, groups: () => [...list.children].map(e => [e]) }); }
   }
 
   // ---------------- Settings: Admin team, My account, Platform ----------------
