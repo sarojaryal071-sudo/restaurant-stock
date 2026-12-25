@@ -775,3 +775,10 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
   #platformRoot .pf-body { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; box-sizing: border-box; }
   #platformRoot .pf-main { box-sizing: border-box; height: calc(100vh - var(--pf-top)); height: calc(100dvh - var(--pf-top)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 }
+
+/* Same outer gap (--fill-gap) around the admin content on all four sides (header, sidebar/edges, bottom), set once on the content container. */
+@media (min-width: 768px) {
+  #platformRoot { --fill-gap: 24px; }
+  #platformRoot .pf-main, #platformRoot .pf-main.pf-fill { padding: var(--fill-gap); }
+}
+@media (max-width: 767px) { #platformRoot .pf-main { padding-top: var(--fill-gap); padding-left: var(--fill-gap); padding-right: var(--fill-gap); } }

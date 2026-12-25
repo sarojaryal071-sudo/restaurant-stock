@@ -51,6 +51,7 @@
   --fs-xl: clamp(1.15rem, 3.6vw, 1.3rem);
   --control-h: clamp(44px, 11.5vw, 48px);
   --nav-height: 60px;
+  --fill-gap: 14px;   /* outer gap of every full-height panel / two-pane screen (header, sidebar, edges, bottom bar) */
 
   /* ---- restrained neomorphic shadows (theme-aware) ---- */
   --shadow-card: 4px 4px 12px rgba(120, 100, 60, 0.14), -4px -4px 12px rgba(255, 255, 255, 0.75);
@@ -2352,6 +2353,7 @@ textarea.field-input {
   :root {
     --sidebar-width: 232px;
     --desktop-gutter: clamp(20px, 3vw, 36px);
+    --fill-gap: 24px;
     --header-height: 76px;
   }
 
@@ -5178,8 +5180,8 @@ body:has(.modal-overlay.open, .ft-sheet-overlay.open, .pin-screen) { overflow: h
 .modal-overlay .modal-card, .modal-overlay .more-sheet, .ft-sheet-overlay .ft-sheet { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
 @media (min-width: 900px) {
   body.fill-page { overflow: hidden; height: 100vh; height: 100dvh; padding-bottom: 0; }
-  body.fill-page #pageSettings { height: calc(100vh - var(--header-height)); height: calc(100dvh - var(--header-height)); box-sizing: border-box; padding: var(--fill-gap, 24px) var(--desktop-gutter) var(--fill-gap, 24px); display: flex; flex-direction: column; min-height: 0; }
-  body.fill-page #pageSettings > .container { flex: 1; min-height: 0; width: 100%; padding: 0; margin: 0 auto; display: flex; flex-direction: column; }
+  body.fill-page #pageSettings { height: calc(100vh - var(--header-height)); height: calc(100dvh - var(--header-height)); box-sizing: border-box; padding: var(--fill-gap); display: flex; flex-direction: column; min-height: 0; }
+  body.fill-page #pageSettings > .container { flex: 1; min-height: 0; width: 100%; max-width: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
   body.fill-page #settingsContainer { flex: 1; min-height: 0; }
   body.fill-page .st-shell { height: 100%; min-height: 0; align-items: stretch; }
   body.fill-page .st-nav { display: flex; flex-direction: column; min-height: 0; }
@@ -5191,3 +5193,12 @@ body:has(.modal-overlay.open, .ft-sheet-overlay.open, .pin-screen) { overflow: h
   body.fill-page .st-detail-body > * { max-width: 860px; }
 }
 @media (max-width: 899px) { .st-detail-body, .st-nav-scroll { overflow: visible; } }
+
+/* ---- One outer gap (--fill-gap) around every full-height screen, set once at the container level ----
+   Pages that fill the viewport carry .fill-screen; new screens inherit the gap by adding that class. The page does not scroll. */
+#pageMessages.fill-screen { --msg-bottom: var(--nav-height); box-sizing: border-box; padding: var(--fill-gap); max-width: none; }
+@media (min-width: 900px) { #pageMessages.fill-screen { --msg-bottom: 0px; } }
+@media (max-width: 899px) {
+  #pageMessages.fill-screen { padding: var(--fill-gap); }
+  #pageMessages .msg-shell { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+}

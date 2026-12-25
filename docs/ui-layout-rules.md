@@ -15,3 +15,7 @@ Applies to every screen that has a list/navigation pane next to a detail/content
 7. Overlays (modal, sheet, popover) lock the page behind them (`body:has(.modal-overlay.open)` -> `overflow: hidden`; `html { scrollbar-gutter: stable }` avoids a layout jump) and scroll inside the card when taller than the screen.
 
 Check with `tools/app-checks/scroll-check.js` (measures `scrollTop` of both panes and the page while using the mouse wheel, including past the end of a pane).
+
+## Outer gap of full-height screens
+
+Every full-height panel or two-pane screen has the same outer gap on all four sides (header, sidebar, viewport edge, bottom bar): the `--fill-gap` token (24 px on desktop, 14 px on phones; the platform admin uses 24 px from 768 px up). It is applied once at the container level: restaurant-app pages that fill the viewport carry the `fill-screen` class (`#pageMessages`, `#pageSettings`), the platform admin sets it on `.pf-main`. New screens inherit the gap by using that class / container, never by per-screen margins.
