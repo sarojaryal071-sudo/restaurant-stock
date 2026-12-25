@@ -4931,3 +4931,20 @@ button.pf-tile { cursor: pointer; }
 .pf-tile-n { font-family: var(--font-display); font-size: var(--fs-xl); color: var(--paper); line-height: 1.1; }
 .pf-stack { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .pf-hcards { margin-top: var(--space-2); }
+
+
+/* ---------- Desktop sidebar footer (restaurant name, user, Sign out). Phone: not shown, nothing changes. ---------- */
+.sidebar-foot { display: none; }
+@media (min-width: 900px) {
+  .bottom-nav.sidebar .sidebar-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+  .sidebar-foot .sf-who { display: flex; align-items: center; gap: 12px; padding: 4px 6px; min-width: 0; }
+  .sidebar-foot .sf-avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(145deg, var(--gold-bright), var(--gold-deep)); color: #1c1305; font-weight: 700; }
+  .sidebar-foot .sf-text { display: flex; flex-direction: column; min-width: 0; }
+  .sidebar-foot .sf-rest { font-family: var(--font-display); font-weight: 600; font-size: 1rem; line-height: 1.2; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-foot .sf-user { font-size: var(--fs-sm, 0.8rem); color: var(--paper-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-foot .sf-signout { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 44px; padding: 10px 14px; background: none; border: none; border-radius: 15px; color: var(--paper-dim); font: inherit; font-size: 0.8rem; letter-spacing: 0.04em; cursor: pointer; text-align: left; }
+  .sidebar-foot .sf-signout svg { width: 20px; height: 20px; flex: none; }
+  .sidebar-foot .sf-signout:hover { color: var(--paper); background: var(--charcoal-2); box-shadow: var(--shadow-inset); }
+  .sidebar-foot .sf-signout:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+  #logoutBtn { display: none; }
+}

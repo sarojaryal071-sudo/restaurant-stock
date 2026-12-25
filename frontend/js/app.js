@@ -61,3 +61,20 @@ window.init = init;
 window.api = api;
 window.can = can;
 window.userPermissions = userPermissions;
+
+// Desktop sidebar footer: restaurant name, signed-in user and Sign out. It only mirrors what the header already shows
+// (brandName / brandSub) and Sign out simply triggers the existing header logout button, so there is one sign-out path.
+(function () {
+  const rest = document.getElementById('brandName'), user = document.getElementById('brandSub');
+  const fRest = document.getElementById('sfRest'), fUser = document.getElementById('sfUser'), av = document.getElementById('sfAvatar'), out = document.getElementById('sfSignout');
+  if (!rest || !user || !fRest || !fUser || !av || !out) return;
+  const sync = () => {
+    const r0 = rest.textContent.trim(), r = r0 === 'Loading…' ? '' : r0, u = user.textContent.trim();
+    fRest.textContent = r; fRest.title = r; fUser.textContent = u;
+    av.textContent = ((u && u !== 'Stock Counter' ? u : r) || '?').charAt(0).toUpperCase();
+  };
+  new MutationObserver(sync).observe(rest, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(sync).observe(user, { childList: true, characterData: true, subtree: true });
+  sync();
+  out.addEventListener('click', () => document.getElementById('logoutBtn').click());
+})();
