@@ -612,12 +612,12 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
 @media (min-width: 768px) {
   #platformRoot { --pf-top: 64px; }
   #platformRoot .pf-dc-foot.pf-only-phone { display: none; }
-  #platformRoot .pf-main.pf-fill { display: flex; flex-direction: column; height: calc(100vh - var(--pf-top)); height: calc(100dvh - var(--pf-top)); padding-bottom: var(--space-4); }
+  #platformRoot .pf-main.pf-fill { display: flex; flex-direction: column; height: calc(100vh - var(--pf-top)); height: calc(100dvh - var(--pf-top)); padding-bottom: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }   /* if the content is ever taller than the window, THIS area scrolls, never the page */
   #platformRoot .pf-main.pf-fill > * { flex: none; }
   #platformRoot .pf-main.pf-fill .pf-fillbox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #platformRoot .pf-fillbox > * { flex: none; }
   #platformRoot .pf-fillbox > .pf-fillbox, #platformRoot .pf-main.pf-fill > .pf-fillbox { flex: 1 1 auto; }
-  #platformRoot .pf-tablecard.pf-fillcard { flex: 1 1 auto; min-height: 260px; display: flex; flex-direction: column; }
+  #platformRoot .pf-tablecard.pf-fillcard { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; }
   #platformRoot .pf-fillcard > .pf-table-wrap { flex: 1 1 0; min-height: 0; max-height: none; }
   #platformRoot .pf-grid-2, #platformRoot .pf-grid-21, #platformRoot .pf-grid-3, #platformRoot .pf-grid-111, #platformRoot .pf-detail-top { align-items: stretch; }
   #platformRoot .pf-grid-21 > .pf-card, #platformRoot .pf-grid-3 > .pf-card, #platformRoot .pf-grid-111 > .pf-card, #platformRoot .pf-detail-top > .pf-card, #platformRoot .pf-grid-2 > .pf-card { margin-bottom: var(--space-3); }
@@ -769,3 +769,9 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
 :root[data-theme="light"] #platformRoot .pf-avatar,
 :root[data-theme="light"] #platformRoot .pf-chip[aria-pressed="true"],
 :root[data-theme="light"] #platformRoot .pf-seg button[aria-pressed="true"] { color: #fffaf0; }
+
+/* Scroll rule (desktop): the admin page never scrolls; the content area under the header does, on its own. */
+@media (min-width: 768px) {
+  #platformRoot .pf-body { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; box-sizing: border-box; }
+  #platformRoot .pf-main { box-sizing: border-box; height: calc(100vh - var(--pf-top)); height: calc(100dvh - var(--pf-top)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+}

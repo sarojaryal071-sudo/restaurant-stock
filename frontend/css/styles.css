@@ -5164,3 +5164,30 @@ body.msg-active { overflow: hidden; padding-bottom: 0; }
 .pw-wrap.pw-shown .pw-eye { color: var(--gold-bright); }
 .pw-eye svg, .auth-input-group .pw-eye svg { position: static; left: auto; top: auto; transform: none; width: 20px; height: 20px; color: inherit; pointer-events: none; z-index: auto; transition: none; }
 .auth-input-group:focus-within .pw-eye svg { color: inherit; }
+
+/* ---------- Layout rule: two-pane / list + detail screens fill the viewport; each pane scrolls on its own ----------
+   The page itself does not scroll (body.fill-page, set by switchPage). Pane headers stay pinned; only the content area scrolls.
+   Every pane scroller uses .pane-scroll (thin themed scrollbar, overscroll-behavior: contain, min-height: 0 in a flex/grid parent). */
+.pane-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.pane-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.pane-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
+.pane-scroll::-webkit-scrollbar-track { background: transparent; }
+html { scrollbar-gutter: stable; }
+/* A modal, sheet or popover open: the page behind does not scroll (the stable gutter keeps the layout from jumping). */
+body:has(.modal-overlay.open, .ft-sheet-overlay.open, .pin-screen) { overflow: hidden; }
+.modal-overlay .modal-card, .modal-overlay .more-sheet, .ft-sheet-overlay .ft-sheet { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 900px) {
+  body.fill-page { overflow: hidden; height: 100vh; height: 100dvh; padding-bottom: 0; }
+  body.fill-page #pageSettings { height: calc(100vh - var(--header-height)); height: calc(100dvh - var(--header-height)); box-sizing: border-box; padding: var(--fill-gap, 24px) var(--desktop-gutter) var(--fill-gap, 24px); display: flex; flex-direction: column; min-height: 0; }
+  body.fill-page #pageSettings > .container { flex: 1; min-height: 0; width: 100%; padding: 0; margin: 0 auto; display: flex; flex-direction: column; }
+  body.fill-page #settingsContainer { flex: 1; min-height: 0; }
+  body.fill-page .st-shell { height: 100%; min-height: 0; align-items: stretch; }
+  body.fill-page .st-nav { display: flex; flex-direction: column; min-height: 0; }
+  body.fill-page .st-nav-head { flex: none; }
+  body.fill-page .st-nav-scroll { flex: 1 1 auto; padding-right: 6px; }
+  body.fill-page .st-content { display: flex; flex-direction: column; min-height: 0; }
+  body.fill-page .settings-detail-header { flex: none; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+  body.fill-page .st-detail-body { flex: 1 1 auto; max-width: none; padding: var(--space-4) 8px 8px 0; overflow-x: auto; }
+  body.fill-page .st-detail-body > * { max-width: 860px; }
+}
+@media (max-width: 899px) { .st-detail-body, .st-nav-scroll { overflow: visible; } }

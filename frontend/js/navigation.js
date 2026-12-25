@@ -42,6 +42,7 @@ function switchPage(p) {
   if (typeof msgRefreshUnread === 'function') msgRefreshUnread();
   if (!pageAllowed(p)) {
     currentPage = p;
+    document.body.classList.remove('fill-page');
     [pgInv, pgRec, pgSet, pgSI, pgSales, pgItem, pgMsg, pgAcc].forEach(el => el.classList.add('hidden'));
     [navInv, navRec, navSet, navSI, navSales, navMsg, navMore].forEach(el => el.classList.remove('active'));
     fab.classList.add('hidden');
@@ -51,6 +52,8 @@ function switchPage(p) {
   }
   pgNoAccess.classList.add('hidden');
   currentPage = p;
+  // Two-pane screens fill the viewport: the page itself does not scroll (css: body.fill-page), each pane does.
+  document.body.classList.toggle('fill-page', p === 'settings' || p === 'messages');
   pgInv.classList.add('hidden');
   pgRec.classList.add('hidden');
   pgSet.classList.add('hidden');

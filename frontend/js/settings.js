@@ -46,8 +46,12 @@ function settingsBuildShell() {
   container.textContent = '';
   const shell = document.createElement('div'); shell.className = 'st-shell'; shell.id = 'stShell'; shell.dataset.view = 'list';
   const nav = document.createElement('nav'); nav.className = 'st-nav'; nav.setAttribute('aria-label', 'Settings');
-  const t = document.createElement('h1'); t.className = 'page-title st-page-title'; t.textContent = 'Settings'; nav.appendChild(t);
-  const sub = document.createElement('p'); sub.className = 'page-sub st-page-sub'; sub.textContent = 'Restaurant setup, team and records.'; nav.appendChild(sub);
+  // Pinned header (title + line) above the list; only the list scrolls (desktop two-pane: each pane scrolls on its own).
+  const navHead = document.createElement('div'); navHead.className = 'st-nav-head';
+  const t = document.createElement('h1'); t.className = 'page-title st-page-title'; t.textContent = 'Settings'; navHead.appendChild(t);
+  const sub = document.createElement('p'); sub.className = 'page-sub st-page-sub'; sub.textContent = 'Restaurant setup, team and records.'; navHead.appendChild(sub);
+  nav.appendChild(navHead);
+  const navScroll = document.createElement('div'); navScroll.className = 'st-nav-scroll pane-scroll'; navScroll.id = 'stNavScroll'; nav.appendChild(navScroll);
   settingsGroups().forEach(grp => {
     const sec = document.createElement('div'); sec.className = 'st-group';
     const h = document.createElement('div'); h.className = 'st-group-title'; h.textContent = grp.title; sec.appendChild(h);
@@ -65,7 +69,7 @@ function settingsBuildShell() {
       });
       list.appendChild(b);
     });
-    sec.appendChild(list); nav.appendChild(sec);
+    sec.appendChild(list); navScroll.appendChild(sec);
   });
   const content = document.createElement('section'); content.className = 'st-content';
   const bar = document.createElement('div'); bar.className = 'st-bar';
@@ -81,13 +85,20 @@ function settingsBuildShell() {
   const dt = document.createElement('h2'); dt.className = 'settings-detail-title page-title'; dt.id = 'stDetailTitle';
   const dd = document.createElement('p'); dd.className = 'settings-detail-desc page-sub'; dd.id = 'stDetailDesc';
   head.append(dt, dd);
-  const body = document.createElement('div'); body.id = 'settingsDetailContent'; body.className = 'st-detail-body';
+  const body = document.createElement('div'); body.id = 'settingsDetailContent'; body.className = 'st-detail-body pane-scroll';
   content.append(bar, head, body);
   shell.append(nav, content); container.appendChild(shell);
   return shell;
 }
 function settingsMarkActive(key) {
-  document.querySelectorAll('#stShell .st-row').forEach(r => r.classList.toggle('active', r.dataset.key === key));
+  let act = null;
+  document.querySelectorAll('#stShell .st-row').forEach(r => { const on = r.dataset.key === key; r.classList.toggle('active', on); if (on) act = r; });
+  // Keep the selected row visible inside the left pane (scrolls only that pane, never the page).
+  const sc = document.getElementById('stNavScroll');
+  if (act && sc && sc.scrollHeight > sc.clientHeight) {
+    const a = act.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    if (a.top < b.top) sc.scrollTop -= (b.top - a.top) + 8; else if (a.bottom > b.bottom) sc.scrollTop += (a.bottom - b.bottom) + 8;
+  }
 }
 
 function showSettingsMenu() {
@@ -111,7 +122,7 @@ function showSettingsDetail(sectionKey) {
   document.getElementById('stBarTitle').textContent = title;
   document.getElementById('stDetailTitle').textContent = title;
   document.getElementById('stDetailDesc').textContent = SETTINGS_DESCS[sectionKey] || '';
-  const box = document.getElementById('settingsDetailContent'); if (box) box.textContent = '';
+  const box = document.getElementById('settingsDetailContent'); if (box) { box.textContent = ''; box.scrollTop = 0; }   // a new section starts at the top; the left pane keeps its position
   if (!settingsDesktop()) window.scrollTo(0, 0);
 
   if (sectionKey === 'inventoryConfig') {

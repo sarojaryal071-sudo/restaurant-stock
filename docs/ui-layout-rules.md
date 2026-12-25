@@ -1,0 +1,17 @@
+# UI layout rules
+
+## Two-pane and list + detail screens scroll independently
+
+Applies to every screen that has a list/navigation pane next to a detail/content pane (restaurant app: Settings, Messages; platform admin: Messages, fill-height table pages).
+
+1. On desktop (>= 900 px app, >= 768 px platform admin) the screen fills the height between the header and the bottom of the viewport. The **page itself does not scroll**.
+   - Restaurant app: `switchPage()` sets `body.fill-page` for screens that follow this rule; the screen's root is sized with `100dvh` (with a `100vh` fallback) minus `--header-height`.
+   - Platform admin: `.pf-body` is exactly one viewport high and `.pf-main` (the content under the header) is the scroller.
+2. Each pane is its own scroll container: give it the `pane-scroll` class (thin themed scrollbar, `overflow-y: auto`, `overscroll-behavior: contain`, `min-height: 0`). In a flex or grid parent every ancestor between the screen root and the scroller needs `min-height: 0`.
+3. Pane headers stay pinned (section title, search box, filters, pager, composer); only the content area inside scrolls. Put headers *outside* the `pane-scroll` element.
+4. Wide tables scroll sideways inside their pane (`overflow-x: auto`) and never widen the page.
+5. Selecting a row scrolls that row into view inside its own pane only (never `scrollIntoView` on the page); switching the detail resets the detail pane to the top and keeps the list position.
+6. Phones keep the page-level scroll for list -> detail flows, with the detail title bar `position: sticky` and scroll reset to the top when switching list/detail.
+7. Overlays (modal, sheet, popover) lock the page behind them (`body:has(.modal-overlay.open)` -> `overflow: hidden`; `html { scrollbar-gutter: stable }` avoids a layout jump) and scroll inside the card when taller than the screen.
+
+Check with `tools/app-checks/scroll-check.js` (measures `scrollTop` of both panes and the page while using the mouse wheel, including past the end of a pane).
