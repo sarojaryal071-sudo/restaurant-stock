@@ -114,17 +114,95 @@
   function wireRange(id, st, onChange) {
     const box = document.getElementById(id); if (!box) return;
     const btn = box.querySelector('.pf-range-btn'), pop = box.querySelector('.pf-pop'), cust = box.querySelector('.pf-custom');
-    btn.addEventListener('click', (e) => { e.stopPropagation(); closePops(pop); pop.hidden = !pop.hidden; btn.setAttribute('aria-expanded', String(!pop.hidden)); });
+    btn.addEventListener('click', (e) => { e.stopPropagation(); Ov.toggle(btn, pop, { align: 'start' }); });
+    btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); Ov.open(btn, pop, { align: 'start' }); } });
     pop.querySelectorAll('.pf-opt').forEach(o => o.addEventListener('click', () => {
       const k = o.dataset.k;
-      if (k === 'custom') { cust.hidden = false; return; }
+      if (k === 'custom') { cust.hidden = false; Ov.place(); return; }
       const now = new Date(), from = new Date(now); st.preset = k;
       if (k === '') { st.from = ''; st.to = ''; } else { from.setDate(from.getDate() - (k === 'today' ? 0 : Number(k) - 1)); st.from = ymd(from); st.to = ymd(now); }
       onChange();
     }));
     box.querySelector('[data-apply]').addEventListener('click', () => { st.preset = 'custom'; st.from = box.querySelector('[data-r="from"]').value; st.to = box.querySelector('[data-r="to"]').value; onChange(); });
   }
-  function closePops(except) { root().querySelectorAll('.pf-pop:not([hidden]), .pf-menu:not([hidden]), .pf-results:not([hidden])').forEach(p => { if (p !== except) p.hidden = true; }); }
+  // ---------- ONE overlay helper: menus, popovers and result lists never render inside a card ----------
+  // The element is moved into a fixed layer at the end of #platformRoot, placed from the trigger's rectangle (flips above when there is
+  // no room below, shifts sideways to stay on screen, scrolls inside itself when taller than the space) and moved back when it closes.
+  const Ov = (() => {
+    let cur = null, wired = false;
+    const GAP = 6, EDGE = 8;
+    const layer = () => { let l = document.getElementById('pfLayer'); if (!l || !root().contains(l)) { l = document.createElement('div'); l.id = 'pfLayer'; l.className = 'pf-layer'; root().appendChild(l); } return l; };
+    const items = (el) => [...el.querySelectorAll('[role^="menuitem"]:not([disabled]), .pf-opt:not([disabled])')].filter(e => e.offsetParent !== null);
+    function place() {
+      if (!cur) return;
+      const { trigger, el, align } = cur;
+      const r = trigger.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      el.style.maxHeight = ''; el.style.visibility = 'hidden'; el.style.left = '0px'; el.style.top = '0px';
+      const w = Math.min(el.offsetWidth, vw - 2 * EDGE), h = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+      let left = align === 'start' ? r.left : r.right - w;
+      left = Math.max(EDGE, Math.min(left, vw - w - EDGE));
+      const below = vh - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
+      let top, room;
+      if (h <= below) { top = r.bottom + GAP; room = below; }
+      else if (above > below) { room = above; top = r.top - GAP - Math.min(h, above); }
+      else { top = r.bottom + GAP; room = below; }
+      el.style.maxHeight = Math.max(120, Math.floor(room)) + 'px';
+      el.style.left = Math.round(left) + 'px'; el.style.top = Math.round(Math.max(EDGE, top)) + 'px'; el.style.visibility = '';
+    }
+    function close(restoreFocus) {
+      if (!cur) return;
+      const { trigger, el, home, next } = cur; cur = null;
+      el.hidden = true; ['left', 'top', 'maxHeight', 'visibility', 'position'].forEach(k => { el.style[k] = ''; });
+      el.classList.remove('pf-in-layer');
+      if (home && home.isConnected) home.insertBefore(el, next && next.parentNode === home ? next : null); else el.remove();
+      if (trigger && trigger.isConnected) { trigger.setAttribute('aria-expanded', 'false'); if (restoreFocus) trigger.focus(); }
+    }
+    function open(trigger, el, o) {
+      o = o || {};
+      if (cur && cur.el === el) close(false);
+      close(false);
+      wire();
+      const prev = document.getElementById('pfResults'); if (prev) prev.hidden = true;
+      cur = { trigger, el, align: o.align || 'end', home: el.parentNode, next: el.nextSibling };
+      el.querySelectorAll('.pf-menu > button, .pf-menu > a').forEach(b => { if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem'); });
+      if (el.classList.contains('pf-menu') && !el.getAttribute('role')) el.setAttribute('role', 'menu');
+      el.classList.add('pf-in-layer'); layer().appendChild(el); el.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      place();
+      const f = items(el); const pick = o.focus === 'last' ? f[f.length - 1] : f[0];
+      if (pick && o.focus !== 'none') pick.focus(); else if (o.focus !== 'none') { el.tabIndex = -1; el.focus(); }
+    }
+    function toggle(trigger, el, o) { if (cur && cur.el === el) close(false); else open(trigger, el, o); }
+    function wire() {
+      if (wired) return; wired = true;
+      document.addEventListener('pointerdown', (e) => { if (cur && !cur.el.contains(e.target) && !cur.trigger.contains(e.target)) close(false); }, true);
+      document.addEventListener('keydown', (e) => {
+        if (!cur) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+        if (e.key === 'Tab') { close(true); return; }
+        if (!cur.el.contains(document.activeElement)) return;
+        const f = items(cur.el); if (!f.length) return; const i = f.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') { e.preventDefault(); f[(i + 1) % f.length].focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); f[(i - 1 + f.length) % f.length].focus(); }
+        else if (e.key === 'Home') { e.preventDefault(); f[0].focus(); }
+        else if (e.key === 'End') { e.preventDefault(); f[f.length - 1].focus(); }
+      }, true);
+      window.addEventListener('scroll', (e) => { if (cur && !(e.target instanceof Node && cur.el.contains(e.target))) close(false); }, true);
+      window.addEventListener('resize', () => close(false));
+    }
+    return { open, close, toggle, place, isOpen: () => !!cur };
+  })();
+  function closePops() { Ov.close(false); const r = document.getElementById('pfResults'); if (r) r.hidden = true; }
+  // Three-dot row menus (Restaurants, Admin team, Invoices): the menu is the next sibling of the button.
+  function wireKebabs(scope) {
+    scope.querySelectorAll('.pf-kebab').forEach(b => {
+      const m = b.nextElementSibling; if (!m || !m.classList.contains('pf-menu')) return;
+      b.setAttribute('aria-expanded', 'false');
+      b.addEventListener('click', (e) => { e.stopPropagation(); Ov.toggle(b, m, { align: 'end' }); });
+      b.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); Ov.open(b, m, { align: 'end', focus: e.key === 'ArrowUp' ? 'last' : 'first' }); } });
+    });
+    scope.querySelectorAll('.pf-menu').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+  }
 
   // ---------- top bar: breadcrumb, restaurant-name search, online dot, account menu ----------
   function setCrumbs(list) {              // list = [[label, pageKey?, arg?], ...]; the last one is the current page
@@ -144,8 +222,9 @@
     inp.addEventListener('input', show);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { res.hidden = true; } if (e.key === 'Enter') { const f = res.querySelector('[data-open]'); if (f) f.click(); } });
     const av = document.getElementById('pfAvatar'), menu = document.getElementById('pfAcct');
-    av.addEventListener('click', (e) => { e.stopPropagation(); closePops(menu); menu.hidden = !menu.hidden; av.setAttribute('aria-expanded', String(!menu.hidden)); });
-    document.addEventListener('click', (e) => { if (!root() || root().classList.contains('hidden')) return; if (!e.target.closest('.pf-range, .pf-menu-wrap, .pf-topsearch, .pf-acct')) closePops(); });
+    av.addEventListener('click', (e) => { e.stopPropagation(); Ov.toggle(av, menu, { align: 'end' }); });
+    av.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); Ov.open(av, menu, { align: 'end' }); } });
+    if (!wireTopbar.done) { wireTopbar.done = true; document.addEventListener('click', (e) => { if (!root() || root().classList.contains('hidden')) return; if (!e.target.closest('.pf-topsearch')) { const r = document.getElementById('pfResults'); if (r) r.hidden = true; } }); }
   }
   let isOnline = false;
   const setOnline = (on) => { isOnline = !!on; ['pfOnline', 'pfOnline2'].forEach(id => { const o = document.getElementById(id); if (o) o.hidden = !on; }); };
@@ -247,6 +326,7 @@
     if (top) toTop();
     const keepY = top ? 0 : window.scrollY;     // the skeleton shrinks the page for a moment; put the reader back where they were
     if (window.PfCharts) PfCharts.hideTip();
+    Ov.close(false);
     page = p;
     if (p !== 'communication') leaveLive();
     refreshBadge();
@@ -400,8 +480,7 @@
     [['ivStatus', 'status'], ['ivRest', 'restaurantId'], ['ivFrom', 'from'], ['ivTo', 'to']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { f[k] = e.target.value; f.page = 1; re(); }));
     const pv = document.getElementById('ivPrev'), nx = document.getElementById('ivNext');
     if (pv) pv.addEventListener('click', () => { f.page--; re(); }); if (nx) nx.addEventListener('click', () => { f.page++; re(); });
-    body.querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
-    body.querySelectorAll('.pf-menu').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+    wireKebabs(body);
     body.querySelectorAll('[data-ia]').forEach(b => b.addEventListener('click', () => {
       closePops(); const inv = d.invoices.find(x => x.id === b.dataset.id), a = b.dataset.ia;
       if (a === 'pay') openPaid(inv, re);
@@ -548,8 +627,8 @@
     const pn = document.getElementById('pfNew'); if (pn) pn.addEventListener('click', openCreate);
     const en = document.getElementById('pfEmptyNew'); if (en) en.addEventListener('click', openCreate);
     rowClicks(main(), '[data-id]:not([data-act])', (r) => go('restaurants', r.dataset.id));
-    main().querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
-    main().querySelectorAll('.pf-menu, [data-edit]').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+    wireKebabs(main());
+    main().querySelectorAll('[data-edit]').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
     main().querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => actEdit(b.dataset.edit, reload)));
     main().querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.act, rid = b.dataset.id; closePops();
@@ -1103,8 +1182,7 @@
       `<div class="pf-list pf-only-phone">${d.team.map(r => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(r.username)}${r.id === me ? ' (you)' : ''}</strong>${menu(r)}</div>
         <div class="pf-row-top">${pill(ROLE_LABEL[r.role] || r.role, ROLE_KIND[r.role])}${status(r)}</div><div class="pf-muted">${r.kind === 'invite' ? last(r) : 'Last sign-in: ' + last(r)}</div></div>`).join('')}</div>`;
     document.getElementById('pfAddAdmin').addEventListener('click', () => openAddAdmin());
-    body.querySelectorAll('.pf-kebab').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.nextElementSibling; closePops(m); m.hidden = !m.hidden; }));
-    body.querySelectorAll('.pf-menu').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
+    wireKebabs(body);
     const again = () => go('settings');
     body.querySelectorAll('[data-ta]').forEach(b => b.addEventListener('click', () => {
       closePops(); const a = b.dataset.ta, id = b.dataset.id, name = b.dataset.name;

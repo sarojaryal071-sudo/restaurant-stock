@@ -189,7 +189,7 @@
 #platformRoot .pf-donut-seg.pf-c-gold { stroke: var(--gold-bright); } #platformRoot .pf-donut-seg.pf-c-dim { stroke: var(--paper-faint); } #platformRoot .pf-donut-seg.pf-c-blue { stroke: var(--paper-dim); }
 #platformRoot .pf-donut-n { fill: var(--paper); font-family: var(--font-display); font-size: 1.6rem; font-weight: 600; }
 #platformRoot .pf-donut-l { fill: var(--paper-dim); font-size: 11px; }
-.pf-tip { position: absolute; z-index: 90; padding: 5px 10px; border-radius: 8px; background: var(--charcoal-3); border: 1px solid var(--line-strong); color: var(--paper); font: 12px/1.3 var(--font-body); pointer-events: none; white-space: nowrap; box-shadow: var(--shadow-pop); }
+.pf-tip { position: fixed; z-index: 90; padding: 5px 10px; border-radius: 8px; background: var(--charcoal-3); border: 1px solid var(--line-strong); color: var(--paper); font: 12px/1.3 var(--font-body); pointer-events: none; white-space: nowrap; box-shadow: var(--shadow-pop); }
 .pf-tip[hidden] { display: none; }
 
 /* ---------- skeleton ---------- */
@@ -578,3 +578,11 @@ html:has(#platformRoot:not(.hidden)) { background-color: var(--charcoal-0); }
 #platformRoot .pf-pop .pf-custom input[type="date"]::-webkit-date-and-time-value { height: 38px; line-height: 38px; }
 
 @media (min-width: 768px) { #platformRoot .pf-monthsel { width: 200px; flex: none; } }
+
+/* ---------- overlay layer: menus and popovers live here, never inside a card, so no card can clip them ---------- */
+#platformRoot .pf-layer { position: fixed; inset: 0; z-index: 300; pointer-events: none; }
+#platformRoot .pf-layer > * { pointer-events: auto; }
+#platformRoot .pf-layer > .pf-menu, #platformRoot .pf-layer > .pf-pop { position: fixed; right: auto; top: 0; left: 0; margin: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; max-width: calc(100vw - 16px); }
+#platformRoot .pf-layer > .pf-menu { min-width: 190px; }
+#platformRoot .pf-layer > .pf-tip { pointer-events: none; }
+#platformRoot .pf-layer .pf-menu button:focus-visible, #platformRoot .pf-layer .pf-opt:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }

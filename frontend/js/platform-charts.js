@@ -108,12 +108,13 @@ window.PfCharts = (function () {
 
   // ---- mounting: draw at the container's real width, redraw on resize, one shared tooltip ----
   let tip = null;
-  function tipEl() { if (!tip) { tip = document.createElement('div'); tip.className = 'pf-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip); } return tip; }
+  function tipEl() { if (!tip) { tip = document.createElement('div'); tip.className = 'pf-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; } const host = document.getElementById('pfLayer') || document.body; if (tip.parentNode !== host) host.appendChild(tip); return tip; }
   function showTip(g) {
     const t = tipEl(); t.textContent = g.getAttribute('data-tip'); t.hidden = false;
     const b = g.getBoundingClientRect(), tw = t.offsetWidth;
     t.style.left = Math.max(6, Math.min(window.innerWidth - tw - 6, b.left + b.width / 2 - tw / 2)) + 'px';
-    t.style.top = Math.max(6, b.top - t.offsetHeight - 6 + window.scrollY) + 'px';
+    const th = t.offsetHeight; let top = b.top - th - 6; if (top < 6) top = Math.min(window.innerHeight - th - 6, b.bottom + 6);
+    t.style.top = Math.max(6, top) + 'px';
   }
   const hideTip = () => { if (tip) tip.hidden = true; };
   function mount(el, draw) {
