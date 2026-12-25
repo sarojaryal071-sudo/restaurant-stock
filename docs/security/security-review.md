@@ -11,7 +11,7 @@ Tools used (all offline): `node --test` with the project's own harness, `npm aud
 |---|---|---|---|---|
 | Critical | 1 | 0 | 1 (F-01) | 0 |
 | High | 4 | 4 | 0 | 0 |
-| Medium | 9 | 8 | 0 | 1 (F-13) |
+| Medium | 9 | 9 (F-11 and F-13 closed in round 2) | 0 | 0 |
 | Low | 6 | 4 | 0 | 2 (F-19, F-20) |
 
 ## Findings
@@ -28,16 +28,16 @@ Tools used (all offline): `node --test` with the project's own harness, `npm aud
 | F-08 | Medium | Fixed | all controllers returning `err.message` | 500 responses echoed database/parser messages (table, column, path names). | Production 500s carry a generic message; real error stays in the server log (`1919870`) | SEC-D3 |
 | F-09 | Medium | Fixed | many GET/POST routes | Hostile but valid-JSON input (`99999999999999999999`, NUL byte, bad dates, `null` array items) crashed the handler with a 500. No SQL injection was found (all values are parameterised), but it was a cheap error-flood and leaked text. | Central mapping: database "bad value" errors become 400 `VALIDATION_ERROR`; stock-intake rejects non-object items (`7302abe`) | `securityInput` SEC-C1 to C3 |
 | F-10 | Medium | Fixed | `frontend/vercel.json`, `app.html` | No CSP or security headers on the frontend; Google Fonts loaded from third parties; two inline scripts and one inline handler made a strict CSP impossible. | CSP (`script-src 'self'` + the API origin, no inline, no eval, `frame-ancestors 'none'`), HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP; inline scripts moved to `js/boot.js` and `lp/js/redirect.js`; fonts self-hosted (`574170f`) | `securityFrontend` SEC-D4, G1; browser run, 0 CSP violations |
-| F-11 | Medium | Fixed (client) / residual (server) | `frontend/js/api.js` | The session token was sent in the URL query on every GET: it lands in access logs, browser history and Referer. | App sends `Authorization: Bearer`; server accepts it first (`574170f`, `1919870`). The server still accepts the legacy query/body token so a cached old frontend keeps working; remove that later. | SEC-A8, A10 |
+| F-11 | Medium | Fixed | `frontend/js/api.js` | The session token was sent in the URL query on every GET: it lands in access logs, browser history and Referer. | App sends `Authorization: Bearer`; server accepts it first (`574170f`, `1919870`). Round 2 (`5a32349`): the legacy query/body token support is removed on HTTP and socket.io; the token is accepted only in the `Authorization: Bearer` header. | SEC-A8, A10, A15, A16 |
 | F-12 | Medium | Fixed | `escapeHtml` | Escaped `< > &` but not quotes: any value placed inside a quoted attribute could break out. No exploitable sink was found (see XSS evidence), this closes the class. | Also escapes `"` and `'` (`574170f`) | SEC-C8 |
-| F-13 | Medium | **Accepted, mitigated** | `xlsx@0.18.5` (sales import) | Known prototype-pollution and ReDoS advisories; no fixed version exists on npm. | Mitigated: needs a signed-in user with the import permission, 1 MB upload cap, 20,000-row cap, errors are generic (`7302abe`). Recommended: replace with a maintained parser later. | SEC-C4 to C6 |
+| F-13 | Medium | Fixed (round 2) | `xlsx@0.18.5` (sales import) | Known prototype-pollution and ReDoS advisories; no fixed version existed on npm. | Package removed (`5f357c1`). Workbooks are read with `read-excel-file` after a zip pre-check (`fflate`) that refuses macro, OLE, ActiveX and external-link parts, more than 300 parts or more than 30 MB declared unpacked. The 1 MB upload and 20,000-row caps stay, plus 100 columns and 1,000 characters per cell. | SEC-C4 to C6f |
 | F-14 | Medium | Fixed | `multer@1.x` | Several DoS advisories on multipart parsing (also in the root `package.json`). | multer 2.5 in `backend` and root (`7302abe`, final commit) | `npm audit` = clean for backend (except F-13/F-19) and root |
 | F-15 | Low | Fixed | `POST /api/pos/testSale` | POS simulator existed in production for any user with `pos.sale`; could inject fake sales. | 404 in production unless `ALLOW_POS_SIMULATOR=true` (`7302abe`) | SEC-B5 |
 | F-16 | Low | Fixed | CSV export | Text cells beginning with `-` were not neutralised (`=`, `+`, `@`, tab, CR already were). | `-` added, plain numbers untouched (`7302abe`) | SEC-C7 |
 | F-17 | Low | Fixed | `clearAuth` | Shared tablet: `sc_cache_*` sessionStorage snapshots survived sign-out. | Cleared on sign-out (`574170f`) | SEC-G3 + browser run |
 | F-18 | Low | Fixed | login | Failed logins were not audited. | `LOGIN_FAILED` row (username only, never the PIN) (`1919870`) | SEC-A7 |
-| F-19 | Low | **Accepted** | `qs` (inside express 4.22), `minimatch` (nodemon, dev only), `sharp` (tools/landing-screenshots, dev only) | Moderate/high advisories with no safe fix available, or dev-only tools that only process our own files. | None. `qs` has no fixed express release yet; `sharp` upgrade is a breaking change for a local screenshot tool. | `npm audit` |
-| F-20 | Low | Documented | `src/loginGuard.js`, platform rate limiter | Counters are in memory: they reset on restart and are per server instance. Fine for the single Render instance; with several instances the limit is per instance. | Documented only. | n/a |
+| F-19 | Low | **Accepted (dev only)** | `minimatch` inside `nodemon` (backend devDependency) | Two moderate ReDoS advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4) in a tool used only for local `npm run dev`; never installed or run in production. | None needed now; Dependabot proposes the update. `sharp` in the screenshot tool was upgraded (0 advisories). CI (`scripts/audit-gate.js`) fails on any new high or critical advisory. | `npm audit`, GD-5 |
+| F-20 | Low | Documented (residual) | `src/loginGuard.js`, platform rate limiter | Counters are in memory: they reset on restart and are per server instance. Fine for the single Render instance; with several instances the limit is per instance. | Round 2 added a global limiter (`src/rateStore.js`, `src/middleware/rateLimit.js`, one module holds all counters). It is still in memory and per instance. | RL-1..RL-7 |
 
 ## What was tested, with evidence (PASS / FIXED / NOT APPLICABLE)
 
@@ -86,22 +86,47 @@ Tools used (all offline): `node --test` with the project's own harness, `npm aud
 - No inline handlers, `javascript:` URLs or third-party scripts/fonts (SEC-G1); no service worker (SEC-G2); sign-out clears token, permissions, restaurant snapshot, caches (SEC-G3 + browser run: after sign-out only `sc_returning` remains and the old token is dead server-side); shared-tablet sign-in as another restaurant showed none of the previous data.
 - Landing: mailto and config values are static; query parameters are never rendered.
 
+## Round 2 (residual risks closed)
+
+| # | Change | Commit | Tests |
+|---|---|---|---|
+| 1 | Session token accepted only in the `Authorization: Bearer` header (HTTP and socket.io); query/body tokens rejected | `5a32349` | SEC-A15, A16 |
+| 2 | `xlsx` removed; `read-excel-file` plus zip pre-check; same 1 MB / 20,000-row caps | `5f357c1` | SEC-C6 to C6f |
+| 3 | Global rate limiting per user and per IP, strict limits on expensive routes, 429 + Retry-After; one small store module | `5f40eaf` | RL-1 to RL-7 |
+| 4 | Platform admin TOTP two-factor: encrypted secret, 8 hashed single-use recovery codes, replay guard, lockout, audited reset, `PLATFORM_REQUIRE_2FA` | `8bd8cdd` | 2FA-1 to 2FA-12 |
+| 5 | innerHTML guard: static check that fails on a new interpolation not escaped through the helper; 36 more values escaped | `fcb173b` | IH-1 to IH-4 |
+| 6 | CI (Postgres, tests, audit gate, secret scan), Dependabot, `SECURITY.md`, stronger `.gitignore`, `sharp` upgraded | `a8c46a9` | GD-1 to GD-7 |
+| 7 | Access log without query, ids, headers or bodies; scrubbed 500 log; `security.txt`; hygiene tests | `d035eca` | HG-1 to HG-6 |
+
+Decided not to do: HttpOnly-cookie sessions (needs a CSRF design, larger change); a shared (Redis) limiter store (a new service; the app runs as one instance); blocking sockets of unenrolled admins under `PLATFORM_REQUIRE_2FA` (HTTP routes are blocked, which makes the socket useless, and a socket cut would add a lockout path); making every 401 message identical (the "expired" wording helps the client sign in again and reveals no record).
+
 ## Not tested / limits of this review
 - The live Render, Neon and Vercel deployments (by rule). `vercel.json` headers were checked with a local emulator of its rules, not on Vercel itself: confirm with `curl -I` after deploy.
 - Statistical timing analysis, volumetric/DDoS load, multi-instance behaviour, TLS configuration, Render/Neon account settings, mobile OS behaviour of the installed web app.
-- Semantic review of every one of the roughly 200 `innerHTML` sinks line by line: replaced by the seeded-payload browser run plus the quote-escape fix; an unseeded field could still hide a sink.
+- `innerHTML` sinks (223 found): every interpolation is now checked by a static script (`scripts/check-innerhtml.js`, test IH-1..IH-4); 1,250 of 1,529 are provably escaped, constant or numeric and the other 212 distinct expressions are listed with a written reason in `scripts/innerhtml-baseline.json`. That is a static check of how values are interpolated, not proof that no sink is exploitable: the baseline reasons were written by reading the code and a wrong reason would hide a problem.
+- Not checked: GitHub Actions and Dependabot only run once the owner enables them on GitHub; the workflow file was not executed on GitHub, only its pieces locally. `security.txt` and the `vercel.json` header for it were checked in files, not on Vercel.
 
 ## Owner actions (cannot be done from code)
 1. **Neon (urgent):** reset the database password for the role named in the old `.env` (Neon console, Roles, Reset password), then set the new `DATABASE_URL` on Render and redeploy. Treat the old string as public. Also review Neon's connection log for unknown IPs, and restrict access with Neon's IP allow-list if your plan has it.
-2. **GitHub:** turn on Secret scanning and Push protection (Settings, Code security); protect `main` (require pull request or at least block force-push and deletion); turn on Dependabot alerts; enable 2FA on the GitHub account. Do not rewrite history unless you want to purge the old file; rotating the password is what actually protects you. If you do purge, use `git filter-repo` on `backend/.env` and `backend_dump.txt`, then force-push, and note that forks and caches keep copies.
-3. **Render:** confirm `NODE_ENV=production`, `FRONTEND_URL` is exactly your Vercel domain, `PLATFORM_ADMIN_ENABLED` as intended, `DEBUG_SQL` unset; keep a single instance (the login limiter is in memory) or ask for a shared limiter first; enable 2FA on the account.
-4. **Vercel:** after deploy check `curl -I https://<your-domain>/app` shows the CSP and HSTS headers; enable 2FA; keep the production domain only in `FRONTEND_URL`.
-5. **Backups:** enable Neon point-in-time restore / scheduled backups and test one restore.
-6. **Staff PINs:** existing PIN hashes upgrade to scrypt as each person next signs in. People who never sign in keep the old hash until they do. After a few weeks, ask idle accounts to sign in once or reset their PIN.
-7. **Later hardening (optional):** remove the legacy `?token=` / body token support from `requireAuth` once all clients have updated; replace `xlsx`.
+2. **GitHub:** turn on Secret scanning and Push protection (Settings, Code security); enable Dependabot alerts and Dependabot security updates (the weekly version updates come from `.github/dependabot.yml` once the repository is on GitHub); make sure Actions are enabled so `.github/workflows/ci.yml` runs on every push and pull request; protect `main` (require pull request and the CI checks, block force-push and deletion); enable 2FA on the GitHub account. Do not rewrite history unless you want to purge the old file; rotating the password is what actually protects you. If you do purge, use `git filter-repo` on `backend/.env` and `backend_dump.txt`.
+3. **Render:** confirm `NODE_ENV=production`, `FRONTEND_URL` is exactly your Vercel domain, `PLATFORM_ADMIN_ENABLED` as intended, `DEBUG_SQL` unset; keep a single instance (login limiter and global limiter are in memory); enable 2FA on the account. New variables from round 2 (names only): `PLATFORM_2FA_KEY` (at least 32 random characters; without it two-factor cannot be enabled and an account that has it enabled cannot sign in), `PLATFORM_REQUIRE_2FA` (set to `true` once every admin has enrolled), `REQUEST_LOG` (optional: `on` or `off`; the access log is on in production by default).
+4. **Platform admin two-factor enrolment:** set `PLATFORM_2FA_KEY` on Render and redeploy; each admin signs in, opens My account, Two-factor sign-in, Set up, scans the QR code (or types the key), enters the 6-digit code and stores the 8 recovery codes (shown once). Only then set `PLATFORM_REQUIRE_2FA=true`. If an admin loses the phone and the codes, a super admin uses Team, Reset two-factor (audited). Sockets of an admin who has not enrolled are not blocked by the enforcement flag, only the HTTP routes.
+5. **Vercel:** after deploy check `curl -I https://<your-domain>/app` shows the CSP and HSTS headers and `curl https://<your-domain>/.well-known/security.txt` returns the file; enable 2FA; keep the production domain only in `FRONTEND_URL`.
+6. **Placeholders to replace before launch:** the contact in `SECURITY.md` and `frontend/.well-known/security.txt` (`security@example.invalid`), the canonical host in `security.txt` (`stockcounter.example`), and its `Expires` date (renew within a year).
+7. **Backups:** enable Neon point-in-time restore / scheduled backups and test one restore.
+8. **Staff PINs:** existing PIN hashes upgrade to scrypt as each person next signs in. People who never sign in keep the old hash until they do. After a few weeks, ask idle accounts to sign in once or reset their PIN.
+9. **Old browser tabs:** after this release a browser still running an old cached copy of the app is asked to sign in again (the old `?token=` form is gone and sessions last at most 24 hours anyway). No action needed beyond telling staff to reload.
 
 ## Accepted risks
-F-13 (xlsx, mitigated by caps and permissions), F-19 (dev-only and no-fix advisories), F-20 (in-memory limiter), localStorage token (design; mitigated by CSP), legacy query-token still accepted by the server, `style-src 'unsafe-inline'` (the app uses many inline `style=` attributes; scripts remain strict).
+Open, with the reason each one stays:
+- **F-19** `nodemon` / `minimatch`, two moderate advisories, development tool only.
+- **F-20** limiters (login, global, platform) are in memory and per instance; fine for the single Render instance, would need a shared store for several.
+- **Session token in `localStorage`** (design; mitigated by the strict script CSP and the innerHTML guard). A token in an HttpOnly cookie would need a CSRF design and is not planned.
+- **`style-src 'unsafe-inline'`** (the app uses many inline `style=` attributes; scripts remain strict).
+- **F-01** is not a code risk but stays open until the owner rotates the Neon password.
+- **innerHTML baseline**: 212 reviewed interpolation expressions are accepted by written reason, not by escaping; see the limits section.
+
+Closed in round 2 and removed from this list: legacy query/body token (F-11), `xlsx` (F-13), no global rate limiting, no second factor for the platform admin, unreviewed `innerHTML` interpolations (now a failing test), `sharp` advisory, no CI / Dependabot / secret scan.
 
 ## Visible behaviour changes
 - Five wrong PINs for the same name from the same address lock that name from that address for up to 15 minutes ("Too many failed attempts"). Other people on the same Wi-Fi are not affected.
@@ -110,6 +135,7 @@ F-13 (xlsx, mitigated by caps and permissions), F-19 (dev-only and no-fix adviso
 - Over-large or malformed values now return a validation message instead of a server error.
 - The POS simulator endpoint no longer exists in production.
 - Fonts are served from the site itself (same look; no request to Google).
+- Round 2: a signed-in browser from before this release is asked to sign in again; heavy use of one route returns "Too many requests" (429 with Retry-After) instead of slowing the server; platform admins with two-factor enabled are asked for a 6-digit code (or a recovery code) after the password.
 
 ## How to rerun
 ```
@@ -118,6 +144,9 @@ service postgresql start                      # local throwaway database only
 npm test                                      # all suites (existing + security*.test.js)
 node --test test/security*.test.js            # just the security suites
 node scripts/route-inventory.js               # regenerates docs/security/route-inventory.md
+node ../scripts/check-innerhtml.js            # frontend innerHTML guard (also test IH-1)
+node ../scripts/audit-gate.js                 # npm audit gate (fails on high/critical not in .github/audit-allowlist.json)
+node ../scripts/scan-secrets.js --all         # secret scan of every tracked file (CI scans only what a change adds)
 npm audit                                     # dependency advisories (repeat in repo root and tools/landing-screenshots)
 ```
 Browser checks (hostile names in every view, CSP errors, routing, shared tablet) used a throwaway backend started from `backend/test/helpers/tenants.js` and a static server applying `frontend/vercel.json`; they are not part of `npm test`.

@@ -54,6 +54,12 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/platform/team/admins/:id/disable` | platform session | platform:settings.team | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/team/admins/:id/enable` | platform session | platform:settings.team | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/account/password` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/account/2fa` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/account/2fa/begin` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/account/2fa/enable` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/account/2fa/disable` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/account/2fa/recovery-codes` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/team/admins/:id/2fa/reset` | platform session | platform:settings.team | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/platform-info` | platform session | platform:settings.platform | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/finance/summary` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/finance/trend` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
