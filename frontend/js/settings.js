@@ -36,7 +36,7 @@ function showSettingsMenu() {
     sections.push({ key: 'activityLog', title: 'Activity Log', icon: '📜', desc: 'Who changed what, and when' });
   }
 
-  if (supportState.enabled && can('support', 'use')) {
+  if (supportState.enabled   /* owner only: the server sets support.enabled for the owner */) {
     sections.push({ key: 'support', title: 'Help and feedback', icon: '💬', desc: 'Contact support and read replies' });
   }
 

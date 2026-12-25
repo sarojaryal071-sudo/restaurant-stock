@@ -146,7 +146,7 @@ test('OWN-4 contacting support is owner-only on every support route and for the 
   // Staff session/health response says they are not the owner and shows no support block.
   const h = await t.call(U.staffA.token, 'GET', '/api/health');
   assert.strictEqual(h.body.user.isOwner, false);
-  assert.ok(!h.body.support || h.body.support.unread === 0);
+  assert.ok(!h.body.support || (h.body.support.enabled === false && h.body.support.unread === 0));
   const ho = await t.call(t.A.token, 'GET', '/api/health');
   assert.strictEqual(ho.body.user.isOwner, true);
   assert.strictEqual(ho.body.support.enabled, true);

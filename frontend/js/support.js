@@ -15,13 +15,13 @@ function supportInit(r) {
 
 function supportPaintDot() {
   const nav = document.getElementById('navSettings');
-  if (nav) nav.classList.toggle('has-dot', supportState.unread > 0 && can('support', 'use'));
+  if (nav) nav.classList.toggle('has-dot', supportState.unread > 0 && supportState.enabled);
   document.querySelectorAll('.sup-menu-dot').forEach(el => el.classList.toggle('hidden', !(supportState.unread > 0)));
 }
 
 // Called on page navigation (not on a timer). At most once every 10 seconds.
 async function supportCheckUnread() {
-  if (!supportState.enabled || !can('support', 'use') || !authToken) return;
+  if (!supportState.enabled || !authToken) return;
   const now = Date.now();
   if (now - supportCheckedAt < 10000) return;
   supportCheckedAt = now;
