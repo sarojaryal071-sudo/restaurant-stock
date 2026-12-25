@@ -745,7 +745,7 @@
     COUNTRY_PRESET_DELETED: 'Country preset deleted', SUPPORT_TICKET_UPDATED: 'Conversation updated', ANNOUNCEMENT_CREATED: 'Announcement published',
     ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted',
     ADMIN_INVITED: 'Admin invited', ADMIN_INVITE_REISSUED: 'Invite re-issued', ADMIN_INVITE_CANCELLED: 'Invite cancelled', ADMIN_INVITE_ACCEPTED: 'Invite accepted',
-    ADMIN_ROLE_CHANGED: 'Admin role changed', ADMIN_DISABLED: 'Admin disabled', ADMIN_ENABLED: 'Admin enabled', ADMIN_PASSWORD_CHANGED: 'Password changed'
+    ADMIN_ROLE_CHANGED: 'Admin role changed', ADMIN_DISABLED: 'Admin disabled', ADMIN_ENABLED: 'Admin enabled', ADMIN_PASSWORD_CHANGED: 'Password changed', ADMIN_2FA_ENABLED: 'Two-factor turned on', ADMIN_2FA_DISABLED: 'Two-factor turned off', ADMIN_2FA_RESET: 'Two-factor reset by an admin', ADMIN_2FA_RECOVERY_USED: 'Recovery code used', ADMIN_2FA_RECOVERY_REGENERATED: 'Recovery codes replaced'
   };
   const auditLabel = (c) => AUDIT_LABEL[c] || String(c || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
   const EVENT_LABEL = { import: 'Import completed', count: 'Stock counted', signin: 'User signed in' };
@@ -1318,12 +1318,13 @@
     const menu = (r) => {
       const items = r.kind === 'invite'
         ? `<button type="button" data-ta="reissue" data-id="${r.id}">Re-issue invite</button><button type="button" class="pf-menu-danger" data-ta="cancel" data-id="${r.id}" data-name="${esc(r.username)}">Cancel invite</button>`
-        : `${r.id === me ? '' : `<button type="button" data-ta="role" data-id="${r.id}" data-name="${esc(r.username)}" data-role="${r.role}">Change role</button>`}
+        : `${r.id !== me && r.twoFactor ? `<button type="button" class="pf-menu-danger" data-ta="reset2fa" data-id="${r.id}" data-name="${esc(r.username)}">Reset two-factor</button>` : ''}
+           ${r.id === me ? '' : `<button type="button" data-ta="role" data-id="${r.id}" data-name="${esc(r.username)}" data-role="${r.role}">Change role</button>`}
            ${r.status === 'disabled' ? `<button type="button" data-ta="enable" data-id="${r.id}" data-name="${esc(r.username)}">Enable</button>` : `<button type="button" class="pf-menu-danger" data-ta="disable" data-id="${r.id}" data-name="${esc(r.username)}">Disable</button>`}`;
       return `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.username)}">&#8943;</button><div class="pf-menu" hidden role="menu">${items}</div></span>`;
     };
     const last = (r) => r.kind === 'invite' ? (r.expired ? 'Expired ' : 'Expires ') + esc(when(r.expiresAt)) : esc(r.lastLoginAt ? when(r.lastLoginAt) : 'never');
-    const rows = d.team.map(r => `<tr class="pf-tr"><td class="pf-name">${esc(r.username)}${r.id === me ? ' <span class="pf-faint">(you)</span>' : ''}</td><td>${pill(ROLE_LABEL[r.role] || r.role, ROLE_KIND[r.role])}</td><td>${status(r)}</td><td>${last(r)}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
+    const rows = d.team.map(r => `<tr class="pf-tr"><td class="pf-name">${esc(r.username)}${r.id === me ? ' <span class="pf-faint">(you)</span>' : ''}${r.twoFactor ? ' <span class="pf-faint" title="Two-factor sign-in is on">2FA</span>' : ''}</td><td>${pill(ROLE_LABEL[r.role] || r.role, ROLE_KIND[r.role])}</td><td>${status(r)}</td><td>${last(r)}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
     body.innerHTML = `<div class="pf-toolbar"><div class="pf-grow"></div><button class="btn btn-gold btn-small" id="pfAddAdmin" type="button">+ Add admin</button></div>` +
       tbl(['Username', 'Role', 'Status', 'Last sign-in', ''], rows) +
       `<div class="pf-list pf-only-phone">${d.team.map(r => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(r.username)}${r.id === me ? ' (you)' : ''}</strong>${menu(r)}</div>
@@ -1338,6 +1339,7 @@
       else if (a === 'disable') openConfirm('Disable this admin?', `<b>${esc(name)}</b> is signed out at once and cannot sign in until enabled again.`, async () => { try { await pf('POST', `/team/admins/${id}/disable`); toast('Disabled.'); again(); } catch (e) { toast(e.message, true); } }, 'Disable');
       else if (a === 'enable') pf('POST', `/team/admins/${id}/enable`).then(() => { toast('Enabled.'); again(); }).catch(e => toast(e.message, true));
       else if (a === 'role') openChangeRole(id, name, b.dataset.role, again);
+      else if (a === 'reset2fa') openConfirm('Reset two-factor sign-in?', `<b>${esc(name)}</b> is signed out and can sign in with just their password until they set up two-factor again. Do this only after you have checked it is really them.`, async () => { try { await pf('POST', `/team/admins/${id}/2fa/reset`); toast('Two-factor reset.'); again(); } catch (e) { toast(e.message, true); } }, 'Reset two-factor');
     }));
   }
 
@@ -1379,7 +1381,9 @@
         <label class="field-label" for="pwNew">New password</label><input class="field-input" id="pwNew" type="password" autocomplete="new-password"><div class="field-help" id="pwHint">At least 12 characters.</div>
         <label class="field-label" for="pwNew2">Repeat new password</label><input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
         <div class="field-help pf-err" id="pwErr" role="alert"></div><button class="btn btn-gold" id="pwSave" type="submit">Change password</button>
-        <p class="pf-muted">Your other sessions are signed out.</p></form>`)}</div>`;
+        <p class="pf-muted">Your other sessions are signed out.</p></form>`)}
+      ${card('Two-factor sign-in', '<div id="pf2fa" class="pf-muted">Loading...</div>')}</div>`;
+    render2fa(document.getElementById('pf2fa'));
     const hint = () => { const v = document.getElementById('pwNew').value; document.getElementById('pwHint').textContent = v.length >= 12 ? 'Strength: ' + strength(v) : 'At least 12 characters (' + v.length + ' so far).'; };
     document.getElementById('pwNew').addEventListener('input', hint);
     document.getElementById('pfPwForm').addEventListener('submit', async (e) => {
@@ -1392,6 +1396,52 @@
       catch (x) { err.textContent = x.message; }
       b.disabled = false;
     });
+  }
+  // ---- Two-factor sign-in (authenticator app + recovery codes). The key and the codes are shown once and never fetched again. ----
+  async function render2fa(el) {
+    let st; try { st = (await pf('GET', '/account/2fa')).twoFactor; } catch (e) { el.textContent = e.message; return; }
+    const again = () => render2fa(el);
+    if (!st.enabled) {
+      el.innerHTML = `<p>${st.required ? '<b>Required:</b> you must set this up before using the console. ' : ''}Adds a 6-digit code from an authenticator app to your sign-in.</p>${st.available ? '' : '<div class="field-help pf-warnbox">Not available yet: the server owner has to set PLATFORM_2FA_KEY first.</div>'}<button class="btn btn-gold" id="tfSet" type="button"${st.available ? '' : ' disabled'}>Set up</button>`;
+      el.querySelector('#tfSet').addEventListener('click', () => start2fa(again));
+      return;
+    }
+    el.innerHTML = `<div class="pf-kv"><span>Status</span><span>${pill('On', 'good')}</span></div><div class="pf-kv"><span>Recovery codes left</span><span>${esc(st.recoveryCodesLeft)}</span></div>
+      <div class="pf-row-top" style="gap:8px;margin-top:10px"><button class="btn btn-ghost" id="tfNew" type="button">New recovery codes</button>${st.required ? '' : '<button class="btn btn-ghost" id="tfOff" type="button">Turn off</button>'}</div>`;
+    el.querySelector('#tfNew').addEventListener('click', () => confirm2fa('New recovery codes', 'The old codes stop working.', 'POST', '/account/2fa/recovery-codes', (r) => showRecovery(r.recoveryCodes, again)));
+    const off = el.querySelector('#tfOff'); if (off) off.addEventListener('click', () => confirm2fa('Turn off two-factor', 'Your sign-in goes back to the password alone.', 'POST', '/account/2fa/disable', () => { toast('Two-factor turned off.'); again(); }));
+  }
+  function confirm2fa(title, text, method, path, ok) {
+    const m = modal(title, `<p>${esc(text)}</p><label class="field-label" for="tfPw">Your password</label><input class="field-input" id="tfPw" type="password" autocomplete="current-password">
+      <label class="field-label" for="tfCode">Authenticator code or a recovery code</label><input class="field-input" id="tfCode" type="text" autocomplete="one-time-code" maxlength="20">`,
+      '<button class="btn btn-ghost" id="tfC" type="button">Cancel</button><button class="btn btn-gold" id="tfOk" type="button">Continue</button>');
+    m.q('#tfC').addEventListener('click', m.close);
+    m.q('#tfOk').addEventListener('click', async () => { try { const r = await pf(method, path, { password: m.q('#tfPw').value, code: m.q('#tfCode').value }); m.done(); ok(r); } catch (e) { m.err(e.message); } });
+  }
+  function start2fa(after) {
+    const m = modal('Set up two-factor sign-in', `<p>Confirm it is you, then scan a QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Aegis...).</p>
+      <label class="field-label" for="tfPw">Your password</label><input class="field-input" id="tfPw" type="password" autocomplete="current-password">`,
+      '<button class="btn btn-ghost" id="tfC" type="button">Cancel</button><button class="btn btn-gold" id="tfOk" type="button">Continue</button>', { noEsc: true });
+    m.q('#tfC').addEventListener('click', m.close);
+    m.q('#tfOk').addEventListener('click', async () => {
+      let b; try { b = await pf('POST', '/account/2fa/begin', { password: m.q('#tfPw').value }); } catch (e) { m.err(e.message); return; }
+      m.done();
+      const key = String(b.secret).replace(/(.{4})/g, '$1 ').trim();
+      const m2 = modal('Scan this code', `<div style="text-align:center"><img alt="QR code for your authenticator app" width="220" height="220" src="${esc(b.qr)}" style="background:#fff;padding:8px;border-radius:8px"></div>
+        <p class="pf-muted">Cannot scan? Enter this key by hand (time-based, 6 digits):</p><input class="field-input pf-linkbox" readonly value="${esc(key)}" aria-label="Manual setup key">
+        <div class="field-help pf-warnbox">Shown once. It is not stored where you can read it again.</div>
+        <label class="field-label" for="tfCode">Then type the 6-digit code the app shows</label><input class="field-input" id="tfCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8">`,
+        '<button class="btn btn-ghost" id="tfC2" type="button">Cancel</button><button class="btn btn-gold" id="tfOk2" type="button">Turn on</button>', { noEsc: true });
+      m2.q('#tfC2').addEventListener('click', () => { m2.done(); after(); });
+      m2.q('#tfOk2').addEventListener('click', async () => { try { const r = await pf('POST', '/account/2fa/enable', { code: m2.q('#tfCode').value }); m2.done(); showRecovery(r.recoveryCodes, after); } catch (e) { m2.err(e.message); } });
+    });
+  }
+  function showRecovery(codes, after) {
+    const m = modal('Your recovery codes', `<p>Keep these somewhere safe (a password manager or a printout). Each works <b>once</b> if you lose your phone.</p>
+      <pre class="pf-linkbox" style="white-space:pre-wrap;user-select:all" id="tfCodes">${esc(codes.join('\n'))}</pre><div class="field-help pf-warnbox">Shown once. They cannot be shown again; you can make a new set in My account.</div>`,
+      '<button class="btn btn-ghost" id="tfCp" type="button">Copy</button><button class="btn btn-gold" id="tfDone" type="button">I have saved them</button>', { noEsc: true });
+    m.q('#tfCp').addEventListener('click', async () => { try { await navigator.clipboard.writeText(codes.join('\n')); toast('Copied.'); } catch (e) { toast('Select the codes and press Ctrl+C.', true); } });
+    m.q('#tfDone').addEventListener('click', () => { m.done(); toast('Two-factor sign-in is on.'); after(); });
   }
   const strength = (v) => { let k = 0; if (v.length >= 16) k++; if (/[a-z]/.test(v) && /[A-Z]/.test(v)) k++; if (/\d/.test(v)) k++; if (/[^A-Za-z0-9]/.test(v)) k++; if (/\s/.test(v) && v.length >= 16) k++; return k >= 3 ? 'strong' : k >= 1 ? 'good' : 'ok, longer is better'; };
 
@@ -1460,7 +1510,11 @@
     document.getElementById('loadingScreen').classList.add('fade-out');
     root().classList.remove('hidden'); isolate(true); chromeColour(true);
     shell();
-    Promise.all([has('restaurants.view') ? loadNames() : null, has('messages.use') ? loadAdmins() : null]).then(() => { if (has('messages.use')) connectLive(); go(firstPage()); });
+    Promise.all([has('restaurants.view') ? loadNames().catch(() => {}) : null, has('messages.use') ? loadAdmins().catch(() => {}) : null]).then(async () => {
+      let need = false; try { const me = await pf('GET', '/me'); need = !!(me.admin.twoFactor && me.admin.twoFactor.required && !me.admin.twoFactor.enabled); } catch (e) { /* signed out */ }
+      if (need) { setTab = 'account'; go('settings'); toast('Set up two-factor sign-in to continue.'); return; }
+      if (has('messages.use')) connectLive(); go(firstPage());
+    });
   }
   window.PlatformAdmin = { start, go };
   initInvite();

@@ -64,6 +64,11 @@
             <input type="password" inputmode="numeric" class="auth-input" id="pinInput" placeholder="PIN" maxlength="6"
               autocomplete="off">
           </div>
+          <div class="auth-input-group hidden" id="codeGroup">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/></svg>
+            <input type="text" inputmode="numeric" class="auth-input" id="codeInput" placeholder="6-digit code or recovery code" maxlength="20"
+              autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Authenticator code">
+          </div>
           <div class="auth-error" id="authError"></div>
           <button class="auth-btn" id="loginBtn">Login</button>
         </div>
@@ -651,7 +656,7 @@
 
   <script src="js/utils.js?v=59c75df1"></script>
   <script src="js/state.js?v=acd2425f"></script>
-  <script src="js/api.js?v=89ca39ad"></script>
+  <script src="js/api.js?v=e32a8bea"></script>
   <script src="js/notifications.js?v=0f1c3e32"></script>
   <script src="js/modals.js?v=0fd7e46e"></script>
   <script src="js/navigation.js?v=ad44b8b0"></script>
@@ -671,8 +676,8 @@
   <script src="js/settings.js?v=059f9330"></script>
   <script src="js/support.js?v=edeb9555"></script>
   <script src="js/platform-charts.js?v=4e7f3e2c"></script>
-  <script src="js/platform-admin.js?v=2bcf60dd"></script>
-  <script src="js/auth.js?v=4ef4c013"></script>
+  <script src="js/platform-admin.js?v=acaeadb0"></script>
+  <script src="js/auth.js?v=a836a329"></script>
   <script src="js/session.js?v=a002ba02"></script>
   <script src="js/app.js?v=ae9a3ff4"></script>
 </body>

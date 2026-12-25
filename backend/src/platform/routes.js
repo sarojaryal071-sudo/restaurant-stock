@@ -13,6 +13,7 @@ const errors = require('./errors');
 const hub = require('../support/hub');
 const { limited } = require('./rateLimit');
 const { requirePermission: need, listFor } = require('./permissions');
+const tf = require('./twofactor.service');
 
 const router = express.Router();
 
@@ -29,7 +30,7 @@ const h = (fn) => async (req, res) => {
 };
 const A = (req) => ({ id: req.platform.id, username: req.platform.username });
 
-router.get('/me', need('account.self'), (req, res) => res.json({ ok: true, admin: { username: req.platform.username, role: req.platform.role, permissions: listFor(req.platform.role) } }));
+router.get('/me', need('account.self'), h(async (req, res) => res.json({ ok: true, admin: { username: req.platform.username, role: req.platform.role, permissions: listFor(req.platform.role), twoFactor: await tf.status(req.platform.id) } })));
 router.post('/logout', need('account.self'), (req, res, next) => { hub.disconnectToken(req.platform.token); next(); }, logout);
 router.use((req, res, next) => { hub.bump(req.platform.token); next(); });
 
@@ -175,6 +176,38 @@ router.post('/account/password', need('account.self'), h(async (req, res) => {
   const r = await team.changePassword(req.platform, b.current, b.next, req.platform.ip);
   await audit(A(req), 'ADMIN_PASSWORD_CHANGED', null, { username: r.username }, req.platform.ip);
   try { hub.disconnectAdmin(req.platform.id); } catch (e) { /* ignore */ }
+  res.json({ ok: true });
+}));
+// ---- Two-factor sign-in (TOTP). The secret and recovery codes are returned ONCE (begin / enable / recovery-codes), never again. ----
+router.get('/account/2fa', need('account.self'), h(async (req, res) => res.json({ ok: true, twoFactor: await tf.status(req.platform.id) })));
+router.post('/account/2fa/begin', need('account.self'), h(async (req, res) => {
+  const r = await tf.begin(req.platform, (req.body || {}).password, req.platform.ip);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ...r });
+}));
+router.post('/account/2fa/enable', need('account.self'), h(async (req, res) => {
+  const r = await tf.enable(req.platform, (req.body || {}).code, req.platform.ip);
+  await audit(A(req), 'ADMIN_2FA_ENABLED', null, { username: req.platform.username }, req.platform.ip);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ...r });
+}));
+router.post('/account/2fa/disable', need('account.self'), h(async (req, res) => {
+  const b = req.body || {};
+  await tf.disable(req.platform, b.password, b.code, req.platform.ip);
+  await audit(A(req), 'ADMIN_2FA_DISABLED', null, { username: req.platform.username }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/account/2fa/recovery-codes', need('account.self'), h(async (req, res) => {
+  const b = req.body || {};
+  const r = await tf.regenerate(req.platform, b.password, b.code, req.platform.ip);
+  await audit(A(req), 'ADMIN_2FA_RECOVERY_REGENERATED', null, { username: req.platform.username }, req.platform.ip);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ...r });
+}));
+router.post('/team/admins/:id/2fa/reset', need('settings.team'), h(async (req, res) => {
+  const r = await tf.reset(A(req), req.params.id);
+  await audit(A(req), 'ADMIN_2FA_RESET', null, { username: r.username }, req.platform.ip);
+  try { hub.disconnectAdmin(req.params.id); } catch (e) { /* ignore */ }
   res.json({ ok: true });
 }));
 router.get('/platform-info', need('settings.platform'), h(async (req, res) => res.json({ ok: true, finance: { currency: CURRENCY }, inviteHours: team.INVITE_HOURS, frontendUrlSet: !!process.env.FRONTEND_URL })));

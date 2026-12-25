@@ -19,7 +19,7 @@ function checkPassword(pw) {
 }
 
 async function list() {
-  const a = await query(`SELECT id, username, role, disabled, last_login_at, created_at, locked_until FROM platform_admins ORDER BY lower(username)`);
+  const a = await query(`SELECT id, username, role, disabled, last_login_at, created_at, locked_until, totp_enabled FROM platform_admins ORDER BY lower(username)`);
   const i = await query(
     `SELECT i.id, i.username, i.role, i.created_at, i.expires_at FROM platform_admin_invites i
      WHERE i.used_at IS NULL AND i.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM platform_admins p WHERE lower(p.username) = lower(i.username))
@@ -27,7 +27,7 @@ async function list() {
   const seen = new Set();
   const invites = i.rows.filter(r => { const k = r.username.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   return [
-    ...a.rows.map(r => ({ kind: 'admin', id: r.id, username: r.username, role: r.role, status: r.disabled ? 'disabled' : 'active', lastLoginAt: r.last_login_at, createdAt: r.created_at })),
+    ...a.rows.map(r => ({ kind: 'admin', id: r.id, username: r.username, role: r.role, status: r.disabled ? 'disabled' : 'active', twoFactor: !!r.totp_enabled, lastLoginAt: r.last_login_at, createdAt: r.created_at })),
     ...invites.map(r => ({ kind: 'invite', id: r.id, username: r.username, role: r.role, status: 'invited', createdAt: r.created_at, expiresAt: r.expires_at, expired: new Date(r.expires_at) < new Date() }))
   ];
 }

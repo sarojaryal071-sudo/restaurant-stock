@@ -836,6 +836,21 @@ async function runMigrations() {
       );
     `);
     await tx(`CREATE UNIQUE INDEX IF NOT EXISTS platform_admins_username_uq ON platform_admins (lower(username));`);
+    // Two-factor (TOTP) for platform admins - additive. The secret is stored ENCRYPTED (key from PLATFORM_2FA_KEY); recovery codes are stored hashed.
+    await tx(`ALTER TABLE platform_admins ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT;`);
+    await tx(`ALTER TABLE platform_admins ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;`);
+    await tx(`ALTER TABLE platform_admins ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;`);
+    await tx(`ALTER TABLE platform_admins ADD COLUMN IF NOT EXISTS totp_enabled_at TIMESTAMPTZ;`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS platform_recovery_codes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        admin_id UUID NOT NULL REFERENCES platform_admins(id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await tx(`CREATE INDEX IF NOT EXISTS platform_recovery_codes_admin_idx ON platform_recovery_codes (admin_id);`);
     await tx(`
       CREATE TABLE IF NOT EXISTS platform_sessions (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

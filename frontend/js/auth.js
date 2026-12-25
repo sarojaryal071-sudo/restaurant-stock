@@ -6,6 +6,9 @@ const usernameEl = document.getElementById('usernameInput');
 const pinEl = document.getElementById('pinInput');
 const loginBtn = document.getElementById('loginBtn');
 const authErr = document.getElementById('authError');
+const codeGroupEl = document.getElementById('codeGroup');   // platform-admin two-factor step (hidden unless the server asks)
+const codeEl = document.getElementById('codeInput');
+function hideCodeStep() { codeGroupEl.classList.add('hidden'); codeEl.value = ''; }
 
 function showLogin() {
   appEl.classList.add('hidden');
@@ -17,6 +20,7 @@ function showLogin() {
   hideAuthLoading();
   usernameEl.value = '';
   pinEl.value = '';
+  hideCodeStep();
   authErr.textContent = '';
   usernameEl.focus();
 }
@@ -153,11 +157,12 @@ loginBtn.addEventListener('click', async () => {
   loginBtn.disabled = true;
   showAuthLoading();
   try {
-    const r = await api.login(username, pin);
+    const r = await api.login(username, pin, codeGroupEl.classList.contains('hidden') ? '' : codeEl.value.trim());
     if (r && r.kind === 'platform' && r.token && window.PlatformAdmin) {
       hideAuthLoading();
       loginBtn.disabled = false;
       pinEl.value = '';
+      hideCodeStep();
       window.PlatformAdmin.start(r);
       return;
     }
@@ -187,14 +192,22 @@ loginBtn.addEventListener('click', async () => {
     }
   } catch (e) {
     hideAuthLoading();
+    loginBtn.disabled = false;
+    if (e.code === 'TOTP_REQUIRED' || e.code === 'INVALID_CODE') {      // platform admin, password accepted: ask for / retry the authenticator code (the password stays typed)
+      codeGroupEl.classList.remove('hidden'); codeEl.value = ''; codeEl.focus();
+      authErr.textContent = e.code === 'INVALID_CODE' ? e.message : 'Enter the code from your authenticator app.';
+      return;
+    }
+    hideCodeStep();
     pinEl.value = '';
     authErr.textContent = e.message || 'Login failed';
-    loginBtn.disabled = false;
   }
 });
+codeEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loginBtn.click(); } });
 
 // Staff PINs are 4-6 digits (numeric keypad); a username without "@" gets a full keyboard and a longer field.
 usernameEl.addEventListener('input', () => {
+  hideCodeStep();
   const v = usernameEl.value.trim();
   const staff = !v || v.indexOf('@') !== -1;
   pinEl.setAttribute('inputmode', staff ? 'numeric' : 'text');

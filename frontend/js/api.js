@@ -124,7 +124,7 @@ async function apiUploadOnce(path, formData) {
 
 const api = {
   health: () => apiCall('GET', '/health'),
-  login: (username, pin) => apiCall('POST', '/login', { username, pin }),
+  login: (username, pin, code) => apiCall('POST', '/login', code ? { username, pin, code } : { username, pin }),
   logout: () => apiCall('POST', '/logout', {}),
   loadStock: () => apiCall('GET', '/?action=loadStock'),
   confirmSalesNames: (confirmations) => apiCall('POST', '/pos/sales/import/confirm-names', { confirmations }),

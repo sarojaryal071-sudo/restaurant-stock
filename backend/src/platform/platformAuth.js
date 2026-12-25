@@ -5,6 +5,8 @@ const { verifyPassword, DUMMY_HASH, MIN_LENGTH } = require('./passwords');
 const { limited } = require('./rateLimit');
 const { audit } = require('./audit');
 const { listFor } = require('./permissions');
+const lockout = require('./lockout');
+const tf = require('./twofactor.service');
 
 const GENERIC = { ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' };   // same text as a restaurant login failure
 const MAX_FAILS = 5;
@@ -31,15 +33,17 @@ async function tryLogin(req, res) {
   const ok = await verifyPassword(password, admin ? admin.password_hash : DUMMY_HASH);   // constant work
 
   if (!admin || admin.disabled || locked || ipLimited || nameLimited || !ok) {
-    if (admin && !locked && !admin.disabled) {
-      const stale = !admin.first_failed_at || now - new Date(admin.first_failed_at).getTime() > WINDOW_MS;
-      const count = stale ? 1 : admin.failed_logins + 1;
-      await query(
-        `UPDATE platform_admins SET failed_logins = $2, first_failed_at = $3, locked_until = $4 WHERE id = $1`,
-        [admin.id, count, stale ? new Date(now) : admin.first_failed_at, count >= MAX_FAILS ? new Date(now + WINDOW_MS) : null]);
-      if (count >= MAX_FAILS) await audit(admin, 'ADMIN_LOCKED', null, { reason: 'too many failed logins' }, ip);
-    }
+    if (admin && !locked && !admin.disabled) await lockout.bump(admin, ip, now);
     return res.json(GENERIC);
+  }
+  if (admin.totp_enabled) {
+    // Second step: a 6-digit authenticator code or a single-use recovery code. A missing code is a prompt, not a failure; a wrong one counts toward the lockout.
+    if (!tf.keyAvailable()) { console.error('platform 2FA is enabled for an account but PLATFORM_2FA_KEY is not set: sign-in refused'); return res.json(GENERIC); }
+    const code = String(req.body.code == null ? '' : req.body.code).trim().slice(0, 40);
+    if (!code) return res.json({ ok: false, code: 'TOTP_REQUIRED', error: 'Enter the 6-digit code from your authenticator app, or a recovery code.' });
+    const v = await tf.verifyCode(admin, code);
+    if (!v.ok) { await lockout.bump(admin, ip, now); return res.json({ ok: false, code: 'INVALID_CODE', error: 'That code is not correct.' }); }
+    if (v.via === 'recovery') await audit(admin, 'ADMIN_2FA_RECOVERY_USED', null, null, ip);
   }
   await query(`UPDATE platform_admins SET failed_logins = 0, first_failed_at = NULL, locked_until = NULL, last_login_at = NOW() WHERE id = $1`, [admin.id]);
   const token = crypto.randomBytes(32).toString('hex');
@@ -59,7 +63,7 @@ async function requirePlatformAuth(req, res, next) {
     if (!token || typeof token !== 'string') return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Sign in again.' });
     const { sessionIdleMinutes } = require('../../auth');
     const r = await query(
-      `SELECT s.id AS sid, s.last_activity_at, s.expires_at, a.id, a.username, a.role, a.disabled
+      `SELECT s.id AS sid, s.last_activity_at, s.expires_at, a.id, a.username, a.role, a.disabled, a.totp_enabled
        FROM platform_sessions s JOIN platform_admins a ON a.id = s.admin_id WHERE s.token_hash = $1`, [sha(token)]);
     const row = r.rows[0];
     if (!row || row.disabled || new Date(row.expires_at) < new Date()) return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Sign in again.' });
@@ -68,7 +72,11 @@ async function requirePlatformAuth(req, res, next) {
       return res.status(401).json({ ok: false, code: 'SESSION_EXPIRED', error: 'Signed out after ' + sessionIdleMinutes + ' minutes of inactivity.' });
     }
     if (String(req.headers['x-background'] || '') !== '1') query(`UPDATE platform_sessions SET last_activity_at = NOW() WHERE id = $1`, [row.sid]).catch(() => {});
-    req.platform = { sessionId: row.sid, id: row.id, username: row.username, role: row.role, token, ip: ipOf(req) };
+    req.platform = { sessionId: row.sid, id: row.id, username: row.username, role: row.role, token, ip: ipOf(req), twoFactor: !!row.totp_enabled };
+    // PLATFORM_REQUIRE_2FA=true: until the admin has enrolled, only the enrolment calls (and sign-out) are open.
+    if (tf.required() && !row.totp_enabled && !/^\/(me|logout|account\/2fa(\/(begin|enable))?)\/?$/.test(req.path)) {
+      return res.status(403).json({ ok: false, code: 'TWO_FACTOR_REQUIRED', error: 'Set up two-factor sign-in (My account) before using the console.' });
+    }
     next();
   } catch (e) { next(e); }
 }
