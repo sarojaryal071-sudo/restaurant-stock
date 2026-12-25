@@ -30,6 +30,7 @@ const app = express();
 const security = require('./src/middleware/security');
 const allowedOrigins = security.allowedOrigins();
 app.disable('x-powered-by');
+app.use(require('./src/middleware/requestLog').middleware);   // one line per request: no query string, headers or bodies
 app.use(security.securityHeaders);
 app.use(security.hideServerErrors);
 

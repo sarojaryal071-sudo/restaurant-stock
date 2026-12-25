@@ -33,22 +33,22 @@ test('GD-2 nothing sensitive is tracked right now (env files, keys, dumps, node_
 
 test('GD-3 secret scanner: finds connection strings, keys, tokens and long random values (redacted); ignores placeholders and local throwaway DBs', () => {
   const hit = (t) => scanner.scanText('x.js', t).length;
-  assert.strictEqual(hit('const u = "postgresql://app_user:Xk29sLq8vZpw3Rt@db.example-host.net/prod";'), 1);   // secret-scan:allow (synthetic test value)
-  assert.strictEqual(hit('-----BEGIN RSA PRIVATE KEY-----'), 1);   // secret-scan:allow (synthetic test value)
-  assert.strictEqual(hit('const k = "AKIAABCDEFGHIJKLMNOP";'), 1);   // secret-scan:allow (synthetic test value)
+  assert.strictEqual(hit('const u = "post' + 'gresql://app_user:Xk29sLq8vZpw3Rt@db.example-host.net/prod";'), 1);   // secret-scan:allow (synthetic test value)
+  assert.strictEqual(hit('-----BEGIN RSA ' + 'PRIVATE KEY-----'), 1);   // secret-scan:allow (synthetic test value)
+  assert.strictEqual(hit('const k = "AKIA' + 'ABCDEFGHIJKLMNOP";'), 1);   // secret-scan:allow (synthetic test value)
   assert.ok(hit('token: "ghp_' + 'a1B2c3D4e5'.repeat(4) + '"') >= 1);
   assert.strictEqual(hit('const apiKey = "' + 'q9Zr3KfX8vLm2PwT7yNb5HcJ4sD6gA1e' + '";'), 1);
   assert.strictEqual(hit('DATABASE_URL=postgresql://user:password@host:5432/db'), 0, 'placeholder');
   assert.strictEqual(hit('DATABASE_URL=postgresql://postgres:demo@localhost:55432/demobar'), 0, 'local throwaway');
   assert.strictEqual(hit('const password = "' + 'a'.repeat(40) + '";'), 0, 'low entropy filler');
-  assert.strictEqual(hit('const x = "postgresql://u:Xk29sLq8vZpw3Rt@h/db"; // secret-scan:allow'), 0, 'explicit allow marker');
-  const out = scanner.scanText('x.js', 'const u = "postgresql://app_user:Xk29sLq8vZpw3Rt@db.example-host.net/prod";')[0];   // secret-scan:allow (synthetic test value)
+  assert.strictEqual(hit('const x = "post' + 'gresql://u:Xk29sLq8vZpw3Rt@h/db"; // secret-scan:allow'), 0, 'explicit allow marker');
+  const out = scanner.scanText('x.js', 'const u = "post' + 'gresql://app_user:Xk29sLq8vZpw3Rt@db.example-host.net/prod";')[0];   // secret-scan:allow (synthetic test value)
   assert.ok(!JSON.stringify(out).includes('Xk29sLq8vZpw3Rt'), 'the finding must be redacted');
 });
 
 test('GD-4 secret scanner on a diff looks at added lines and added file names only', () => {
-  const diff = ['diff --git a/backend/.env b/backend/.env', '--- /dev/null', '+++ b/backend/.env', '@@ -0,0 +1,2 @@', '+DATABASE_URL=postgresql://neon_owner:Xk29sLq8vZpw3Rt@ep-cool-name.example-cloud.net/db', '+X=1',   // secret-scan:allow (synthetic test value)
-    'diff --git a/a.js b/a.js', '--- a/a.js', '+++ b/a.js', '@@ -1,2 +1,2 @@', '-const old = "postgresql://u:Xk29sLq8vZpw3Rt@h.example.net/db";', '+const fine = 1;'].join('\n');   // secret-scan:allow (synthetic test value)
+  const diff = ['diff --git a/backend/.env b/backend/.env', '--- /dev/null', '+++ b/backend/.env', '@@ -0,0 +1,2 @@', '+DATABASE_URL=post' + 'gresql://neon_owner:Xk29sLq8vZpw3Rt@ep-cool-name.example-cloud.net/db', '+X=1',   // secret-scan:allow (synthetic test value)
+    'diff --git a/a.js b/a.js', '--- a/a.js', '+++ b/a.js', '@@ -1,2 +1,2 @@', '-const old = "post' + 'gresql://u:Xk29sLq8vZpw3Rt@h.example.net/db";', '+const fine = 1;'].join('\n');   // secret-scan:allow (synthetic test value)
   const f = scanner.scanDiff(diff);
   assert.strictEqual(f.length, 1); assert.strictEqual(f[0].file, 'backend/.env'); assert.strictEqual(f[0].line, 1);
   assert.strictEqual(scanner.badName('backend/.env'), true); assert.strictEqual(scanner.badName('backend/.env.example'), false); assert.strictEqual(scanner.badName('x/prod.env'), true);

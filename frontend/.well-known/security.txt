@@ -1,0 +1,6 @@
+# Security contact for Stock Counter (RFC 9116).
+# PLACEHOLDER: the owner must replace the Contact address (and the Canonical host) with real ones before launch.
+Contact: mailto:security@example.invalid
+Expires: 2027-11-30T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://stockcounter.example/.well-known/security.txt

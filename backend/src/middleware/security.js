@@ -54,7 +54,7 @@ function errorHandler(err, req, res, next) {
   if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) return res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'The request could not be read.' });
   if (err && err.message === 'Not allowed by CORS') return res.status(403).json({ ok: false, code: 'FORBIDDEN', error: 'Origin not allowed.' });
   if (err && typeof err.message === 'string' && BAD_INPUT.test(err.message)) return res.status(400).json({ ok: false, code: 'VALIDATION_ERROR', error: 'One of the values you sent is not valid.' });
-  console.error(err);
+  console.error(require('./requestLog').describeError(err, req));   // class, code, scrubbed stack: never the request body, headers or query string
   res.locals.platformError = err;
   res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: isProd() ? GENERIC_500 : ((err && err.message) || 'Internal server error') });
 }
