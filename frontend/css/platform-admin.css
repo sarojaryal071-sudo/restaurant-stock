@@ -586,3 +586,39 @@ html:has(#platformRoot:not(.hidden)) { background-color: var(--charcoal-0); }
 #platformRoot .pf-layer > .pf-menu { min-width: 190px; }
 #platformRoot .pf-layer > .pf-tip { pointer-events: none; }
 #platformRoot .pf-layer .pf-menu button:focus-visible, #platformRoot .pf-layer .pf-opt:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
+
+/* ---------- data panels: footer + paging, fill the page on desktop, thin themed scrollbars ---------- */
+#platformRoot .pf-pg-off { display: none !important; }
+#platformRoot .pf-dc-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--charcoal-1); color: var(--paper-dim); font-size: var(--fs-base); flex: none; }
+#platformRoot .pf-dc-ctl { display: inline-flex; align-items: center; gap: 8px; }
+#platformRoot .pf-dc-size { display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; font-size: var(--fs-sm); }
+#platformRoot .pf-dc-size select { width: 84px; min-height: 36px; padding-top: 0; padding-bottom: 0; }
+#platformRoot .pf-dc-ctl .btn { min-height: 36px; min-width: 88px; }
+#platformRoot .pf-dc-ctl .btn:disabled { opacity: 0.4; cursor: default; }
+#platformRoot .pf-list.pf-only-phone + .pf-dc-foot { margin-top: var(--space-2); border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 767px) {
+  #platformRoot .pf-dc-size { display: none; }
+  #platformRoot .pf-dc-foot { justify-content: space-between; }
+  #platformRoot .pf-dc-ctl { flex: 1 1 100%; justify-content: stretch; }
+  #platformRoot .pf-dc-ctl .btn { flex: 1; min-height: var(--tap); }
+}
+#platformRoot * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+#platformRoot *::-webkit-scrollbar { width: 8px; height: 8px; }
+#platformRoot *::-webkit-scrollbar-track { background: transparent; }
+#platformRoot *::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+#platformRoot *::-webkit-scrollbar-thumb:hover { background: var(--paper-faint); background-clip: content-box; }
+#platformRoot *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+@media (min-width: 768px) {
+  #platformRoot { --pf-top: 64px; }
+  #platformRoot .pf-dc-foot.pf-only-phone { display: none; }
+  #platformRoot .pf-main.pf-fill { display: flex; flex-direction: column; height: calc(100vh - var(--pf-top)); height: calc(100dvh - var(--pf-top)); padding-bottom: var(--space-4); }
+  #platformRoot .pf-main.pf-fill > * { flex: none; }
+  #platformRoot .pf-main.pf-fill .pf-fillbox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #platformRoot .pf-fillbox > * { flex: none; }
+  #platformRoot .pf-fillbox > .pf-fillbox, #platformRoot .pf-main.pf-fill > .pf-fillbox { flex: 1 1 auto; }
+  #platformRoot .pf-tablecard.pf-fillcard { flex: 1 1 auto; min-height: 260px; display: flex; flex-direction: column; }
+  #platformRoot .pf-fillcard > .pf-table-wrap { flex: 1 1 0; min-height: 0; max-height: none; }
+  #platformRoot .pf-grid-2, #platformRoot .pf-grid-21, #platformRoot .pf-grid-3, #platformRoot .pf-grid-111, #platformRoot .pf-detail-top { align-items: stretch; }
+  #platformRoot .pf-grid-21 > .pf-card, #platformRoot .pf-grid-3 > .pf-card, #platformRoot .pf-grid-111 > .pf-card, #platformRoot .pf-detail-top > .pf-card, #platformRoot .pf-grid-2 > .pf-card { margin-bottom: var(--space-3); }
+}

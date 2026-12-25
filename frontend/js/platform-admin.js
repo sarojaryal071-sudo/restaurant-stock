@@ -204,6 +204,96 @@
     scope.querySelectorAll('.pf-menu').forEach(m => m.addEventListener('click', (e) => e.stopPropagation()));
   }
 
+  // ---------- paging: every table and list gets the same footer ("Showing 1-10 of 24", Previous / Next, rows per page) ----------
+  // Client-side paging of the rows already loaded, except Finance invoices (server-side, the endpoint pages). On desktop the data card
+  // fills the content area and "Auto" shows as many rows as fit; the page is kept after a row action and reset when a filter changes.
+  const Pg = (() => {
+    const st = {}, live = new Set();
+    const isDesk = () => window.matchMedia('(min-width: 768px)').matches;
+    const keyOf = (k) => [page, page === 'settings' ? setTab : '', page === 'finance' ? fm.tab : '', page === 'communication' ? commTab : '', lastArg || '', k].join('|');
+    const sigOf = (scope) => {
+      const r = scope.closest('#pfMain') || scope.closest('.pf-modal') || scope;
+      return [...r.querySelectorAll('input:not([type=hidden]), select')].filter(e => !e.closest('.pf-dc-foot')).map(e => e.type === 'checkbox' ? e.checked : e.value).join('|') + '#' +
+        [...r.querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].map(e => e.textContent.trim()).join('|');
+    };
+    const foot = (o) => `<span class="pf-dc-info" aria-live="polite">${o && o.info ? esc(o.info) : ''}</span><span class="pf-dc-ctl">${o && o.noSize ? '' : '<label class="pf-dc-size"><span>Rows</span><select class="field-select pf-pgsize" aria-label="Rows per page"><option value="0">Auto</option><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></label>'}<button class="btn btn-ghost btn-small${o && o.prevCls ? ' ' + o.prevCls : ''}" data-pgp type="button"${o && o.prevOff ? ' disabled' : ''}>Previous</button><button class="btn btn-ghost btn-small${o && o.nextCls ? ' ' + o.nextCls : ''}" data-pgn type="button"${o && o.nextOff ? ' disabled' : ''}>Next</button></span>`;
+    const serverFoot = (o, phone) => `<div class="pf-dc-foot${phone ? ' pf-only-phone' : ''}">${foot(Object.assign({ noSize: true }, o))}</div>`;
+    function render(c) {
+      if (!c.foot.isConnected) { live.delete(c); return; }
+      if (!c.foot.offsetParent) return;                          // the twin that the current screen size hides
+      const groups = c.groups(), n = groups.length;
+      groups.forEach(g => g.forEach(e => e.classList.remove('pf-pg-off')));
+      let size = c.s.size;
+      if (!size) {
+        size = 10;
+        if (c.fill && isDesk() && c.view && n) {
+          const head = c.view.querySelector('thead'), hh = head ? head.offsetHeight : 0;
+          let rh = 0; groups.slice(0, 12).forEach(g => { rh = Math.max(rh, g[0].getBoundingClientRect().height); });
+          if (rh) size = Math.max(5, Math.floor((c.view.clientHeight - hh - 2) / rh));
+        }
+      }
+      const pages = Math.max(1, Math.ceil(n / size)); c.s.page = Math.min(Math.max(1, c.s.page), pages);
+      const from = (c.s.page - 1) * size;
+      groups.forEach((g, i) => { const off = i < from || i >= from + size; g.forEach(e => e.classList.toggle('pf-pg-off', off)); });
+      c.info.textContent = n ? `Showing ${from + 1}-${Math.min(n, from + size)} of ${n}` : 'Nothing to show';
+      c.prev.disabled = c.s.page <= 1; c.next.disabled = c.s.page >= pages;
+    }
+    function attach(o) {                    // o: { key, foot, groups: () => [[el, ...], ...], view, fill }
+      const s = st[o.key] || (st[o.key] = { page: 1, size: 0, sig: null });
+      const sg = sigOf(o.foot); if (s.sig !== null && s.sig !== sg) s.page = 1; s.sig = sg;
+      const c = Object.assign({ s }, o);
+      o.foot.innerHTML = foot();
+      c.info = o.foot.querySelector('.pf-dc-info'); c.prev = o.foot.querySelector('[data-pgp]'); c.next = o.foot.querySelector('[data-pgn]');
+      const sel = o.foot.querySelector('.pf-pgsize'); sel.value = String(s.size);
+      c.prev.addEventListener('click', () => { s.page--; render(c); if (c.view) c.view.scrollTop = 0; });
+      c.next.addEventListener('click', () => { s.page++; render(c); if (c.view) c.view.scrollTop = 0; });
+      sel.addEventListener('change', () => { s.size = Number(sel.value); s.page = 1; render(c); });
+      live.add(c); render(c); return c;
+    }
+    function scan(scope) {
+      let di = 0, mi = 0;
+      scope.querySelectorAll('.pf-tablecard.pf-only-desktop:not([data-server]), .pf-list.pf-only-phone:not([data-server])').forEach(el => {
+        const desk = el.classList.contains('pf-tablecard'), k = desk ? 'd' + di++ : 'm' + mi++;
+        if (el.dataset.pg) return;
+        if (desk) {
+          const view = el.querySelector('.pf-table-wrap'), table = view && view.querySelector('table'); if (!table || !table.tBodies[0]) return;
+          el.dataset.pg = '1'; const old = el.querySelector('.pf-tablefoot'); if (old) old.remove();
+          const f = document.createElement('div'); f.className = 'pf-dc-foot'; el.appendChild(f);
+          attach({ key: keyOf(k), foot: f, view, fill: el.classList.contains('pf-fillcard'), groups: () => { const out = []; [...table.tBodies[0].rows].forEach(r => { if (r.classList.contains('pf-expand') && out.length) out[out.length - 1].push(r); else out.push([r]); }); return out; } });
+        } else {
+          if (!el.children.length || el.querySelector(':scope > .pf-empty')) return;
+          el.dataset.pg = '1';
+          const f = document.createElement('div'); f.className = 'pf-dc-foot pf-only-phone'; el.after(f);
+          attach({ key: keyOf(k), foot: f, view: null, fill: false, groups: () => [...el.children].map(e => [e]) });
+        }
+      });
+    }
+    let t = null;
+    window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => live.forEach(render), 120); });
+    return { scan, attach, render, serverFoot, relayout: () => live.forEach(render) };
+  })();
+  // Pages whose main data card fills the content area on desktop (no inner scrollbar for a few rows).
+  const fillPage = () => (page === 'restaurants' && !lastArg) || page === 'health' || page === 'errors' || page === 'audit' || (page === 'settings' && setTab === 'team');
+  function layoutFill() {
+    const m = main(); if (!m) return;
+    m.querySelectorAll('.pf-fillbox, .pf-fillcard').forEach(e => e.classList.remove('pf-fillbox', 'pf-fillcard'));
+    const c = fillPage() ? m.querySelector('.pf-tablecard') : null;
+    m.classList.toggle('pf-fill', !!c);
+    if (c) { c.classList.add('pf-fillcard'); for (let e = c.parentElement; e && e !== m; e = e.parentElement) e.classList.add('pf-fillbox'); }
+  }
+  // Row heights are only final once the web fonts are in and the layout has settled: measure again then.
+  let settleT = null;
+  function settleLater() { clearTimeout(settleT); settleT = setTimeout(() => Pg.relayout(), 200); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => Pg.relayout()); }
+  let pgObs = null, pgPending = false;
+  function watchPaging() {
+    if (pgObs) pgObs.disconnect();
+    pgObs = new MutationObserver((recs) => {
+      if (pgPending || recs.every(r => (r.target.nodeType === 1 ? r.target : r.target.parentElement).closest('.pf-dc-foot'))) return; pgPending = true;
+      Promise.resolve().then(() => { pgPending = false; if (!main()) return; layoutFill(); Pg.scan(main()); pgObs.takeRecords(); settleLater(); });
+    });
+    pgObs.observe(main(), { childList: true, subtree: true });
+  }
+
   // ---------- top bar: breadcrumb, restaurant-name search, online dot, account menu ----------
   function setCrumbs(list) {              // list = [[label, pageKey?, arg?], ...]; the last one is the current page
     const el = document.getElementById('pfCrumbs'); if (!el) return;
@@ -304,6 +394,7 @@
     root().querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => go(b.dataset.p)));
     wireTopbar();
     wireSheet();
+    watchPaging();
   }
   // icon from a raw path string (nav) or from the ICON table
   function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
@@ -344,7 +435,7 @@
   const heading = (t, sub) => pagehead(t, sub);
   const emptyBox = (m, hint, actionHtml) => emptyState(m, hint, actionHtml);
   // Desktop table (hidden on phones) next to the card list (hidden on desktop).
-  const tbl = (cols, rows, cls) => `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table ${cls || ''}"><thead><tr>${cols.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  const tbl = (cols, rows, cls, footHtml) => `<div class="pf-tablecard pf-only-desktop"${footHtml ? ' data-server="1"' : ''}><div class="pf-table-wrap"><table class="pf-table ${cls || ''}"><thead><tr>${cols.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${footHtml || ''}</div>`;
   function rowClicks(scope, sel, fn) {
     scope.querySelectorAll(sel).forEach(r => { r.addEventListener('click', () => fn(r)); r.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === r) fn(r); }); });
   }
@@ -467,19 +558,21 @@
       ${i.status === 'issued' || i.status === 'overdue' ? `<button type="button" data-ia="pay" data-id="${i.id}">Mark paid</button>` : ''}<button type="button" data-ia="note" data-id="${i.id}">Edit note</button>${i.status === 'issued' || i.status === 'overdue' ? `<button type="button" class="pf-menu-danger" data-ia="void" data-id="${i.id}">Void</button>` : ''}</div></span>`;
     const rows = d.invoices.map(i => `<tr class="pf-tr"><td class="pf-name">${esc(i.invoiceNo)}${i.note ? `<small title="${esc(i.note)}">${esc(i.note.slice(0, 40))}</small>` : ''}</td><td>${esc(i.restaurant)}</td><td>${esc(i.period)}</td><td class="pf-num">${esc(eur(i.amountCents))}</td><td>${esc(dday(i.issuedOn))}</td><td>${esc(dday(i.dueOn))}</td><td>${pill(INV_LABEL[i.status], INV_KIND[i.status])}</td><td class="pf-num">${menu(i)}</td></tr>`).join('');
     const pages = Math.max(1, Math.ceil(d.total / d.pageSize));
+    const ivInfo = d.total ? `Showing ${(d.page - 1) * d.pageSize + 1}-${Math.min(d.page * d.pageSize, d.total)} of ${d.total} (${eur(d.totalCents)} in total)` : '';
+    const ivFoot = (phone) => d.total ? Pg.serverFoot({ info: ivInfo, prevOff: d.page <= 1, nextOff: d.page >= pages, prevCls: 'ivPrev', nextCls: 'ivNext' }, phone) : '';
     body.innerHTML = `<div class="pf-toolbar">
         <select class="field-select" id="ivStatus" aria-label="Status">${[['', 'All statuses'], ['issued', 'Issued'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(o => `<option value="${o[0]}"${f.status === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
         <select class="field-select" id="ivRest" aria-label="Restaurant"><option value="">All restaurants</option>${rs.restaurants.map(r => `<option value="${r.id}"${f.restaurantId === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
         <label class="pf-inl">From <select class="field-select" id="ivFrom" aria-label="From month">${monthOpts(f.from, true)}</select></label>
         <label class="pf-inl">To <select class="field-select" id="ivTo" aria-label="To month">${monthOpts(f.to, true)}</select></label></div>` +
-      (d.invoices.length ? tbl(['Invoice', 'Restaurant', 'Period', 'Amount', 'Issued', 'Due', 'Status', ''], rows, 'pf-inv-t') : emptyBox('No invoices match.', 'Use "Generate invoices" above to create this month\'s invoices.')) +
-      `<div class="pf-list pf-only-phone">${d.invoices.map(i => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(i.invoiceNo)}</strong>${pill(INV_LABEL[i.status], INV_KIND[i.status])}${menu(i)}</div>
+      (d.invoices.length ? tbl(['Invoice', 'Restaurant', 'Period', 'Amount', 'Issued', 'Due', 'Status', ''], rows, 'pf-inv-t', ivFoot(false)) : emptyBox('No invoices match.', 'Use "Generate invoices" above to create this month\'s invoices.')) +
+      `<div class="pf-list pf-only-phone" data-server="1">${d.invoices.map(i => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(i.invoiceNo)}</strong>${pill(INV_LABEL[i.status], INV_KIND[i.status])}${menu(i)}</div>
         <div>${esc(i.restaurant)} - ${esc(i.period)}</div><div><b>${esc(eur(i.amountCents))}</b> <span class="pf-muted">due ${esc(dday(i.dueOn))}</span></div>${i.paidOn ? `<div class="pf-muted">Paid ${esc(dday(i.paidOn))}</div>` : ''}${i.note ? `<div class="pf-faint">${esc(i.note)}</div>` : ''}</div>`).join('')}</div>` +
-      (d.total ? `<div class="pf-pager"><span class="pf-muted">${(d.page - 1) * d.pageSize + 1}-${Math.min(d.page * d.pageSize, d.total)} of ${d.total} (${esc(eur(d.totalCents))})</span><span><button class="btn btn-ghost btn-small" id="ivPrev" type="button"${d.page <= 1 ? ' disabled' : ''}>Previous</button> <button class="btn btn-ghost btn-small" id="ivNext" type="button"${d.page >= pages ? ' disabled' : ''}>Next</button></span></div>` : '');
+      ivFoot(true);
     const re = () => go('finance');
     [['ivStatus', 'status'], ['ivRest', 'restaurantId'], ['ivFrom', 'from'], ['ivTo', 'to']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (e) => { f[k] = e.target.value; f.page = 1; re(); }));
-    const pv = document.getElementById('ivPrev'), nx = document.getElementById('ivNext');
-    if (pv) pv.addEventListener('click', () => { f.page--; re(); }); if (nx) nx.addEventListener('click', () => { f.page++; re(); });
+    body.querySelectorAll('.ivPrev').forEach(b => b.addEventListener('click', () => { f.page--; re(); }));
+    body.querySelectorAll('.ivNext').forEach(b => b.addEventListener('click', () => { f.page++; re(); }));
     wireKebabs(body);
     body.querySelectorAll('[data-ia]').forEach(b => b.addEventListener('click', () => {
       closePops(); const inv = d.invoices.find(x => x.id === b.dataset.id), a = b.dataset.ia;
@@ -671,8 +764,8 @@
     const activity = card('Activity, last 30 days', `<div class="pf-fig3"><div><b>${ins.totals.imports}</b><span>Imports</span></div><div><b>${ins.totals.counts}</b><span>Counts</span></div><div><b>${activeDays}</b><span>Active days</span></div></div><div class="pf-chartbox" id="pfDetChart"></div><p class="pf-faint" style="font-size:var(--fs-sm);margin:6px 0 0;">UTC days.</p>`);
     const usage = card('Usage', `<div class="pf-usage">${[['Users', ins.usage.users], ['Items', ins.usage.items], ['Recipes', ins.usage.recipes]].map(u => `<div class="pf-usage-h"><span>${u[0]}</span><b>${u[1]}</b></div>`).join('')}</div>`);
     const sigCard = card('Health signals', `<ul class="pf-sigs">${ins.signals.map(sg => `<li><span class="pf-dot pf-dot-${sg.dot}"></span><span>${esc(sg.sentence)}</span><b>${sg.value}</b></li>`).join('')}</ul>`);
-    const evCard = card('Recent events', ins.events.length ? `<ul class="pf-timeline">${ins.events.map(e => `<li><time datetime="${esc(e.at)}">${esc(when(e.at))}</time><span>${esc(eventLabel(e.type))}</span></li>`).join('')}</ul>` : emptyState('Nothing has happened yet.', 'Imports, counts and sign-ins show up here.'));
-    const convCard = card('Conversations', tk.tickets.length ? `<ul class="pf-sigs pf-convs">${tk.tickets.slice(0, 5).map(t => `<li class="pf-conv" data-t="${t.id}" tabindex="0" role="button"><span>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ic('mail')}</span><span>${esc(t.subject)}<br><small class="pf-faint">${esc(rel(t.lastMessageAt))}</small></span>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</li>`).join('')}</ul>` : emptyState('No conversations yet.', 'Messages from this restaurant appear here.'));
+    const evCard = card('Recent events', ins.events.length ? `<ul class="pf-timeline" id="pfEvList">${ins.events.slice(0, 8).map(e => `<li><time datetime="${esc(e.at)}">${esc(when(e.at))}</time><span>${esc(eventLabel(e.type))}</span></li>`).join('')}</ul>` : emptyState('Nothing has happened yet.', 'Imports, counts and sign-ins show up here.'), ins.events.length > 8 ? `<button class="pf-link" id="pfEvAll" type="button">Show all (${ins.events.length})</button>` : '');
+    const convCard = card('Conversations', tk.tickets.length ? `<ul class="pf-sigs pf-convs">${tk.tickets.slice(0, 5).map(t => `<li class="pf-conv" data-t="${t.id}" tabindex="0" role="button"><span>${t.unread ? '<span class="sup-dot" aria-label="Unread"></span>' : ic('mail')}</span><span>${esc(t.subject)}<br><small class="pf-faint">${esc(rel(t.lastMessageAt))}</small></span>${pill(STATUS_LABEL[t.status], t.status === 'open' ? 'low' : t.status === 'resolved' || t.status === 'closed' ? 'good' : 'muted')}</li>`).join('')}</ul>` : emptyState('No conversations yet.', 'Messages from this restaurant appear here.'), tk.tickets.length > 5 ? `<button class="pf-link" id="pfConvAll" type="button">View all (${tk.tickets.length}) &rarr;</button>` : '');
     const settings = card('Settings (read only)', `${kv('Sales report date format', st.salesReport && st.salesReport.dateFormat)}${kv('Ignored words', (st.salesReport && st.salesReport.ignoreWords || []).join(', '))}${kv('Read size from names', st.salesReport && st.salesReport.readSizeFromName === false ? 'off' : 'on')}${kv('Negative stock allowed', st.inventoryBehaviour && st.inventoryBehaviour.negativeStockAllowed ? 'yes' : 'no')}${kv('POS integration', st.posIntegration && (st.posIntegration.provider + ' - ' + st.posIntegration.status))}`);
     main().innerHTML = `<div class="pf-mobilecrumb"><button class="pf-link" id="pfBack" type="button">&larr; Restaurants</button></div>
       <div class="pf-pagehead pf-detailhead">
@@ -685,6 +778,8 @@
       ${settings}`;
     PfCharts.mount(document.getElementById('pfDetChart'), (w) => PfCharts.area({ labels: ins.series.labels, series: [{ name: 'Imports', values: ins.series.imports }, { name: 'Counts', values: ins.series.counts }], height: 190 }, w));
     const reload = () => go('restaurants', id);
+    const evAll = document.getElementById('pfEvAll'); if (evAll) evAll.addEventListener('click', () => { document.getElementById('pfEvList').innerHTML = ins.events.map(e => `<li><time datetime="${esc(e.at)}">${esc(when(e.at))}</time><span>${esc(eventLabel(e.type))}</span></li>`).join(''); evAll.remove(); });
+    const cvAll = document.getElementById('pfConvAll'); if (cvAll) cvAll.addEventListener('click', () => { cf.restaurantId = id; cf.status = ''; cf.department = ''; cf.search = ''; commTab = 'conversations'; go('communication'); });
     document.getElementById('pfBack').addEventListener('click', () => go('restaurants'));
     const edit = () => openEdit(d, reload);
     ['pfEdit', 'pfEdit2'].forEach(i => { const b = document.getElementById(i); if (b) b.addEventListener('click', edit); });
@@ -798,6 +893,7 @@
         <div class="pf-list pf-only-phone">${presetCache.map(p => `<button class="pf-row" data-c="${esc(p.code)}" type="button"><strong>${esc(p.name)}</strong> <span class="pf-muted">${esc(p.code)} - ${esc(p.timezone)} - ${esc(p.currency || '')} - ${esc(p.dateFormat)} - ${p.vatRates.length} VAT rate${p.vatRates.length === 1 ? '' : 's'}</span></button>`).join('')}</div>`
         : emptyState('No country presets yet.', 'Add one so new restaurants get the right timezone and currency.');
       rowClicks(m.o, '[data-c]', (r) => editPreset(presetCache.find(p => p.code === r.dataset.c)));
+      Pg.scan(m.q('#pList'));
     };
     const m = modal('Country presets', '<div class="pf-list" id="pList"></div>', '<button class="btn btn-ghost" id="pAdd" type="button">+ Add country</button><button class="btn btn-gold" id="pClose" type="button">Close</button>', { wide: true });
     m.q('#pClose').addEventListener('click', m.close);
