@@ -247,6 +247,13 @@ function clearAuth() {
   // per user+restaurant anyway, so it never leaks to a different login.
   clearCache();
   clearSessionCache(CACHE_KEYS.inventory);
+  // Shared tablet: nothing cached for the previous person (any sc_cache_* snapshot) may survive into the next sign-in.
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.indexOf('sc_cache_') === 0) sessionStorage.removeItem(k);
+    }
+  } catch (e) { /* storage unavailable */ }
 }
 
 window.showLogin = showLogin;

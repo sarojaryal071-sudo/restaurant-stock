@@ -43,7 +43,8 @@ app.use(cors({
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Background'],
-  credentials: true
+  credentials: true,
+  maxAge: 7200            // browsers cache the preflight, so the Authorization header costs one extra request per 2 h, not one per call
 }));
 
 // gzip/deflate every response over the default 1KB threshold - the

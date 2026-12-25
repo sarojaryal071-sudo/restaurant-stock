@@ -3,7 +3,8 @@
 function escapeHtml(s) {
   const d = document.createElement('div');
   d.textContent = String(s ?? '');
-  return d.innerHTML;
+  // textContent->innerHTML escapes & < > only; quotes are escaped too so the result is safe inside "..." and '...' attributes.
+  return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function cssEscape(s) {

@@ -15,22 +15,20 @@ async function apiHandleUnauthorized(res) {
 
 async function apiCall(method, path, body = null, responseType = 'json', timeoutMs = REQUEST_TIMEOUT_MS, background = false) {
   if (!API_BASE) throw new Error('API_BASE is not configured.');
-  let url = API_BASE + path;
-  if (authToken) {
-    url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
-  }
+  // The session token travels in the Authorization header, never in the URL (URLs end up in logs, history and Referer).
+  const url = API_BASE + path;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   const opts = { method, signal: ctrl.signal, headers: {} };
+  if (authToken) opts.headers['Authorization'] = 'Bearer ' + authToken;
   // Timer-driven polls say so, and the server then does not extend the session.
   if (background) opts.headers['X-Background'] = '1';
   if (body) {
     opts.headers['Content-Type'] = 'application/json';
-    if (authToken) body.token = authToken;
     opts.body = JSON.stringify(body);
   } else if (method === 'POST' && authToken) {
     opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify({ token: authToken });
+    opts.body = '{}';
   }
   let res;
   try {
@@ -88,16 +86,13 @@ async function apiUpload(path, formData, options = {}) {
 
 async function apiUploadOnce(path, formData) {
   if (!API_BASE) throw new Error('API_BASE is not configured.');
-  let url = API_BASE + path;
-  if (authToken) {
-    url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
-  }
+  const url = API_BASE + path;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
   try {
     let res;
     try {
-      res = await fetch(url, { method: 'POST', signal: ctrl.signal, body: formData });
+      res = await fetch(url, { method: 'POST', signal: ctrl.signal, body: formData, headers: authToken ? { Authorization: 'Bearer ' + authToken } : {} });
     } catch (fe) {
       const err = new Error(fe.name === 'AbortError' ? 'The server did not answer in time.' : 'Could not reach the server.');
       err.transient = true;
