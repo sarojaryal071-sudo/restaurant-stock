@@ -97,7 +97,6 @@
 
     function render(mode) {
       const prevH = scroll.scrollHeight, prevTop = scroll.scrollTop;
-      const fromBottom = prevH - prevTop - scroll.clientHeight;
       inner.textContent = '';
       if (!msgs.length) {
         const e = el('div', 'th-empty');
@@ -122,7 +121,7 @@
       }
       if (mode === 'bottom') toBottom(false);
       else if (mode === 'prepend' || mode === 'keep-top') scroll.scrollTop = prevTop + (scroll.scrollHeight - prevH);
-      else if (mode === 'keep') scroll.scrollTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight - fromBottom);
+      else if (mode === 'keep') scroll.scrollTop = prevTop;           // new messages arrive BELOW the reader: the reading position does not move
     }
 
     function seenCheck() {

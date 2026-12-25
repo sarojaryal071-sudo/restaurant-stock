@@ -483,6 +483,12 @@ async function main() {
   if (final.length) must(await act(TS.maya, 'saveStock', { updates: final }), 'final count');
   console.log(`Final count: ${final.length} items adjusted (largest correction ${r2(maxDiff)}).`);
 
+  // --- A short Team conversation, so the Messages page has something to show (different senders; the owner is Alex) ---
+  const chat = [['maya', 'Morning. Delivery came in, I put the lemons and limes in the walk-in.'], ['sam', 'Thanks Maya. Can someone check the tonic count before tonight?'],
+    ['jon', 'On it, we are low on the 200 ml bottles.'], [null, 'Good catch. I will add tonic to tomorrow\'s order.']];
+  for (const [who, text] of chat) must(await call(who ? TS[who] : T, 'POST', '/api/team/messages', { body: text }), 'team message');
+  console.log('Team chat: ' + chat.length + ' messages.');
+
   console.log('\nDemo restaurant ready.');
   console.log('  Login:    ' + OWNER_USERNAME + '  (staff: sam@demobar, maya@demobar, jon@demobar - see the README for the throwaway PIN)');
   console.log('  Restaurant id: ' + rid);
