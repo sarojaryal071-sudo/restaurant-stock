@@ -563,4 +563,18 @@ html:has(#platformRoot:not(.hidden)) { background-color: var(--charcoal-0); }
 #platformRoot .pf-expsum .pf-inl { margin-left: auto; }
 #platformRoot .pf-seg { flex-wrap: wrap; }
 
+
+/* ---------- Fix: date / month / time text vertically centred (iOS Safari put it at the top) ----------
+   With appearance:none WebKit drops the inner value box to the top-left. Give the control a fixed inner height (44px minus the 1px borders),
+   make the input and the inner value box flex containers that centre their content, and set the line-height to that same height. */
+#platformRoot input[type="date"], #platformRoot input[type="month"], #platformRoot input[type="time"], #platformRoot input[type="datetime-local"],
+.pf-invite input[type="date"] { display: flex; align-items: center; justify-content: flex-start; line-height: 42px; padding-top: 0; padding-bottom: 0; }
+#platformRoot input[type="date"]::-webkit-date-and-time-value, #platformRoot input[type="month"]::-webkit-date-and-time-value,
+#platformRoot input[type="time"]::-webkit-date-and-time-value, #platformRoot input[type="datetime-local"]::-webkit-date-and-time-value {
+  display: flex; align-items: center; justify-content: flex-start; text-align: left; height: 42px; min-height: 1.2em; line-height: 42px; margin: 0; padding: 0; }
+#platformRoot input[type="date"]::-webkit-datetime-edit, #platformRoot input[type="month"]::-webkit-datetime-edit,
+#platformRoot input[type="time"]::-webkit-datetime-edit, #platformRoot input[type="datetime-local"]::-webkit-datetime-edit { display: flex; align-items: center; padding: 0; line-height: normal; }
+#platformRoot .pf-pop .pf-custom input[type="date"] { height: 40px; min-height: 40px; line-height: 38px; }
+#platformRoot .pf-pop .pf-custom input[type="date"]::-webkit-date-and-time-value { height: 38px; line-height: 38px; }
+
 @media (min-width: 768px) { #platformRoot .pf-monthsel { width: 200px; flex: none; } }
