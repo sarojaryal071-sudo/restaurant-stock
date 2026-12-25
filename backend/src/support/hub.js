@@ -24,8 +24,10 @@ function arm(socket) {
   socket.data.idleTimer.unref && socket.data.idleTimer.unref();
 }
 
-async function identify(auth) {
-  const token = auth && typeof auth.token === 'string' ? auth.token : '';
+// The token comes from the handshake's Authorization header only (never the `auth` payload, which carries just the kind).
+async function identify(auth, headers) {
+  const token = require('../../auth').bearerOf(headers);
+  auth = auth || {};
   if (!token || token.length > 200) return null;
   if (auth.kind === 'platform') {
     const r = await query(
@@ -69,7 +71,7 @@ function attach(httpServer, opts = {}) {
   io.use(async (socket, next) => {
     try {
       if (limited('sock-conn:' + String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address).split(',').pop().trim(), 60, 60 * 1000)) return next(new Error('unauthorized'));
-      const who = await identify(socket.handshake.auth);
+      const who = await identify(socket.handshake.auth, socket.handshake.headers);
       if (!who) return next(new Error('unauthorized'));
       socket.data.who = who;
       next();

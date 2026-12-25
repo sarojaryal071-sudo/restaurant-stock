@@ -72,7 +72,7 @@ function supportLoadClient() {
 async function supportConnect(handlers) {
   try { await supportLoadClient(); } catch (e) { return; }
   if (supportSocket || !authToken) return;
-  const s = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'restaurant', token: authToken }, reconnectionAttempts: 3 });
+  const s = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'restaurant' }, extraHeaders: { Authorization: 'Bearer ' + authToken }, reconnectionAttempts: 3 });
   supportSocket = s;
   s.on('support:presence', (d) => { const el = document.getElementById('supOnline'); if (el) el.classList.toggle('hidden', !(d && d.online)); });
   s.on('ticket:message', (d) => { if (d && d.ticketId === supportOpenTicket) handlers.thread(); });

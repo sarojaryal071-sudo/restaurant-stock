@@ -54,12 +54,11 @@ async function setup() {
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  // Calls the API like the frontend does (token in the body / query string).
+  // Calls the API like the frontend does (token in the Authorization header only).
   async function call(token, method, path, body) {
     const url = new URL(base + path);
-    const opts = { method, headers: { 'Content-Type': 'application/json' } };
-    if (method === 'GET') { if (token) url.searchParams.set('token', token); }
-    else opts.body = JSON.stringify({ ...(body || {}), ...(token ? { token } : {}) });
+    const opts = { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } };
+    if (method !== 'GET') opts.body = JSON.stringify(body || {});
     const res = await fetch(url, opts);
     let json = null; try { json = await res.json(); } catch (e) { /* not json */ }
     return { status: res.status, body: json, ok: !!(res.status < 400 && json && json.ok === true) };

@@ -278,13 +278,13 @@ async function logout(req, res) {
 // -------------------------------------------------------------------
 // Middleware: requireAuth
 // -------------------------------------------------------------------
-// The session token: `Authorization: Bearer <token>` (preferred - never lands in URLs or access logs), else the legacy body/query field.
-function tokenOf(req) {
-  const h = String((req.headers && req.headers.authorization) || '');
-  if (/^Bearer\s+/i.test(h)) return h.replace(/^Bearer\s+/i, '').trim();
-  const t = (req.body && req.body.token) || (req.query && req.query.token);
-  return typeof t === 'string' ? t : '';
+// The session token is accepted ONLY as `Authorization: Bearer <token>`: a token in a URL, query string or body is ignored,
+// so it can never end up in access logs, browser history or Referer headers.
+function bearerOf(headers) {
+  const h = String((headers && headers.authorization) || '');
+  return /^Bearer\s+\S+$/i.test(h.trim()) ? h.trim().replace(/^Bearer\s+/i, '') : '';
 }
+function tokenOf(req) { return bearerOf(req.headers); }
 
 async function getRequireAuthSetting() {
   // Fail CLOSED in production: whatever the stored value is (missing, 'false', garbage), a token is required.
@@ -423,6 +423,7 @@ async function changePin(req, res) {
 
 module.exports = {
   tokenOf,
+  bearerOf,
   changePin,
   sessionIdleMinutes,
   isIdleExpired,

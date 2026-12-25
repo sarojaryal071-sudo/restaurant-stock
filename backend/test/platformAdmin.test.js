@@ -141,3 +141,14 @@ test('list shows counts and dates only; detail strips POS credentials; presets e
   const au = await t.call(tok, 'GET', '/api/platform/audit?limit=5');
   assert.ok(au.body.rows.length > 0 && au.body.actions.includes('ADMIN_LOGIN'));
 });
+
+test('SEC-A16 a platform token in the query string or body is refused (Authorization header only)', async (tc) => {
+  if (!t) return tc.skip('no Postgres');
+  const login = await t.call(null, 'POST', '/api/login', { username: 'root', pin: 'correct horse battery' });
+  const tok = login.body && login.body.token;
+  if (!tok) return tc.skip('fixture login not available');
+  assert.strictEqual((await fetch(t.base + '/api/platform/me', { headers: { Authorization: 'Bearer ' + tok } })).status, 200);
+  assert.strictEqual((await fetch(t.base + '/api/platform/me?token=' + tok)).status, 401);
+  const r = await fetch(t.base + '/api/platform/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }) });
+  assert.ok(r.status === 401 || r.status === 404);
+});

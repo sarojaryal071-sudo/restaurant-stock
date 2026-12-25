@@ -1109,7 +1109,7 @@
   async function connectLive() {
     try { await loadClient(); } catch (e) { return; }
     if (sock || !token) return;
-    sock = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'platform', token }, reconnectionAttempts: 3 });
+    sock = window.io(API_BASE.replace(/\/api\/?$/, ''), { auth: { kind: 'platform' }, extraHeaders: { Authorization: 'Bearer ' + token }, reconnectionAttempts: 3 });
     sock.on('connect', () => setOnline(true)); sock.on('disconnect', () => setOnline(false)); sock.on('connect_error', () => setOnline(false));
     sock.on('ticket:changed', (d) => { refreshBadge(); liveChange(d); });
   }

@@ -52,11 +52,7 @@ async function tryLogin(req, res) {
 }
 
 // Middleware for /api/platform/*: accepts ONLY platform_sessions tokens (a restaurant token is simply "not found").
-function tokenOf(req) {
-  const h = String(req.headers.authorization || '');
-  if (h.startsWith('Bearer ')) return h.slice(7).trim();
-  return (req.body && req.body.token) || req.query.token || '';
-}
+function tokenOf(req) { return require('../../auth').bearerOf(req.headers); }   // header only; a token in the URL or body is ignored
 async function requirePlatformAuth(req, res, next) {
   try {
     const token = tokenOf(req);

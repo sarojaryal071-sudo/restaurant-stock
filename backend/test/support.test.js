@@ -23,7 +23,7 @@ test.before(async () => {
 test.after(async () => { if (t) await t.close(); });
 
 const connect = (kind, token) => new Promise((resolve) => {
-  const s = io(t.base, { auth: { kind, token }, reconnection: false, transports: ['websocket'] });
+  const s = io(t.base, { auth: { kind }, extraHeaders: token ? { Authorization: 'Bearer ' + token } : {}, reconnection: false, transports: ['websocket'] });
   s.on('connect', () => resolve(s));
   s.on('connect_error', () => resolve(null));
 });

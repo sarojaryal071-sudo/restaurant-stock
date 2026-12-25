@@ -207,3 +207,31 @@ test('SEC-F2 resetting a staff PIN or deactivating them ends their sessions at o
   t.auth.clearAllAuthCaches();
   assert.strictEqual((await t.call(tok, 'GET', '/api/serving-units')).ok, false);   // requireAuth-only route
 });
+
+test('SEC-A15 a session token in the query string, the body or the socket auth payload is refused (header only)', async (tc) => {
+  if (!t) return tc.skip('no Postgres');
+  const tok = await t.auth.createSession(t.A.uid, t.A.rid); t.auth.clearAllAuthCaches();
+  const ok = await fetch(t.base + '/api/serving-units', { headers: { Authorization: 'Bearer ' + tok } });
+  assert.strictEqual((await ok.json()).ok, true, 'header works');
+  const q = await fetch(t.base + '/api/serving-units?token=' + tok);
+  assert.strictEqual((await q.json()).ok, false, 'query token accepted');
+  const b = await fetch(t.base + '/api/serving-units', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'x', token: tok }) });
+  assert.strictEqual((await b.json()).ok, false, 'body token accepted');
+  for (const h of ['Basic ' + tok, 'Bearer', 'Bearer  ', tok, 'bearer ' + tok + ' extra']) {
+    const r = await fetch(t.base + '/api/serving-units', { headers: { Authorization: h } });
+    assert.strictEqual((await r.json()).ok, false, 'accepted header form ' + h.slice(0, 12));
+  }
+  // logout with a body/query token must not revoke anything either
+  await fetch(t.base + '/api/logout?token=' + tok, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }) });
+  assert.strictEqual((await t.call(tok, 'GET', '/api/serving-units')).ok, true);
+  // socket: token inside `auth` is not read
+  const { io } = require('socket.io-client');
+  require('../src/support/hub').attach(t.server, { cors: { origin: true } });
+  const res = await new Promise((resolve) => {
+    const s = io(t.base, { auth: { kind: 'restaurant', token: tok }, reconnection: false, transports: ['websocket'], timeout: 3000 });
+    s.on('connect', () => { s.close(); resolve('connected'); });
+    s.on('connect_error', (e) => { s.close(); resolve(e.message); });
+    setTimeout(() => { s.close(); resolve('timeout'); }, 4000).unref();
+  });
+  assert.notStrictEqual(res, 'connected');
+});

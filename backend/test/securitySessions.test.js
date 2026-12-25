@@ -69,7 +69,7 @@ test('SEC-B6 live channel: no token, a restaurant token as admin, and a foreign 
   if (!t) return tc.skip('no Postgres');
   const { io } = require('socket.io-client');
   const connect = (auth) => new Promise((resolve) => {
-    const s = io(t.base, { auth, reconnection: false, transports: ['websocket'], timeout: 4000 });
+    const { token: tk0, ...rest } = auth; const s = io(t.base, { auth: rest, extraHeaders: tk0 ? { Authorization: 'Bearer ' + tk0 } : {}, reconnection: false, transports: ['websocket'], timeout: 4000 });
     setTimeout(() => { s.close(); resolve({ ok: false, msg: 'timeout' }); }, 5000).unref();
     s.on('connect', () => resolve({ s, ok: true }));
     s.on('connect_error', (e) => { s.close(); resolve({ ok: false, msg: e.message }); });
