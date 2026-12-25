@@ -4,7 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const { runMigrations } = require('./migration');
 const { pool } = require('./database');
-const { login, logout, changePin, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
+const { tokenOf, login, logout, changePin, requireAuth, validateSession, sessionIdleMinutes, touchSession, getRestaurant, resolvePermissions } = require('./auth');
 const requirePermission = require('./src/middleware/requirePermission');
 const inventory = require('./inventory');
 const recipes = require('./recipes');
@@ -27,13 +27,11 @@ const app = express();
 // ---------------------------------------------------------------
 // CORS
 // ---------------------------------------------------------------
-const allowedOrigins = [
-  process.env.FRONTEND_URL,
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5500',
-  'http://localhost:5500'
-].filter(Boolean);
+const security = require('./src/middleware/security');
+const allowedOrigins = security.allowedOrigins();
+app.disable('x-powered-by');
+app.use(security.securityHeaders);
+app.use(security.hideServerErrors);
 
 app.use(cors({
   origin: function (origin, callback) {
@@ -56,7 +54,7 @@ app.use(cors({
 // to.
 app.use(compression());
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 // Platform error log (dormant unless PLATFORM_ADMIN_ENABLED=true): records 5xx responses only, never bodies/headers/tokens.
 if (process.env.PLATFORM_ADMIN_ENABLED === 'true') app.use(require('./src/platform/errors').capture);
 
@@ -69,7 +67,7 @@ app.get('/api/ping', (req, res) => res.json({ ok: true }));
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
-    const token = req.query.token;
+    const token = tokenOf(req);
     if (token) {
       const session = await validateSession(token);
       if (session) {
@@ -118,7 +116,7 @@ app.get('/api/getConfig', async (req, res) => {
     }
     res.json({ ok: true, restaurantName: 'Stock Counter' });
   } catch (err) {
-    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message });
+    res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: 'Something went wrong.' });
   }
 });
 
@@ -654,11 +652,7 @@ app.patch('/api/staff/:id', (req, res, next) => {
 // ---------------------------------------------------------------
 // Error handling
 // ---------------------------------------------------------------
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.locals.platformError = err;
-  res.status(500).json({ ok: false, code: 'SERVER_ERROR', error: err.message || 'Internal server error' });
-});
+app.use(security.errorHandler);
 
 const PORT = process.env.PORT || 3000;
 

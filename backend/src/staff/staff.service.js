@@ -4,9 +4,7 @@ const repository = require('./staff.repository');
 const rolesService = require('../roles/roles.service');
 const { clearSessionsForUser } = require('../../auth');
 
-function hashPin(pin) {
-  return crypto.createHash('sha256').update(pin).digest('hex');
-}
+const hashPin = (pin) => require('../pinHash').hashPinSecure(pin);   // salted scrypt (async)
 
 function validateName(name) {
   if (!name || !String(name).trim()) throw { code: 'VALIDATION_ERROR', error: 'Name is required.' };
@@ -53,11 +51,16 @@ async function previewUsername(restaurantId, name) {
   return generateUsername(String(name || '').trim(), restaurantId);
 }
 
-async function createStaff(restaurantId, name, pin, roleId) {
+// Only a Manager (the system role) may create, change, remove or assign Managers. Otherwise anyone who was given the "staff" switches
+// could reset the owner's PIN or promote an accomplice, which is a full takeover of the restaurant account.
+const NOT_MANAGER = { code: 'FORBIDDEN', error: 'Only a Manager can change a Manager account.' };
+
+async function createStaff(restaurantId, name, pin, roleId, actorIsManager = false) {
   const role = await rolesService.resolveRoleForStaff(restaurantId, roleId);
+  if (role.is_system && !actorIsManager) throw NOT_MANAGER;
   const cleanedName = validateName(name);
   const cleanedPin = validatePin(pin);
-  const hash = hashPin(cleanedPin);
+  const hash = await hashPin(cleanedPin);
   if (await archivedUsernameClash(restaurantId, cleanedName)) {
     throw { code: 'ARCHIVED_LOGIN', error: 'That login belongs to a removed person. Use a different name.' };
   }
@@ -65,19 +68,21 @@ async function createStaff(restaurantId, name, pin, roleId) {
   return repository.createStaff(restaurantId, cleanedName, hash, username, role);
 }
 
-async function updateStaff(restaurantId, userId, updates, currentUserId) {
+async function updateStaff(restaurantId, userId, updates, currentUserId, actorIsManager = false) {
   const staff = await repository.getStaffById(userId, restaurantId);
   if (!staff) throw { code: 'NOT_FOUND', error: 'Staff member not found.' };
 
   if (userId === currentUserId) {
     throw { code: 'FORBIDDEN', error: 'You cannot edit your own account.' };
   }
+  if (staff.role_is_system && !actorIsManager) throw NOT_MANAGER;
 
   const fields = {};
   let roleChange = null;
 
   if (updates.roleId !== undefined && updates.roleId !== staff.role_id) {
     const role = await rolesService.resolveRoleForStaff(restaurantId, updates.roleId);
+    if (role.is_system && !actorIsManager) throw NOT_MANAGER;
     if (staff.role_is_system && !role.is_system) {
       if ((await repository.countOtherActiveManagers(restaurantId, userId)) === 0) {
         throw { code: 'LAST_MANAGER', error: 'This is the last active Manager. Make someone else a Manager first.' };
@@ -94,7 +99,7 @@ async function updateStaff(restaurantId, userId, updates, currentUserId) {
 
   if (updates.pin !== undefined) {
     const cleanedPin = validatePin(updates.pin);
-    fields.password_hash = hashPin(cleanedPin);
+    fields.password_hash = await hashPin(cleanedPin);
   }
 
   if (updates.is_active !== undefined) {
@@ -107,12 +112,16 @@ async function updateStaff(restaurantId, userId, updates, currentUserId) {
   }
 
   const user = await repository.updateStaff(userId, restaurantId, fields);
-  if (fields.role_id !== undefined || fields.is_active !== undefined) clearSessionsForUser(userId);
+  // A reset PIN, a role change or a deactivation ends that person's existing sessions (a stolen token must not outlive them).
+  if (fields.password_hash !== undefined || fields.role_id !== undefined || fields.is_active !== undefined) {
+    await query(`DELETE FROM sessions WHERE user_id = $1`, [userId]);
+    clearSessionsForUser(userId);
+  }
   if (user) user.roleChange = roleChange;
   return user;
 }
 
-async function deleteStaff(restaurantId, userId, currentUserId) {
+async function deleteStaff(restaurantId, userId, currentUserId, actorIsManager = false) {
   const { transaction } = require('../../database');
   return transaction(async (tx) => {
     const found = await tx(
@@ -124,6 +133,7 @@ async function deleteStaff(restaurantId, userId, currentUserId) {
     const u = found.rows[0];
     if (!u || u.is_deleted) throw { code: 'NOT_FOUND', error: 'Staff member not found.' };
     if (userId === currentUserId) throw { code: 'FORBIDDEN', error: 'You cannot delete your own account.' };
+    if (u.role_is_system && !actorIsManager) throw NOT_MANAGER;
     if (u.role_is_system && u.is_active) {
       const others = await tx(
         `SELECT COUNT(*)::int AS n FROM users x JOIN roles r ON r.id = x.role_id

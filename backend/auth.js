@@ -176,18 +176,42 @@ async function login(req, res) {
     return require('./src/platform/platformAuth').tryLogin(req, res);
   }
 
-  const hash = hashPin(pin);
-  const userRes = await query(
-      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin,
+  // Type confusion: only strings (a PIN may arrive as a number from older clients).
+  if (typeof username !== 'string' || !(typeof pin === 'string' || typeof pin === 'number') || username.length > 100 || String(pin).length > 64) {
+    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' });
+  }
+  const guard = require('./src/loginGuard');
+  const { verifyPin, verifyDummy, isLegacy, hashPinSecure } = require('./src/pinHash');
+  const ip = guard.ipOf(req);
+  const wait = guard.blockedFor(username, ip);
+  if (wait > 0) {
+    res.set('Retry-After', String(wait));
+    return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again in ' + Math.max(1, Math.ceil(wait / 60)) + ' minute(s).' });
+  }
+  const candidates = await query(
+      `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin, u.password_hash,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
        FROM users u
        LEFT JOIN roles r ON r.id = u.role_id
-       WHERE u.username = $1 AND u.password_hash = $2 AND u.is_active = TRUE`,
-          [req.body.username, hash]
+       WHERE u.username = $1 AND u.is_active = TRUE`,
+          [username]
   );
+  // Same work whether or not the username exists, so response time does not reveal which usernames are real.
+  let matched = null;
+  if (!candidates.rows.length) await verifyDummy(pin);
+  for (const row of candidates.rows) { if (!matched && await verifyPin(pin, row.password_hash)) matched = row; }
+  const userRes = { rows: matched ? [matched] : [] };
 
   if (userRes.rows.length === 0) {
+    guard.recordFailure(username, ip);
+    query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'LOGIN_FAILED', $2, NULL, $3, NOW())`,
+      [uuidv4(), 'Failed login for "' + username.replace(/[^\w@.\- ]/g, '?').slice(0, 60) + '"', candidates.rows[0] ? candidates.rows[0].restaurant_id : null]).catch(() => {});
     return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' });
+  }
+  guard.recordSuccess(username, ip);
+  if (isLegacy(matched.password_hash)) {
+    // Upgrade the old unsalted hash to salted scrypt now that the PIN is known to be right.
+    hashPinSecure(pin).then((h) => query(`UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3`, [h, matched.id, matched.password_hash])).catch(() => {});
   }
 
   const user = userRes.rows[0];
@@ -238,7 +262,7 @@ async function login(req, res) {
 // Logout handler
 // -------------------------------------------------------------------
 async function logout(req, res) {
-  const token = req.body.token || req.query.token;
+  const token = tokenOf(req);
   if (token) {
     if (process.env.PLATFORM_ADMIN_ENABLED === 'true') require('./src/support/hub').disconnectToken(token);
     await deleteSession(token);
@@ -254,6 +278,14 @@ async function logout(req, res) {
 // -------------------------------------------------------------------
 // Middleware: requireAuth
 // -------------------------------------------------------------------
+// The session token: `Authorization: Bearer <token>` (preferred - never lands in URLs or access logs), else the legacy body/query field.
+function tokenOf(req) {
+  const h = String((req.headers && req.headers.authorization) || '');
+  if (/^Bearer\s+/i.test(h)) return h.replace(/^Bearer\s+/i, '').trim();
+  const t = (req.body && req.body.token) || (req.query && req.query.token);
+  return typeof t === 'string' ? t : '';
+}
+
 async function getRequireAuthSetting() {
   // Fail CLOSED in production: whatever the stored value is (missing, 'false', garbage), a token is required.
   if (process.env.NODE_ENV === 'production') return 'true';
@@ -283,7 +315,7 @@ async function requireAuth(req, res, next) {
     }
   }
 
-  const token = req.body.token || req.query.token;
+  const token = tokenOf(req);
   if (!token) {
     return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Missing authentication token.' });
   }
@@ -370,9 +402,19 @@ async function changePin(req, res) {
   try { assertPin(newPin); } catch (e) { return res.json({ ok: false, ...e }); }
   if (!req.auth.userId) return res.json({ ok: false, code: 'FORBIDDEN', error: 'Not available.' });
   if (String(newPin) === String(currentPin)) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Choose a PIN different from the current one.' });
-  const r = await query(`UPDATE users SET password_hash = $1, must_change_pin = FALSE WHERE id = $2 AND password_hash = $3 AND is_active = TRUE RETURNING id`,
-    [hashPin(String(newPin)), req.auth.userId, hashPin(String(currentPin == null ? '' : currentPin))]);
-  if (!r.rows.length) return res.json({ ok: false, code: 'INVALID_PIN', error: 'The current PIN you entered is incorrect.' });
+  const { verifyPin, hashPinSecure } = require('./src/pinHash');
+  const cur = await query(`SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE`, [req.auth.userId]);
+  const ip = require('./src/loginGuard').ipOf(req), gk = 'chg:' + req.auth.userId;
+  const guard = require('./src/loginGuard');
+  if (guard.blockedFor(gk, ip) > 0) return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again later.' });
+  if (!cur.rows[0] || !(await verifyPin(currentPin == null ? '' : currentPin, cur.rows[0].password_hash))) {
+    guard.recordFailure(gk, ip);
+    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The current PIN you entered is incorrect.' });
+  }
+  await query(`UPDATE users SET password_hash = $1, must_change_pin = FALSE WHERE id = $2`, [await hashPinSecure(String(newPin)), req.auth.userId]);
+  // Every other signed-in device of this person is signed out; this one stays.
+  await query(`DELETE FROM sessions WHERE user_id = $1 AND token <> $2`, [req.auth.userId, req.sessionToken]);
+  clearSessionsForUser(req.auth.userId);
   clearSessionCache(req.sessionToken);
   await query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'PIN_CHANGED', 'User changed their PIN', $2, $3, NOW())`,
     [uuidv4(), req.auth.userId, req.auth.restaurantId]).catch(() => {});
@@ -380,6 +422,7 @@ async function changePin(req, res) {
 }
 
 module.exports = {
+  tokenOf,
   changePin,
   sessionIdleMinutes,
   isIdleExpired,

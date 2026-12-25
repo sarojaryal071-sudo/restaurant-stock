@@ -15,7 +15,7 @@ async function list(req, res) {
 async function create(req, res) {
   try {
     const { name, pin, roleId } = req.body;
-    const user = await service.createStaff(req.auth.restaurantId, name, pin, roleId);
+    const user = await service.createStaff(req.auth.restaurantId, name, pin, roleId, req.auth.role === 'manager');
     await logActivity(req.auth.restaurantId, req.auth.userId, 'CREATE_USER', `User "${user.name || name}" created`,
       { entity: 'user', entityId: user.id, changes: [{ field: 'name', from: null, to: user.name || name }, { field: 'role', from: null, to: user.role_name }] });
     res.json({ ok: true, user });
@@ -30,7 +30,7 @@ async function update(req, res) {
   try {
     const userId = req.params.id;
     const updates = req.body;
-    const user = await service.updateStaff(req.auth.restaurantId, userId, updates, req.auth.userId);
+    const user = await service.updateStaff(req.auth.restaurantId, userId, updates, req.auth.userId, req.auth.role === 'manager');
     const changed = [];
     if (updates.name !== undefined) changed.push('name');
     if (updates.pin !== undefined) changed.push('PIN changed');
@@ -60,7 +60,7 @@ async function usernamePreview(req, res) {
 
 async function remove(req, res) {
   try {
-    const r = await service.deleteStaff(req.auth.restaurantId, req.params.id, req.auth.userId);
+    const r = await service.deleteStaff(req.auth.restaurantId, req.params.id, req.auth.userId, req.auth.role === 'manager');
     await logActivity(req.auth.restaurantId, req.auth.userId, r.archived ? 'STAFF_ARCHIVED' : 'STAFF_DELETED',
       `Staff ${r.archived ? 'archived' : 'deleted'}: "${r.name}" (${r.roleName || 'no role'}), ${r.archived ? 'had recorded history' : 'no history'}`,
       { entity: 'user', entityId: r.id, changes: [{ field: 'status', from: 'active', to: r.archived ? 'archived' : 'deleted' }] });
