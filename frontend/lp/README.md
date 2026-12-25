@@ -1,0 +1,52 @@
+# Public landing page (`/`)
+
+Plain static HTML, CSS and one small JS file. No framework, no build step, no third-party requests (fonts and images are self-hosted).
+The landing page does **not** load the app's `styles.css` or scripts.
+
+## Address map (Vercel static hosting, `frontend/vercel.json`, `cleanUrls` on)
+
+| Address | Served from |
+| --- | --- |
+| `/` | `index.html` (landing page) |
+| `/app` | `app.html` (**the Stock Counter app; it moved here from `/`**) |
+| `/login` | redirect to `/app` |
+| `/privacy`, `/terms` | `privacy.html`, `terms.html` (Draft banner, `noindex`) |
+| `/admin` and any unknown path | `404.html` |
+
+The app itself is unchanged apart from the move. Sign-out and idle logout stay on `/app` (the login view); nothing sends people back to `/`.
+Invitation links created by the admin console look like `/?invite=TOKEN`; the landing page forwards them to `/app` with the full query, so they keep working.
+The manifest `start_url` is `/app` (scope `/`). The repo has no service worker, so none was changed.
+
+## Returning users go straight to the app
+
+The first thing in the landing page `<head>` is a tiny inline script. It runs `location.replace('/app' + location.search + location.hash)`
+(and hides the page first, so there is no flash) when any of these is true:
+
+1. the page is running as an installed app (`display-mode: standalone` or `navigator.standalone`);
+2. a saved session exists: localStorage `stock_counter_token`;
+3. the browser holds any trace of earlier app use: any localStorage key starting with `sc_` or `sc:` (for example `sc_theme`, `sc_restaurant`, `sc_permissions`, `sc_returning`, `sc:draftPrompt`);
+4. the query string has `invite`, `reset`, `verify` or `signup`.
+
+The app also sets `sc_returning=1` on load as an extra hint. New visitors and search crawlers have none of these and see the landing page. The landing page never writes to storage.
+
+## Kill switch and rollback
+
+* Set `LANDING_ENABLED: false` in `lp/config.js`: `/` immediately redirects everyone to `/app`.
+* Or revert the commits: the app at `/app` keeps working either way (the old address `/` then serves whatever `index.html` is; to restore the old app-at-root layout, move `app.html` back to `index.html` and drop `vercel.json`).
+
+## Owner settings (`lp/config.js` only)
+
+* `SIGNUP_URL`: empty for now. When set (for example `/signup`) every "Start free trial" button goes there. While empty, the buttons open an email to `CONTACT_EMAIL` with the subject "Early access request"; if that is empty too, they scroll to Pricing.
+* `CONTACT_EMAIL`: **placeholder `hello@example.com`, replace it.** Used by the trial buttons, the footer Contact link and the legal pages. The HTML also contains the same placeholder as the no-JavaScript fallback: search for `hello@example.com` in `index.html`, `privacy.html`, `terms.html`.
+* `CANONICAL_ORIGIN`: **placeholder `https://stockcounter.example`, replace it with the real domain**, then run `node scripts/stamp-assets.js`. That copies the domain into the canonical link, Open Graph/Twitter tags, `sitemap.xml` and `robots.txt`.
+* `SIGNIN_URL` (`/app`), `PRODUCT_NAME`.
+
+Run `node scripts/stamp-assets.js` before every frontend commit (it also adds `?v=hash` cache-busting to the css/js files of the app and the landing pages).
+
+## Removing the Draft banner and `noindex` (Privacy and Terms)
+
+After a legal review: in `privacy.html` and `terms.html` delete the `<meta name="robots" content="noindex">` line and the `<div class="lp-draft">...</div>` banner, and add the two pages to `sitemap.xml` if wanted.
+
+## Screenshots
+
+Only demo screenshots from `docs/landing/screenshots/web/` are used (never edited; cropped with CSS). `python3 tools/landing-images.py` copies them into `lp/img/` (original = 2x, half-width copy = 1x). To replace a screenshot, overwrite the file with the same name in `docs/landing/screenshots/web/` and rerun the script. `lp/img/og-image.png` (1200x630) was composed from the hero screenshots.

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="/lp/config.js?v=685e82e0"></script>
+<script>
+/* Returning users, installed apps, invite links and the kill switch go straight to /app, before anything renders. See lp/README.md. */
+(function () {
+  try {
+    var c = window.LP_CONFIG || {}, go = c.LANDING_ENABLED === false;
+    if (!go && /[?&](invite|reset|verify|signup)(=|&|$)/.test(location.search)) go = true;
+    if (!go && ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true)) go = true;
+    if (!go) { var ls = window.localStorage; for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k === 'stock_counter_token' || k.indexOf('sc_') === 0 || k.indexOf('sc:') === 0) { go = true; break; } } }
+    if (go) { document.documentElement.style.display = 'none'; location.replace('/app' + location.search + location.hash); }
+  } catch (e) { }
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy - Stock Counter</title>
+<meta name="description" content="Privacy for Stock Counter (draft).">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://stockcounter.example/privacy">
+<meta name="theme-color" content="#121113">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
+<link rel="preload" href="/lp/fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/lp/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/lp/css/landing.css?v=e4c503ff">
+</head>
+<body>
+<a class="lp-skip" href="#main">Skip to content</a>
+<header class="lp-nav">
+  <div class="lp-wrap lp-nav-row">
+    <a class="lp-wordmark" href="/" aria-label="Stock Counter, home">Stock Counter</a>
+    <nav class="lp-nav-links" aria-label="Main"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></nav>
+    <div class="lp-nav-actions">
+      <a class="lp-signin" href="/app" data-lp-signin>Sign in</a>
+      <a class="lp-btn lp-btn-gold lp-btn-sm" href="/#pricing" data-lp-trial>Start free trial</a>
+    </div>
+    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+  <nav class="lp-menu" id="lpMenu" aria-label="Menu">
+    <a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a>
+    <a href="/app" data-lp-signin>Sign in</a>
+    <a class="lp-btn lp-btn-gold" href="/#pricing" data-lp-trial>Start free trial</a>
+  </nav>
+</header>
+<div class="lp-draft" role="note">Draft - to be reviewed before launch</div>
+<main id="main" class="lp-legal lp-light"><div class="lp-wrap"><h1>Privacy</h1>
+<p>This is a plain placeholder. It has not been reviewed by a lawyer and makes no legal promises.</p>
+<h2>What we collect</h2><p>Account details that you or your staff give us, and the stock, recipe and sales data that your venue enters into Stock Counter.</p>
+<h2>This website</h2><p>This website does not use tracking cookies, analytics or third-party scripts.</p>
+<h2>Your data</h2><p>You can ask us to export or delete your venue's data at any time.</p>
+<h2>Contact</h2><p>Email <a href="mailto:hello@example.com" data-lp-contact>hello@example.com</a>.</p>
+</div></main>
+<footer class="lp-footer">
+  <div class="lp-wrap lp-footer-row">
+    <a class="lp-wordmark" href="/">Stock Counter</a>
+    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Sign in</a></nav>
+    <small>Made in Finland.</small>
+  </div>
+</footer>
+<script src="/lp/js/landing.js?v=e5026627" defer></script>
+</body>
+</html>

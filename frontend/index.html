@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <script src="/lp/config.js?v=685e82e0"></script>
 <script>
-/* Returning users, installed apps, invite links and the kill switch go straight to /app, before anything renders. */
+/* Returning users, installed apps, invite links and the kill switch go straight to /app, before anything renders. See lp/README.md. */
 (function () {
   try {
     var c = window.LP_CONFIG || {}, go = c.LANDING_ENABLED === false;
@@ -16,7 +16,156 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stock Counter</title>
+<title>Stock Counter - Stock control for bars and restaurants</title>
+<meta name="description" content="Count stock on your phone, match POS sales to your items and track cocktail recipes with real serving sizes. Free during early access.">
+<link rel="canonical" href="https://stockcounter.example/">
+<meta name="theme-color" content="#121113">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
+<link rel="preload" href="/lp/fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/lp/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Stock Counter">
+<meta property="og:title" content="Stock Counter - Stock control for bars and restaurants">
+<meta property="og:description" content="Count stock on your phone, match POS sales to your items and track cocktail recipes with real serving sizes. Free during early access.">
+<meta property="og:url" content="https://stockcounter.example/">
+<meta property="og:image" content="https://stockcounter.example/lp/img/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Stock Counter - Stock control for bars and restaurants">
+<meta name="twitter:description" content="Count stock on your phone, match POS sales to your items and track cocktail recipes with real serving sizes. Free during early access.">
+<meta name="twitter:image" content="https://stockcounter.example/lp/img/og-image.png">
+<link rel="preload" as="image" href="/lp/img/04-sales-overview-desktop-dark-1x.webp" imagesrcset="/lp/img/04-sales-overview-desktop-dark-1x.webp 800w, /lp/img/04-sales-overview-desktop-dark.webp 1600w" imagesizes="(max-width: 899px) 92vw, 640px" fetchpriority="high">
+<link rel="stylesheet" href="/lp/css/landing.css?v=e4c503ff">
 </head>
-<body><main><h1>Stock Counter</h1><p><a href="/app">Sign in</a></p></main></body>
+<body>
+<a class="lp-skip" href="#main">Skip to content</a>
+<header class="lp-nav">
+  <div class="lp-wrap lp-nav-row">
+    <a class="lp-wordmark" href="/" aria-label="Stock Counter, home">Stock Counter</a>
+    <nav class="lp-nav-links" aria-label="Main"><a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+    <div class="lp-nav-actions">
+      <a class="lp-signin" href="/app" data-lp-signin>Sign in</a>
+      <a class="lp-btn lp-btn-gold lp-btn-sm" href="#pricing" data-lp-trial>Start free trial</a>
+    </div>
+    <button class="lp-burger" id="lpBurger" type="button" aria-expanded="false" aria-controls="lpMenu" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+  <nav class="lp-menu" id="lpMenu" aria-label="Menu">
+    <a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
+    <a href="/app" data-lp-signin>Sign in</a>
+    <a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a>
+  </nav>
+</header>
+<main id="main">
+<section class="lp-hero lp-dark" aria-labelledby="lpHeroTitle">
+  <div class="lp-wrap lp-hero-grid">
+    <div>
+      <p class="lp-eyebrow">For bars and restaurants</p>
+      <h1 class="lp-h1" id="lpHeroTitle">Every bottle accounted for.</h1>
+      <p class="lp-lead">Count your stock, import your POS sales, and see exactly where bottles went. Made for bars, wine lists and cocktails.</p>
+      <div class="lp-hero-actions"><a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a><a class="lp-btn lp-btn-outline" href="#how-it-works">See how it works</a></div>
+      <p class="lp-hero-note">Free during early access. No card needed.</p>
+    </div>
+    <div class="lp-hero-visual">
+      <div class="lp-frame"><img src="/lp/img/04-sales-overview-desktop-dark-1x.webp" srcset="/lp/img/04-sales-overview-desktop-dark-1x.webp 800w, /lp/img/04-sales-overview-desktop-dark.webp 1600w" sizes="(max-width: 899px) 92vw, 640px" width="1600" height="1111" alt="The Stock Counter sales overview on a desktop screen: products sold, items sold, unresolved and unmatched sales." fetchpriority="high"></div>
+      <div class="lp-phone"><img src="/lp/img/01-counting-list-phone-dark-1x.webp" srcset="/lp/img/01-counting-list-phone-dark-1x.webp 390w, /lp/img/01-counting-list-phone-dark.webp 780w" sizes="180px" width="780" height="1688" alt="The Stock Counter counting list on a phone, with minus and plus buttons next to each bottle."></div>
+    </div>
+  </div>
+</section>
+
+<section class="lp-light lp-problem" aria-labelledby="lpProblem">
+  <div class="lp-wrap">
+    <h2 class="lp-h2" id="lpProblem">Where did the bottle go?</h2>
+    <div class="lp-cols3 lp-reveal">
+      <div class="lp-problem-item"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><p>Counting takes hours and nobody trusts the numbers</p></div>
+      <div class="lp-problem-item"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg><p>POS sales and stock never match</p></div>
+      <div class="lp-problem-item"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0z"/><path d="M12 14v6M8 21h8"/></svg><p>Cocktail recipes live in someone's head</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="lp-light lp-light-2 lp-section" id="how-it-works" aria-labelledby="lpSteps">
+  <div class="lp-wrap">
+    <h2 class="lp-h2" id="lpSteps">From count to answer in three steps</h2>
+    <ol class="lp-steps" style="list-style:none;padding:0">
+      <li class="lp-step lp-reveal">
+        <div class="lp-tile "><img src="/lp/img/01-counting-list-phone-dark-1x.webp" srcset="/lp/img/01-counting-list-phone-dark-1x.webp 390w, /lp/img/01-counting-list-phone-dark.webp 780w" sizes="360px" width="780" height="1688" alt="The counting list on a phone: aged rum, blanco tequila and other spirits with quantity boxes." style="width:100%;margin-top:-17.82%" loading="lazy" decoding="async"></div>
+        <div><div class="lp-step-head"><span class="lp-num" aria-hidden="true">1</span><h3>Count on your phone</h3></div><p>Quick taps, a whole bar in minutes.</p></div>
+      </li>
+      <li class="lp-step lp-reveal">
+        <div class="lp-tile "><img src="/lp/img/03-sales-import-matching-desktop-dark-1x.webp" srcset="/lp/img/03-sales-import-matching-desktop-dark-1x.webp 800w, /lp/img/03-sales-import-matching-desktop-dark.webp 1600w" sizes="460px" width="1600" height="1222" alt="Sales import matching: POS product names resolved to recipes, with a suggested match and a Confirm button for unresolved lines." style="width:126.984%;margin-left:-23.81%;margin-top:-6.667%" loading="lazy" decoding="async"></div>
+        <div><div class="lp-step-head"><span class="lp-num" aria-hidden="true">2</span><h3>Import your POS sales report</h3></div><p>Product names from your POS match your items.</p></div>
+      </li>
+      <li class="lp-step lp-reveal">
+        <div class="lp-tile "><img src="/lp/img/04-sales-overview-desktop-dark-1x.webp" srcset="/lp/img/04-sales-overview-desktop-dark-1x.webp 800w, /lp/img/04-sales-overview-desktop-dark.webp 1600w" sizes="460px" width="1600" height="1111" alt="The sales overview: products sold, items sold, unresolved lines and unmatched products at a glance." style="width:126.984%;margin-left:-23.81%;margin-top:-26.587%" loading="lazy" decoding="async"></div>
+        <div><div class="lp-step-head"><span class="lp-num" aria-hidden="true">3</span><h3>See the difference</h3></div><p>Sold, unresolved and unmatched at a glance.</p></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="lp-light lp-section" id="features" aria-labelledby="lpFeatures">
+  <div class="lp-wrap">
+    <h2 class="lp-h2" id="lpFeatures">Built for how bars really work</h2>
+    <div class="lp-cards">
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/></svg><h3>Fast counting</h3><p>Count a full bar from your phone with quick taps.</p></article>
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0z"/><path d="M12 14v6M8 21h8"/></svg><h3>Recipes and servings</h3><p>Glass, bottle or shot: stock drops by the right amount.</p></article>
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3>POS name matching</h3><p>Product names from your POS match your items, and the system learns.</p></article>
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><h3>Reports</h3><p>Stock and sales for any period.</p></article>
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><h3>Staff roles</h3><p>Owners, managers and bartenders see only what they need.</p></article>
+      <article class="lp-card lp-reveal"><svg class="lp-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><h3>Activity log</h3><p>See who counted, changed or imported what.</p></article>
+    </div>
+    <div class="lp-wide lp-reveal">
+      <div><h3>Cocktails with real serving sizes</h3><p>Stock drops by the right amount with glass, bottle or shot measurements.</p></div>
+      <div class="lp-tile lp-tile-wide"><img src="/lp/img/06-recipes-list-desktop-dark-1x.webp" srcset="/lp/img/06-recipes-list-desktop-dark-1x.webp 800w, /lp/img/06-recipes-list-desktop-dark.webp 1600w" sizes="560px" width="1600" height="1389" alt="The recipes list: Gin and Tonic, Margarita, Mojito, Negroni and other cocktails." style="width:126.984%;margin-left:-23.81%;margin-top:-8.73%" loading="lazy" decoding="async"></div>
+    </div>
+  </div>
+</section>
+
+<section class="lp-light lp-light-2 lp-why" aria-label="Why we built this">
+  <div class="lp-wrap lp-reveal"><p>Built in a working bar in Finland. We use it ourselves to count our own bar's stock.</p></div>
+</section>
+
+<section class="lp-light lp-section" id="pricing" aria-labelledby="lpPricing">
+  <div class="lp-wrap">
+    <h2 class="lp-h2" id="lpPricing">Simple pricing, coming soon</h2>
+    <div class="lp-price lp-reveal">
+      <h3>Early access</h3>
+      <p class="lp-price-lead">Free while we build with our first venues</p>
+      <ul class="lp-ticks"><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All features included</li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Help setting up from the founder</li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Shape what we build next</li></ul>
+      <a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a>
+      <p class="lp-fine">Paid plans will be announced before early access ends. You will always get notice.</p>
+    </div>
+  </div>
+</section>
+
+<section class="lp-light lp-light-2 lp-section" id="faq" aria-labelledby="lpFaq">
+  <div class="lp-wrap">
+    <h2 class="lp-h2" id="lpFaq">Questions</h2>
+    <div class="lp-faq lp-reveal">
+      <details open><summary>Does it work with my POS?</summary><p>You can import sales reports from your POS today. Flatpay is supported now; more formats are on the way.</p></details>
+      <details><summary>Do my staff need accounts?</summary><p>Yes. Each person gets their own login and role, so you can always see who counted what.</p></details>
+      <details><summary>Can I use it on a phone?</summary><p>Yes. It is built phone-first and works on tablets and computers too.</p></details>
+      <details><summary>What happens to my data?</summary><p>Your data stays yours and is stored on secure servers in Europe. You can ask us to delete it at any time.</p></details>
+      <details><summary>Is it only for bars?</summary><p>It is built bar-first, but restaurants and cafes with drinks and ingredients to count can use it too.</p></details>
+      <details><summary>How do I get help?</summary><p>Email us. Early-access venues also get help setting up.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="lp-band" aria-labelledby="lpBand">
+  <div class="lp-wrap"><h2 id="lpBand">Ready to count with confidence?</h2><a class="lp-btn lp-btn-gold" href="#pricing" data-lp-trial>Start free trial</a></div>
+</section>
+</main>
+<footer class="lp-footer">
+  <div class="lp-wrap lp-footer-row">
+    <a class="lp-wordmark" href="/">Stock Counter</a>
+    <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:hello@example.com" data-lp-contact>Contact</a><a href="/app" data-lp-signin>Sign in</a></nav>
+    <small>Made in Finland.</small>
+  </div>
+</footer>
+<script src="/lp/js/landing.js?v=e5026627" defer></script>
+</body>
 </html>
