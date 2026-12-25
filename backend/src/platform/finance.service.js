@@ -5,7 +5,9 @@ const { query, transaction } = require('../../database');
 const { CURRENCY } = require('./finance.constants');
 
 const CATEGORIES = ['hosting', 'database', 'domain', 'tools', 'other'];
-const RECURRING = ['none', 'monthly'];
+const RECURRING = ['none', 'monthly', 'quarterly', 'yearly'];
+const PERIOD_MONTHS = { monthly: 1, quarterly: 3, yearly: 12 };   // months between charges
+const BASES = ['spread', 'cash'];
 const TODAY = `(NOW() AT TIME ZONE 'UTC')::date`;
 const MAX_CENTS = 100000000;                    // 1,000,000.00: a sanity cap, not a business rule
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -34,13 +36,40 @@ function cents(v, { min = 0, what = 'The amount' } = {}) {
 }
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 
-// Expenses counting in month [m, m+1): one-off by date; monthly from spent_on until end_on (no rows are generated).
-const EXP_IN_MONTH = (m, next) => `((e.recurring = 'none' AND e.spent_on >= ${m} AND e.spent_on < ${next})
-   OR (e.recurring = 'monthly' AND e.spent_on < ${next} AND (e.end_on IS NULL OR e.end_on >= ${m})))`;
+/*
+ * What an expense costs in one calendar month m (m = first day of that month), as a SQL expression over alias e.
+ * A recurring expense starts in the month of spent_on, repeats every N months (monthly 1, quarterly 3, yearly 12) and runs through
+ * the month that contains end_on (inclusive); with no end_on it never stops. No rows are generated.
+ *   k = whole months between the start month and m (k < 0 = not started yet).
+ *   one-off         : amount in its own month, both bases.
+ *   basis 'cash'    : the FULL amount in each charge month (k mod N = 0), 0 in the months between.
+ *   basis 'spread'  : amount / N in EVERY active month. A cycle of A cents over N months must add up to exactly A, so the month at
+ *                     cycle index i = k mod N (0..N-1) gets floor(A/N) plus 1 cent for the first (A mod N) indexes of the cycle.
+ *                     e.g. 10000 over 12 months: floor 833, remainder 4, so the first 4 months get 834 and the other 8 get 833 (4x834 + 8x833 = 10000);
+ *                     100 over 3 months: 34, 33, 33.
+ * Monthly (N = 1) is identical under both bases, so rows that existed before the wider schedules behave exactly as before.
+ */
+const PERIOD_SQL = `(CASE e.recurring WHEN 'monthly' THEN 1 WHEN 'quarterly' THEN 3 WHEN 'yearly' THEN 12 END)`;
+const monthIdx = (d) => `(EXTRACT(YEAR FROM ${d})::int * 12 + EXTRACT(MONTH FROM ${d})::int)`;
+const expAmount = (m, basis) => {
+  const k = `(${monthIdx(m)} - ${monthIdx('e.spent_on')})`;
+  const live = `(${k} >= 0 AND (e.end_on IS NULL OR ${monthIdx('e.end_on')} >= ${monthIdx(m)}))`;
+  const recurring = basis === 'cash'
+    ? `CASE WHEN ${live} AND ${k} % ${PERIOD_SQL} = 0 THEN e.amount_cents ELSE 0 END`
+    : `CASE WHEN ${live} THEN e.amount_cents / ${PERIOD_SQL} + (CASE WHEN ${k} % ${PERIOD_SQL} < e.amount_cents % ${PERIOD_SQL} THEN 1 ELSE 0 END) ELSE 0 END`;
+  return `(CASE WHEN e.recurring = 'none' THEN (CASE WHEN ${monthIdx('e.spent_on')} = ${monthIdx(m)} THEN e.amount_cents ELSE 0 END) ELSE ${recurring} END)`;
+};
+// rows that are "in play" in month m (a one-off in that month, or a recurring one whose schedule covers it)
+const EXP_ACTIVE = (m) => `(CASE WHEN e.recurring = 'none' THEN ${monthIdx('e.spent_on')} = ${monthIdx(m)}
+   ELSE ${monthIdx('e.spent_on')} <= ${monthIdx(m)} AND (e.end_on IS NULL OR ${monthIdx('e.end_on')} >= ${monthIdx(m)}) END)`;
+function basisOf(v) {
+  const b = v == null || v === '' ? 'spread' : String(v);
+  if (!BASES.includes(b)) fail('BAD_BASIS', 'Costs basis must be spread or cash.');
+  return b;
+}
 
-async function costsForMonth(ym) {
-  const r = await query(`SELECT COALESCE(SUM(e.amount_cents),0)::bigint AS c FROM platform_expenses e
-     WHERE ${EXP_IN_MONTH(`$1::date`, `($1::date + interval '1 month')`)}`, [ym + '-01']);
+async function costsForMonth(ym, basis) {
+  const r = await query(`SELECT COALESCE(SUM(${expAmount('$1::date', basis)}),0)::bigint AS c FROM platform_expenses e`, [ym + '-01']);
   return N(r.rows[0].c);
 }
 
@@ -51,8 +80,9 @@ function splitEqually(total, n) {
   return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0));
 }
 
-async function summary(monthParam) {
+async function summary(monthParam, basisParam) {
   const ym = period(monthParam, utcMonth());
+  const basis = basisOf(basisParam);
   const [mrr, inv, costs, any] = await Promise.all([
     query(`SELECT COALESCE(SUM(monthly_fee_cents),0)::bigint AS mrr, COUNT(*)::int AS n FROM restaurants
            WHERE status = 'active' AND monthly_fee_cents > 0 AND (billing_start_date IS NULL OR billing_start_date <= ${TODAY})`),
@@ -64,12 +94,12 @@ async function summary(monthParam) {
         COALESCE(SUM(amount_cents) FILTER (WHERE status = 'issued' AND due_on < ${TODAY}),0)::bigint AS overdue,
         COUNT(*) FILTER (WHERE status = 'issued' AND due_on < ${TODAY})::int AS overdue_n
       FROM platform_invoices`, [ym, ym + '-01']),
-    costsForMonth(ym),
+    costsForMonth(ym, basis),
     query(`SELECT EXISTS (SELECT 1 FROM restaurants WHERE monthly_fee_cents IS NOT NULL) AS fees, EXISTS (SELECT 1 FROM platform_invoices) AS invoices, EXISTS (SELECT 1 FROM platform_expenses) AS expenses`)
   ]);
   const i = inv.rows[0];
   return {
-    currency: CURRENCY, month: ym,
+    currency: CURRENCY, month: ym, basis,
     mrrCents: N(mrr.rows[0].mrr), payingRestaurants: mrr.rows[0].n,
     billedCents: N(i.billed), collectedCents: N(i.collected),
     outstandingCents: N(i.outstanding), outstandingCount: i.outstanding_n,
@@ -79,7 +109,8 @@ async function summary(monthParam) {
   };
 }
 
-async function trend(monthsParam, endParam) {
+async function trend(monthsParam, endParam, basisParam) {
+  const basis = basisOf(basisParam);
   const months = Math.min(Math.max(parseInt(monthsParam, 10) || 12, 1), 24);
   const end = period(endParam, utcMonth());
   const labels = Array.from({ length: months }, (_, k) => addMonths(end, k - months + 1));
@@ -87,9 +118,9 @@ async function trend(monthsParam, endParam) {
   const [billed, collected, costs, mrr] = await Promise.all([
     query(`SELECT period AS ym, SUM(amount_cents)::bigint AS c FROM platform_invoices WHERE status <> 'void' AND period >= $1 AND period <= $2 GROUP BY period`, [labels[0], end]),
     query(`SELECT to_char(paid_on,'YYYY-MM') AS ym, SUM(amount_cents)::bigint AS c FROM platform_invoices WHERE status = 'paid' AND paid_on >= $1::date AND paid_on < ($2::date + interval '1 month') GROUP BY 1`, [first, end + '-01']),
-    query(`SELECT to_char(m,'YYYY-MM') AS ym, COALESCE(SUM(e.amount_cents),0)::bigint AS c
+    query(`SELECT to_char(m,'YYYY-MM') AS ym, COALESCE(SUM(${expAmount('m', basis)}),0)::bigint AS c
            FROM generate_series($1::date, $2::date, interval '1 month') m
-           LEFT JOIN platform_expenses e ON ${EXP_IN_MONTH('m', `(m + interval '1 month')`)} GROUP BY m ORDER BY m`, [first, end + '-01']),
+           CROSS JOIN platform_expenses e GROUP BY m ORDER BY m`, [first, end + '-01']),
     query(`SELECT to_char(m,'YYYY-MM') AS ym, COALESCE(SUM(r.monthly_fee_cents),0)::bigint AS c
            FROM generate_series($1::date, $2::date, interval '1 month') m
            LEFT JOIN restaurants r ON r.status = 'active' AND r.monthly_fee_cents > 0 AND (r.billing_start_date IS NULL OR r.billing_start_date < (m + interval '1 month'))
@@ -98,7 +129,7 @@ async function trend(monthsParam, endParam) {
   const by = (rows) => { const o = {}; rows.rows.forEach(r => { o[r.ym] = N(r.c); }); return o; };
   const b = by(billed), c = by(collected), k = by(costs), m = by(mrr);
   return {
-    currency: CURRENCY, labels,
+    currency: CURRENCY, basis, labels,
     billedCents: labels.map(l => b[l] || 0), collectedCents: labels.map(l => c[l] || 0), costsCents: labels.map(l => k[l] || 0),
     marginCents: labels.map(l => (c[l] || 0) - (k[l] || 0)), mrrCents: labels.map(l => m[l] || 0),
     mrrNote: 'MRR per month uses today\'s fees and statuses (the platform does not keep a fee history).'
@@ -112,8 +143,9 @@ const shapeInv = (r) => ({
 const INV_COLS = `i.id, i.restaurant_id, COALESCE(r.display_name, r.name) AS restaurant, i.invoice_no, i.period, i.currency, i.amount_cents, i.status,
   i.issued_on::text AS issued_on, i.due_on::text AS due_on, i.paid_on::text AS paid_on, i.note, (i.status = 'issued' AND i.due_on < ${TODAY}) AS overdue`;
 
-async function restaurantsTable(monthParam) {
+async function restaurantsTable(monthParam, basisParam) {
   const ym = period(monthParam, utcMonth());
+  const basis = basisOf(basisParam);
   const [rs, costs] = await Promise.all([
     query(`SELECT r.id, COALESCE(r.display_name, r.name) AS name, r.status, r.monthly_fee_cents, r.billing_start_date::text AS billing_start_date,
         (SELECT json_build_object('period', i.period, 'status', CASE WHEN i.status = 'issued' AND i.due_on < ${TODAY} THEN 'overdue' ELSE i.status END, 'invoiceNo', i.invoice_no)
@@ -122,13 +154,13 @@ async function restaurantsTable(monthParam) {
         COALESCE((SELECT SUM(amount_cents) FROM platform_invoices i WHERE i.restaurant_id = r.id AND i.status = 'paid' AND i.paid_on >= ($1::date - interval '11 months') AND i.paid_on < ($1::date + interval '1 month')),0)::bigint AS collected12,
         COALESCE((SELECT SUM(amount_cents) FROM platform_invoices i WHERE i.restaurant_id = r.id AND i.status = 'paid' AND i.paid_on >= $1::date AND i.paid_on < ($1::date + interval '1 month')),0)::bigint AS collected_month
       FROM restaurants r ORDER BY lower(COALESCE(r.display_name, r.name)), r.id`, [ym + '-01']),
-    costsForMonth(ym)
+    costsForMonth(ym, basis)
   ]);
   const active = rs.rows.filter(r => r.status === 'active');
   const shares = splitEqually(costs, active.length);
   const share = new Map(active.map((r, i) => [r.id, shares[i]]));
   return {
-    currency: CURRENCY, month: ym, estimate: true,
+    currency: CURRENCY, month: ym, basis, estimate: true,
     estimateNote: 'Cost share is an estimate: this month\'s costs split equally across active restaurants.',
     costsCents: costs, activeRestaurants: active.length,
     restaurants: rs.rows.map(r => {
@@ -231,16 +263,36 @@ function expenseInput(b) {
   const category = String(b.category || '');
   if (!CATEGORIES.includes(category)) fail('BAD_CATEGORY', 'Choose a category.');
   const recurring = String(b.recurring || 'none');
-  if (!RECURRING.includes(recurring)) fail('BAD_RECURRING', 'Recurring must be none or monthly.');
+  if (!RECURRING.includes(recurring)) fail('BAD_RECURRING', 'Choose one-off, every month, every 3 months or every year.');
   const spentOn = day(b.spentOn, 'The date');
-  const endOn = recurring === 'monthly' ? day(b.endOn, 'The end date', { required: false }) : null;
+  const endOn = recurring !== 'none' ? day(b.endOn, 'The end date', { required: false }) : null;
   if (endOn && endOn < spentOn) fail('BAD_DATE', 'The end date cannot be before the start date.');
   return { category, recurring, spentOn, endOn, amount: cents(b.amountCents, { min: 1 }), description: clean(b.description, 200) };
 }
-async function listExpenses(monthParam) {
+// Next charge date on or after today for a recurring expense that has not ended (anniversary of spent_on every N months, UTC), else null.
+function addMonthsClamped(ymd, n) {
+  const [y, m, d] = ymd.split('-').map(Number); const t = y * 12 + (m - 1) + n; const yy = Math.floor(t / 12), mm = t % 12;
+  const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  return `${yy}-${String(mm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+function nextDue(e, today) {
+  const n = PERIOD_MONTHS[e.recurring]; if (!n) return null;
+  const endMonth = e.end_on ? e.end_on.slice(0, 7) : null;
+  for (let j = 0; j < 2000; j++) {
+    const d = addMonthsClamped(e.spent_on, j * n);
+    if (endMonth && d.slice(0, 7) > endMonth) return null;
+    if (d >= today) return d;
+  }
+  return null;
+}
+async function listExpenses(monthParam, basisParam) {
   const ym = period(monthParam, utcMonth());
-  const r = await query(`SELECT ${EXP_COLS} FROM platform_expenses e WHERE ${EXP_IN_MONTH(`$1::date`, `($1::date + interval '1 month')`)} ORDER BY e.spent_on DESC, e.created_at DESC`, [ym + '-01']);
-  return { currency: CURRENCY, month: ym, monthTotalCents: r.rows.reduce((a, x) => a + x.amount_cents, 0), expenses: r.rows.map(shapeExp) };
+  const basis = basisOf(basisParam);
+  const m = '$1::date';
+  const r = await query(`SELECT ${EXP_COLS}, ${expAmount(m, basis)}::int AS counted, ${expAmount(m, 'cash')}::int AS charged FROM platform_expenses e WHERE ${EXP_ACTIVE(m)} ORDER BY e.spent_on DESC, e.created_at DESC`, [ym + '-01']);
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = r.rows.map(x => ({ ...shapeExp(x), countedCents: x.counted, chargedCents: x.charged, nextDueOn: nextDue(x, today), monthlyEquivalentCents: PERIOD_MONTHS[x.recurring] ? Math.round(x.amount_cents / PERIOD_MONTHS[x.recurring]) : null }));
+  return { currency: CURRENCY, month: ym, basis, monthTotalCents: rows.reduce((a, x) => a + x.countedCents, 0), expenses: rows };
 }
 async function createExpense(actor, b) {
   const x = expenseInput(b || {});

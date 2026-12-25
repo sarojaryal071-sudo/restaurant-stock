@@ -181,9 +181,9 @@ router.get('/platform-info', need('settings.platform'), h(async (req, res) => re
 
 // ---------------- Finance (the platform owner's own billing; no restaurant sales data) ----------------
 const money = (n) => ({ amountCents: n });
-router.get('/finance/summary', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.summary(req.query.month)) })));
-router.get('/finance/trend', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.trend(req.query.months, req.query.end)) })));
-router.get('/finance/restaurants', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.restaurantsTable(req.query.month)) })));
+router.get('/finance/summary', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.summary(req.query.month, req.query.basis)) })));
+router.get('/finance/trend', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.trend(req.query.months, req.query.end, req.query.basis)) })));
+router.get('/finance/restaurants', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.restaurantsTable(req.query.month, req.query.basis)) })));
 router.patch('/finance/restaurants/:id/fee', need('finance.manage'), h(async (req, res) => {
   const r = await fin.setFee(req.params.id, req.body || {});
   await audit(A(req), 'FEE_CHANGED', r.restaurant, { from: r.from, to: r.to }, req.platform.ip);
@@ -210,7 +210,7 @@ router.patch('/finance/invoices/:id', need('finance.manage'), h(async (req, res)
   await audit(A(req), 'INVOICE_NOTE_CHANGED', { id: r.invoice.restaurantId, name: r.invoice.restaurant }, { id: r.invoice.id, invoiceNo: r.invoice.invoiceNo }, req.platform.ip);
   res.json({ ok: true });
 }));
-router.get('/finance/expenses', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.listExpenses(req.query.month)) })));
+router.get('/finance/expenses', need('finance.view'), h(async (req, res) => res.json({ ok: true, ...(await fin.listExpenses(req.query.month, req.query.basis)) })));
 router.post('/finance/expenses', need('finance.manage'), h(async (req, res) => {
   const e = await fin.createExpense(A(req), req.body || {});
   await audit(A(req), 'EXPENSE_CREATED', null, { id: e.id, category: e.category, amountCents: e.amountCents, spentOn: e.spentOn, recurring: e.recurring }, req.platform.ip);

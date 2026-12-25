@@ -892,13 +892,19 @@ async function runMigrations() {
         description TEXT NOT NULL DEFAULT '',
         currency TEXT NOT NULL DEFAULT 'EUR',
         amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-        recurring TEXT NOT NULL DEFAULT 'none' CHECK (recurring IN ('none','monthly')),
+        recurring TEXT NOT NULL DEFAULT 'none' CHECK (recurring IN ('none','monthly','quarterly','yearly')),
         end_on DATE,
         created_by UUID REFERENCES platform_admins(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+    // Wider recurrence choices for expenses: replace the old CHECK (none/monthly) by a wider one. No row is touched.
+    await tx(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'platform_expenses_recurring_check' AND pg_get_constraintdef(oid) NOT LIKE '%yearly%') THEN
+        ALTER TABLE platform_expenses DROP CONSTRAINT platform_expenses_recurring_check;
+        ALTER TABLE platform_expenses ADD CONSTRAINT platform_expenses_recurring_check CHECK (recurring IN ('none','monthly','quarterly','yearly'));
+      END IF; END $$;`);
     // Invitations for new platform admins. Only the sha256 of the 32-byte token is stored; the raw token is shown once.
     await tx(`
       CREATE TABLE IF NOT EXISTS platform_admin_invites (
