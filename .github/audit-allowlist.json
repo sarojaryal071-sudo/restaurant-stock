@@ -1,0 +1,8 @@
+{
+  "_readme": "Advisories that npm audit reports at high/critical severity and that we have consciously accepted. The CI gate (scripts/audit-gate.js) fails on any high or critical advisory NOT listed here. Each entry needs: id (the GHSA id), package, reason (why it is acceptable), and review (a date after which it must be looked at again). Moderate and lower are reported but do not fail the build.",
+  "accepted": [],
+  "notGatedNow": {
+    "backend": "2 moderate advisories (minimatch via the dev-only tool nodemon: GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). nodemon is a devDependency used only for local 'npm run dev'; it is never installed or run in production. Dependabot will propose the update when a fixed release is installable.",
+    "tools/landing-screenshots": "0 advisories (sharp upgraded to 0.35.x)."
+  }
+}

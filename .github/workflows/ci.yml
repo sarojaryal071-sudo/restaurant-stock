@@ -1,0 +1,79 @@
+name: CI
+
+# Runs on every push and pull request. Needs NO repository secrets: Postgres is a throwaway service container
+# with a synthetic login that only exists inside this job.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Backend tests (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: stockrules
+          POSTGRES_PASSWORD: stockrules_pw
+          POSTGRES_DB: stockrules
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stockrules"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql://stockrules:stockrules_pw@localhost:5432/stockrules
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Run the backend test suite
+        run: npm test
+        working-directory: backend
+      - name: Frontend HTML-injection guard
+        run: node scripts/check-innerhtml.js
+
+  audit:
+    name: npm audit (fails on high or critical)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Allowed exceptions, each with a written reason and a review date, live in .github/audit-allowlist.json
+      - name: Audit every package against the allowlist
+        run: node scripts/audit-gate.js
+
+  secret-scan:
+    name: Secret scan (what this change adds)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scan added lines and added files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$(git rev-list --max-parents=0 HEAD | tail -n1)"; fi
+          node scripts/scan-secrets.js --range "$BASE..$HEAD"

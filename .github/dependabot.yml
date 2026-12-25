@@ -1,0 +1,18 @@
+# Weekly dependency update PRs (security fixes are also raised immediately by GitHub itself once Dependabot alerts are enabled).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/backend"
+    schedule: { interval: "weekly" }
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule: { interval: "weekly" }
+    open-pull-requests-limit: 3
+  - package-ecosystem: "npm"
+    directory: "/tools/landing-screenshots"
+    schedule: { interval: "weekly" }
+    open-pull-requests-limit: 3
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule: { interval: "weekly" }

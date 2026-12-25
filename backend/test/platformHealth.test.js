@@ -30,7 +30,7 @@ test.before(async () => {
   adminTok = (await t.call(null, 'POST', '/api/login', { username: 'root', pin: PASSWORD })).body.token;
   const { app } = require('../server');
   const { requireAuth } = require('../auth');
-  injectRoute(app, '/api/__boom', [requireAuth, (req, res, next) => next(new Error('db exploded token=abcdef123 pin: 1234 password=hunter2 ' + 'a'.repeat(64) + ' owner@alpha.com postgres://u:p@host/db'))]);
+  injectRoute(app, '/api/__boom', [requireAuth, (req, res, next) => next(new Error('db exploded token=abcdef123 pin: 1234 password=hunter2 ' + 'a'.repeat(64) + ' owner@alpha.com postgres://u:p@host/db'))]);   // secret-scan:allow (synthetic string for the scrubber test)
   injectRoute(app, '/api/__boom2/:id', [requireAuth, (req, res, next) => next(new Error('widget ' + req.params.id + ' missing'))]);
 });
 test.after(async () => { if (t) await t.close(); });
