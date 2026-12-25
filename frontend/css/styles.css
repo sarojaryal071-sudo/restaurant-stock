@@ -4948,3 +4948,15 @@ button.pf-tile { cursor: pointer; }
   .sidebar-foot .sf-signout:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
   #logoutBtn { display: none; }
 }
+
+/* ---------- Activity Log and Reports tables: never cut a row in half (tablet and desktop) ----------
+   The box had a fixed height (22rem / 18rem inline), so the last visible row was sliced at the box edge and the pager sat below it.
+   From 768px the box now sizes to its rows (the page-size / "rows" setting decides how many), so every row is whole and the pager
+   and Export CSV follow directly. Wide tables still scroll sideways, with a thin themed scrollbar. Phones are unchanged. */
+@media (min-width: 768px) {
+  #alTableWrap, .rp-table .sr-table-wrap { height: auto !important; max-height: none; overflow-y: visible; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  #alTableWrap::-webkit-scrollbar, .rp-table .sr-table-wrap::-webkit-scrollbar { height: 8px; }
+  #alTableWrap::-webkit-scrollbar-thumb, .rp-table .sr-table-wrap::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
+  #alTableWrap::-webkit-scrollbar-button, .rp-table .sr-table-wrap::-webkit-scrollbar-button { display: none; }
+  #alFooter, .rp-table .sr-pager { padding-bottom: var(--space-2); }
+}
