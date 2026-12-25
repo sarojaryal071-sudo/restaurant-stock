@@ -94,7 +94,7 @@
   const healthPill = (d) => `<span class="pf-pill pf-pill-${d === 'green' ? 'good' : d === 'amber' ? 'low' : 'zero'} pf-pill-lg"><span class="pf-dot pf-dot-${d}"></span>${esc(HEALTH_WORD[d] || d)}</span>`;
   const card = (title, body, action, icon) => `<section class="pf-card"><div class="pf-card-h"><h2 class="pf-cardtitle">${icon ? ic(icon) : ''}${esc(title)}</h2>${action || ''}</div>${body}</section>`;
   const emptyState = (title, hint, actionHtml) => `<div class="pf-empty"><strong>${esc(title)}</strong>${hint ? `<span>${esc(hint)}</span>` : ''}${actionHtml ? `<div>${actionHtml}</div>` : ''}</div>`;
-  const seg = (id, opts, cur) => `<div class="pf-seg" role="group" aria-label="Period" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
+  const seg = (id, opts, cur, label) => `<div class="pf-seg" role="group" aria-label="${esc(label || 'Period')}" id="${id}">${opts.map(o => `<button type="button" data-v="${o[0]}" aria-pressed="${String(cur) === String(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
   const rel = (iso) => {                                   // "2 hours ago"
     if (!iso) return 'never';
     const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -284,7 +284,7 @@
     main().innerHTML = heading(NAV.find(n => n[0] === page)[1]) + '<div class="sales-state-box">This area is not available yet.</div>';
   }
   // ---------------- Finance (the platform owner's own billing; money is integer cents) ----------------
-  const fm = { month: '', tab: 'restaurants', months: 12, inv: { status: '', restaurantId: '', from: '', to: '', page: 1 } };
+  const fm = { basis: 'spread', expSort: 'recent', month: '', tab: 'restaurants', months: 12, inv: { status: '', restaurantId: '', from: '', to: '', page: 1 } };
   let CUR = 'EUR';
   const eur = (c) => (c == null ? '-' : new Intl.NumberFormat(undefined, { style: 'currency', currency: CUR }).format(c / 100));
   const eurShort = (c) => new Intl.NumberFormat(undefined, { style: 'currency', currency: CUR, notation: 'compact', maximumFractionDigits: 1 }).format(c / 100);
@@ -300,32 +300,37 @@
   const CAT_LABEL = { hosting: 'Hosting', database: 'Database', domain: 'Domain', tools: 'Tools', other: 'Other' };
   const kdelta = (now, prev) => { const d = now - prev; if (!d || (!now && !prev)) return '<span class="pf-kpi-d pf-flat">no change</span>'; return `<span class="pf-kpi-d ${d > 0 ? 'pf-up' : 'pf-down'}">${d > 0 ? '&#9650;' : '&#9660;'} ${eurShort(Math.abs(d))} vs last month</span>`; };
 
+  const BASIS_HELP = 'Spread: a yearly or quarterly cost is split evenly over its months. When paid: the full amount counts in the month it is charged.';
   async function renderFinance() {
     if (!fm.month) fm.month = curMonth();
-    const [sm, tr] = await Promise.all([pf('GET', '/finance/summary?month=' + fm.month), pf('GET', `/finance/trend?months=12&end=${fm.month}`)]);
+    const [sm, tr] = await Promise.all([pf('GET', `/finance/summary?month=${fm.month}&basis=${fm.basis}`), pf('GET', `/finance/trend?months=12&end=${fm.month}&basis=${fm.basis}`)]);
     CUR = sm.currency;
     const manage = has('finance.manage');
     const firstRun = !sm.has.fees && !sm.has.invoices && !sm.has.expenses;
     const last = (a) => a[a.length - 1] || 0, before = (a) => a[a.length - 2] || 0;
     const sp = (a) => PfCharts.spark(a.slice(-12), { w: 96, h: 28, label: 'Last 12 months' });
-    const kpi = (title, val, sub, spark, cls) => `<div class="pf-kpi pf-kpi-money${cls ? ' ' + cls : ''}"><h2 class="pf-cardtitle">${esc(title)}</h2><div><span class="pf-kpi-n">${val}</span>${sub}</div>${spark || ''}</div>`;
+    const BASIS_TAG = { spread: 'Spread', cash: 'When paid' };
+    const tag = `<span class="pf-basis-tag">${BASIS_TAG[sm.basis]}</span>`;
+    const kpi = (title, val, sub, spark, cls, withTag) => `<div class="pf-kpi pf-kpi-money${cls ? ' ' + cls : ''}"><h2 class="pf-cardtitle">${esc(title)}${withTag ? tag : ''}</h2><div><span class="pf-kpi-n">${val}</span>${sub}</div>${spark || ''}</div>`;
     const overdue = sm.overdueCents ? `<span class="pf-kpi-d pf-overdue">${esc(eur(sm.overdueCents))} overdue (${sm.overdueCount})</span>` : `<span class="pf-kpi-d pf-flat">${sm.outstandingCount ? sm.outstandingCount + ' open, none overdue' : 'nothing open'}</span>`;
     const kpis = firstRun ? '' : `<div class="pf-kpis pf-kpis-fin">
       ${kpi('MRR', esc(eur(sm.mrrCents)), `<span class="pf-kpi-d pf-flat">monthly fees, active restaurants</span>`, sp(tr.mrrCents))}
       ${kpi('Paying restaurants', String(sm.payingRestaurants), `<span class="pf-kpi-d pf-flat">active with a fee</span>`, '')}
       ${kpi('Collected', esc(eur(sm.collectedCents)), kdelta(last(tr.collectedCents), before(tr.collectedCents)), sp(tr.collectedCents))}
       ${kpi('Outstanding', esc(eur(sm.outstandingCents)), overdue, '', sm.overdueCents ? 'pf-kpi-warn' : '')}
-      ${kpi('Costs', esc(eur(sm.costsCents)), kdelta(last(tr.costsCents), before(tr.costsCents)), sp(tr.costsCents))}
-      ${kpi('Margin', esc(eur(sm.marginCents)), '<span class="pf-kpi-d pf-flat">collected minus costs</span>', sp(tr.marginCents), sm.marginCents < 0 ? 'pf-kpi-neg' : '')}</div>`;
+      ${kpi('Costs', esc(eur(sm.costsCents)), kdelta(last(tr.costsCents), before(tr.costsCents)), sp(tr.costsCents), '', true)}
+      ${kpi('Margin', esc(eur(sm.marginCents)), '<span class="pf-kpi-d pf-flat">collected minus costs</span>', sp(tr.marginCents), sm.marginCents < 0 ? 'pf-kpi-neg' : '', true)}</div>`;
     const charts = firstRun ? '' : `<div class="pf-grid-21">
-      ${card('Revenue vs costs', `<div class="pf-cardsub"><div id="fmMonthsWrap">${seg('fmMonths', [[3, '3 months'], [6, '6 months'], [12, '12 months']], fm.months)}</div></div><div class="pf-chartbox" id="pfFinChart"></div>`, '', 'trend')}
+      ${card('Revenue vs costs (' + BASIS_TAG[sm.basis] + ')', `<div class="pf-cardsub"><div id="fmMonthsWrap">${seg('fmMonths', [[3, '3 months'], [6, '6 months'], [12, '12 months']], fm.months)}</div></div><div class="pf-chartbox" id="pfFinChart"></div>`, '', 'trend')}
       ${card('MRR trend', '<div class="pf-chartbox" id="pfMrrChart"></div><p class="pf-muted pf-note-sm">' + esc(tr.mrrNote) + '</p>', '', 'trend')}</div>`;
     const empty = firstRun ? `<section class="pf-card">${emptyState('Set a monthly fee for each restaurant to start', 'Invoices, collected money and margin appear here once fees are set. Nothing is shown until then.', '<button class="btn btn-gold btn-small" id="pfFinStart" type="button">Set monthly fees</button>')}</section>` : '';
     main().innerHTML = pagehead('Finance', null,
       `<label class="pf-sr" for="fmMonth">Month</label><select class="field-select pf-monthsel" id="fmMonth">${monthOpts(fm.month)}</select>` +
+      `<div class="pf-basis"><span class="pf-basis-l" id="fmBasisL">Costs</span>${seg('fmBasis', [['spread', 'Spread'], ['cash', 'When paid']], fm.basis, 'Costs basis')}<span class="pf-basis-help" id="fmBasisH" tabindex="0" role="note" aria-label="${esc(BASIS_HELP)}" title="${esc(BASIS_HELP)}">?</span></div>` +
       (manage ? `<button class="btn btn-gold btn-small" id="pfFinGen" type="button">Generate invoices for ${esc(mlabel(fm.month))}</button><button class="btn btn-ghost btn-small" id="pfFinAddExp" type="button">+ Add expense</button>` : '')) +
       empty + kpis + charts +
       `<div class="pf-tabs pf-tabs-top" role="tablist" aria-label="Finance">${[['restaurants', 'Restaurants'], ['invoices', 'Invoices'], ['expenses', 'Expenses']].map(t => `<button type="button" role="tab" data-ft="${t[0]}" aria-selected="${fm.tab === t[0]}">${t[1]}</button>`).join('')}</div><div id="pfFinBody"></div>`;
+    document.getElementById('fmBasis').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (!b || b.dataset.v === fm.basis) return; fm.basis = b.dataset.v; go('finance'); });
     document.getElementById('fmMonth').addEventListener('change', (e) => { fm.month = e.target.value; fm.inv.page = 1; go('finance'); });
     main().querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fm.tab = b.dataset.ft; wantTop(); go('finance'); }));
     const st = document.getElementById('pfFinStart'); if (st) st.addEventListener('click', () => { fm.tab = 'restaurants'; go('finance'); });
@@ -350,7 +355,7 @@
   }
 
   async function finRestaurants(body) {
-    const d = await pf('GET', '/finance/restaurants?month=' + fm.month);
+    const d = await pf('GET', `/finance/restaurants?month=${fm.month}&basis=${fm.basis}`);
     const manage = has('finance.manage');
     const li = (r) => r.lastInvoice ? `${esc(r.lastInvoice.period)} ${pill(INV_LABEL[r.lastInvoice.status] || r.lastInvoice.status, INV_KIND[r.lastInvoice.status])}` : '<span class="pf-faint">none</span>';
     const feeCell = (r) => `<span class="pf-fee" data-fee="${r.id}">${r.monthlyFeeCents == null ? '<span class="pf-faint">Not set</span>' : esc(eur(r.monthlyFeeCents))}${r.billingStartDate ? `<small class="pf-faint"> from ${esc(dday(r.billingStartDate))}</small>` : ''}${manage ? ` <button class="pf-link" type="button" data-editfee="${r.id}" aria-label="Edit monthly fee for ${esc(r.name)}">${r.monthlyFeeCents == null ? 'Set' : 'Edit'}</button>` : ''}</span>`;
@@ -376,7 +381,7 @@
   async function finInvoices(body) {
     const f = fm.inv;
     const qs = new URLSearchParams({ page: f.page, pageSize: 20 }); ['status', 'restaurantId', 'from', 'to'].forEach(k => { if (f[k]) qs.set(k, f[k]); });
-    const [d, rs] = await Promise.all([pf('GET', '/finance/invoices?' + qs), pf('GET', '/finance/restaurants?month=' + fm.month)]);
+    const [d, rs] = await Promise.all([pf('GET', '/finance/invoices?' + qs), pf('GET', `/finance/restaurants?month=${fm.month}`)]);
     const manage = has('finance.manage');
     const menu = (i) => !manage || (i.status !== 'issued' && i.status !== 'overdue' && i.status === 'void') ? '' : `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(i.invoiceNo)}">&#8943;</button><div class="pf-menu" hidden role="menu">
       ${i.status === 'issued' || i.status === 'overdue' ? `<button type="button" data-ia="pay" data-id="${i.id}">Mark paid</button>` : ''}<button type="button" data-ia="note" data-id="${i.id}">Edit note</button>${i.status === 'issued' || i.status === 'overdue' ? `<button type="button" class="pf-menu-danger" data-ia="void" data-id="${i.id}">Void</button>` : ''}</div></span>`;
@@ -420,17 +425,24 @@
 
   let expCache = [];
   async function finExpenses(body) {
-    const d = await pf('GET', '/finance/expenses?month=' + fm.month);
+    const d = await pf('GET', `/finance/expenses?month=${fm.month}&basis=${fm.basis}`);
     expCache = d.expenses; const manage = has('finance.manage');
-    const rec = (e) => e.recurring === 'monthly' ? `<span class="pf-pill pf-pill-gold">Monthly${e.endOn ? ' until ' + esc(dday(e.endOn)) : ''}</span>` : '<span class="pf-faint">one-off</span>';
+    const REC_LABEL = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
+    const rec = (e) => e.recurring === 'none' ? '<span class="pf-faint">One-off</span>' : `<span class="pf-pill pf-pill-gold">${REC_LABEL[e.recurring]}</span>${e.endOn ? `<small class="pf-faint"> until ${esc(dday(e.endOn))}</small>` : ''}`;
+    const due = (e) => e.recurring === 'none' ? '<span class="pf-faint">-</span>' : (e.nextDueOn ? esc(dday(e.nextDueOn)) : '<span class="pf-faint">Ended</span>');
+    const per = (e) => e.monthlyEquivalentCents == null ? '<span class="pf-faint">-</span>' : esc(eur(e.monthlyEquivalentCents)) + ' <small class="pf-faint">/ month</small>';
     const act = (e) => manage ? `<button class="pf-link" type="button" data-ee="${e.id}">Edit</button> <button class="pf-link pf-link-danger" type="button" data-ed="${e.id}">Delete</button>` : '';
-    const rows = d.expenses.map(e => `<tr class="pf-tr"><td>${esc(dday(e.spentOn))}</td><td>${pill(CAT_LABEL[e.category] || e.category, 'muted')}</td><td class="pf-name">${esc(e.description || '-')}</td><td>${rec(e)}</td><td class="pf-num">${esc(eur(e.amountCents))}</td><td class="pf-num">${act(e)}</td></tr>`).join('');
-    body.innerHTML = `<div class="pf-expsum"><span class="pf-muted">Costs in ${esc(mlabel(fm.month))}</span> <b class="pf-expsum-n">${esc(eur(d.monthTotalCents))}</b></div>` +
-      (d.expenses.length ? tbl(['Date', 'Category', 'Description', 'Recurring', 'Amount', ''], rows) : emptyBox('No costs in ' + mlabel(fm.month) + '.', manage ? 'Add hosting, database and other running costs with "Add expense".' : 'Nothing recorded for this month.')) +
-      `<div class="pf-list pf-only-phone">${d.expenses.map(e => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(e.description || CAT_LABEL[e.category])}</strong>${pill(CAT_LABEL[e.category] || e.category, 'muted')}</div>
-        <div><b>${esc(eur(e.amountCents))}</b> <span class="pf-muted">${esc(dday(e.spentOn))}</span></div><div>${rec(e)}</div><div class="pf-headactions">${act(e)}</div></div>`).join('')}</div>`;
+    const list = d.expenses.slice();
+    if (fm.expSort === 'due') list.sort((x, y) => (x.nextDueOn || '9999') < (y.nextDueOn || '9999') ? -1 : (x.nextDueOn || '9999') > (y.nextDueOn || '9999') ? 1 : 0);
+    const rows = list.map(e => `<tr class="pf-tr"><td>${esc(dday(e.spentOn))}</td><td>${pill(CAT_LABEL[e.category] || e.category, 'muted')}</td><td class="pf-name">${esc(e.description || '-')}</td><td>${rec(e)}</td><td>${due(e)}</td><td class="pf-num">${esc(eur(e.amountCents))}</td><td class="pf-num">${per(e)}</td><td class="pf-num">${esc(eur(e.countedCents))}</td><td class="pf-num">${act(e)}</td></tr>`).join('');
+    const sortSel = `<label class="pf-inl">Sort <select class="field-select" id="exSort" aria-label="Sort expenses"><option value="recent"${fm.expSort === 'recent' ? ' selected' : ''}>Newest first</option><option value="due"${fm.expSort === 'due' ? ' selected' : ''}>Next due</option></select></label>`;
+    body.innerHTML = `<div class="pf-expsum"><span class="pf-muted">Costs in ${esc(mlabel(fm.month))}</span> <b class="pf-expsum-n">${esc(eur(d.monthTotalCents))}</b><span class="pf-basis-tag">${d.basis === 'cash' ? 'When paid' : 'Spread'}</span>${d.expenses.length ? sortSel : ''}</div>` +
+      (d.expenses.length ? tbl(['Date', 'Category', 'Description', 'Recurring', 'Next due', 'Amount', 'Per month', 'Counted this month', ''], rows) : emptyBox('No costs in ' + mlabel(fm.month) + '.', manage ? 'Add hosting, database and other running costs with "Add expense".' : 'Nothing recorded for this month.')) +
+      `<div class="pf-list pf-only-phone">${list.map(e => `<div class="pf-row" style="cursor:default;"><div class="pf-row-top"><strong>${esc(e.description || CAT_LABEL[e.category])}</strong>${pill(CAT_LABEL[e.category] || e.category, 'muted')}</div>
+        <div><b>${esc(eur(e.amountCents))}</b> <span class="pf-muted">${esc(dday(e.spentOn))}</span></div><div>${rec(e)}</div>${e.recurring !== 'none' ? `<div class="pf-muted">Next due: ${due(e)} - ${per(e)}</div>` : ''}<div class="pf-muted">Counted this month: ${esc(eur(e.countedCents))}</div><div class="pf-headactions">${act(e)}</div></div>`).join('')}</div>`;
+    const so = document.getElementById('exSort'); if (so) so.addEventListener('change', (ev) => { fm.expSort = ev.target.value; go('finance'); });
     body.querySelectorAll('[data-ee]').forEach(b => b.addEventListener('click', () => openExpense(expCache.find(x => x.id === b.dataset.ee))));
-    body.querySelectorAll('[data-ed]').forEach(b => b.addEventListener('click', () => { const e = expCache.find(x => x.id === b.dataset.ed); openConfirm('Delete this expense?', `${esc(CAT_LABEL[e.category])}, ${esc(eur(e.amountCents))}${e.recurring === 'monthly' ? ' (monthly: it disappears from every month)' : ''}.`, async () => { try { await pf('DELETE', '/finance/expenses/' + e.id); toast('Deleted.'); go('finance'); } catch (x) { toast(x.message, true); } }, 'Delete'); }));
+    body.querySelectorAll('[data-ed]').forEach(b => b.addEventListener('click', () => { const e = expCache.find(x => x.id === b.dataset.ed); openConfirm('Delete this expense?', `${esc(CAT_LABEL[e.category])}, ${esc(eur(e.amountCents))}${e.recurring !== 'none' ? ' (recurring: it disappears from every month)' : ''}.`, async () => { try { await pf('DELETE', '/finance/expenses/' + e.id); toast('Deleted.'); go('finance'); } catch (x) { toast(x.message, true); } }, 'Delete'); }));
   }
   function openExpense(e) {
     const today = new Date().toISOString().slice(0, 10);
@@ -438,15 +450,22 @@
       <label class="field-label" for="xCat">Category</label><select class="field-select" id="xCat">${Object.keys(CAT_LABEL).map(k => `<option value="${k}"${e && e.category === k ? ' selected' : ''}>${CAT_LABEL[k]}</option>`).join('')}</select>
       <label class="field-label" for="xDesc">Description</label><input class="field-input" id="xDesc" maxlength="200" value="${esc(e ? e.description : '')}" autocomplete="off">
       <label class="field-label" for="xAmt">Amount (${esc(CUR)})</label><input class="field-input" id="xAmt" inputmode="decimal" value="${esc(e ? centsToInput(e.amountCents) : '')}" placeholder="e.g. 25.00" autocomplete="off">
-      <label class="field-label" for="xRec">Recurring</label><select class="field-select" id="xRec"><option value="none"${!e || e.recurring === 'none' ? ' selected' : ''}>One-off</option><option value="monthly"${e && e.recurring === 'monthly' ? ' selected' : ''}>Every month</option></select>
-      <div id="xEndWrap"${e && e.recurring === 'monthly' ? '' : ' hidden'}><label class="field-label" for="xEnd">Stops after (optional)</label><input class="field-input" id="xEnd" type="date" value="${esc(e && e.endOn ? e.endOn : '')}"><div class="field-help">Counted in every month from the date above until this date.</div></div>`,
+      <label class="field-label" for="xRec">Recurring</label><select class="field-select" id="xRec">${[['none', 'One-off'], ['monthly', 'Every month'], ['quarterly', 'Every 3 months'], ['yearly', 'Every year']].map(o => `<option value="${o[0]}"${(e ? e.recurring : 'none') === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+      <div class="field-help" id="xHelp" aria-live="polite"></div>
+      <div id="xEndWrap"${e && e.recurring !== 'none' ? '' : ' hidden'}><label class="field-label" for="xEnd">Stops after (optional)</label><input class="field-input" id="xEnd" type="date" value="${esc(e && e.endOn ? e.endOn : '')}"><div class="field-help">The last month counted is the one that contains this date.</div></div>`,
       '<button class="btn btn-ghost" id="xCancel" type="button">Cancel</button><button class="btn btn-gold" id="xSave" type="button">Save</button>', { guard: true });
-    m.q('#xRec').addEventListener('change', (ev) => { m.q('#xEndWrap').hidden = ev.target.value !== 'monthly'; });
+    const PN = { monthly: 1, quarterly: 3, yearly: 12 };
+    const help = () => {
+      const r = m.q('#xRec').value, c = toCents(m.q('#xAmt').value), n = PN[r];
+      m.q('#xEndWrap').hidden = r === 'none';
+      m.q('#xHelp').textContent = r === 'none' ? 'Counted once, in the month of the date above.' : (c == null || Number.isNaN(c) || c < 1) ? 'Enter an amount to see how it is counted.' : `Counted as ${eur(Math.round(c / n))} per month in your margin` + (n > 1 ? ` (${eur(c)} every ${n === 3 ? '3 months' : 'year'}).` : '.');
+    };
+    m.q('#xRec').addEventListener('change', help); m.q('#xAmt').addEventListener('input', help); help();
     m.q('#xCancel').addEventListener('click', m.close);
     m.q('#xSave').addEventListener('click', async () => {
       const c = toCents(m.q('#xAmt').value); if (c == null || Number.isNaN(c) || c < 1) { m.err('Enter an amount above zero, like 25.00.'); return; }
       const rec = m.q('#xRec').value;
-      const b = { spentOn: m.q('#xDate').value, category: m.q('#xCat').value, description: m.q('#xDesc').value, amountCents: c, recurring: rec, endOn: rec === 'monthly' ? (m.q('#xEnd').value || null) : null };
+      const b = { spentOn: m.q('#xDate').value, category: m.q('#xCat').value, description: m.q('#xDesc').value, amountCents: c, recurring: rec, endOn: rec !== 'none' ? (m.q('#xEnd').value || null) : null };
       try { await pf(e ? 'PATCH' : 'POST', '/finance/expenses' + (e ? '/' + e.id : ''), b); m.done(); toast('Saved.'); fm.tab = 'expenses'; go('finance'); } catch (x) { m.err(x.message); }
     });
   }

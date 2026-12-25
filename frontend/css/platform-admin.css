@@ -554,3 +554,13 @@ html:has(#platformRoot:not(.hidden)) { background-color: var(--charcoal-0); }
 #platformRoot .pf-kpi-money svg { justify-self: start; }
 /* the custom date range inside the Audit / Errors popover is narrower than a form field: keep text clear of the icon */
 #platformRoot .pf-pop .pf-custom input[type="date"] { padding: 0 34px 0 10px; min-height: 40px; height: 40px; background-position: right 10px center; background-size: 16px 16px; font-size: 16px; }
+
+/* ---------- Finance: costs basis control, tags ---------- */
+#platformRoot .pf-basis { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#platformRoot .pf-basis-l { color: var(--paper-dim); font-size: var(--fs-sm); }
+#platformRoot .pf-basis-help { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--paper-dim); font-size: .8rem; cursor: help; flex: none; }
+#platformRoot .pf-basis-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--paper-dim); font: 600 .68rem/1.6 var(--font-body); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; vertical-align: middle; }
+#platformRoot .pf-expsum .pf-inl { margin-left: auto; }
+#platformRoot .pf-seg { flex-wrap: wrap; }
+
+@media (min-width: 768px) { #platformRoot .pf-monthsel { width: 200px; flex: none; } }
