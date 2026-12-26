@@ -185,7 +185,7 @@ async function msgOpenTeam() {
   }
   const ctl = ChatThread.create({
     label: 'Team conversation', placeholder: 'Message the team', maxLength: 2000,
-    note: 'Everyone at your restaurant can read the Team chat. Platform support cannot.',
+    note: 'Everyone at your restaurant can read the Team chat. Platform support cannot read it.',
     empty: { title: 'No messages yet', text: 'Say hello to your team.' },
     onSend: async (text) => {
       const x = await apiCall('POST', '/team/messages', { body: text });
@@ -362,12 +362,7 @@ function msgOpenMembers() {
   const list = mEl('ul', 'team-list pane-scroll'); list.setAttribute('aria-label', 'Team members');
   list.appendChild(mEl('li', 'team-loading', 'Loading'));
   const foot = mEl('div', 'team-sheet-foot');
-  foot.appendChild(mEl('p', 'team-note', 'Everyone listed here can read the Team chat. Platform support cannot.'));
-  if (typeof can === 'function' && can('staff', 'view')) {
-    const a = mEl('button', 'team-manage', 'Manage staff'); a.type = 'button';
-    a.addEventListener('click', () => { msgCloseMembers(true); switchPage('settings'); setTimeout(() => { if (typeof showSettingsDetail === 'function') showSettingsDetail('staff'); }, 0); });
-    foot.appendChild(a);
-  }
+  foot.appendChild(mEl('p', 'team-note', 'Everyone listed here can read the Team chat. Platform support cannot read it.'));
   sheet.append(head, list, foot); o.appendChild(sheet);
   openModal(o);
   close.focus();

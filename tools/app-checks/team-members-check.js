@@ -21,7 +21,7 @@ const HOSTILE = '<img src=x onerror=window.__pwn=1> <script>window.__pwn=1</scri
       ['owner', 'alex@demobar', { W: 1440, H: 900 }], ['owner', 'alex@demobar', { W: 390, H: 800 }],
       ['manager', 'sam@demobar', { W: 1440, H: 900 }], ['manager', 'sam@demobar', { W: 390, H: 800 }],
       ['bartender', 'maya@demobar', { W: 1440, H: 900 }], ['bartender', 'maya@demobar', { W: 390, H: 800 }],
-      ['owner', 'alex@demobar', { W: 1440, H: 900, scheme: 'light' }],
+      ['owner', 'alex@demobar', { W: 1440, H: 900, scheme: 'light' }], ['owner', 'alex@demobar', { W: 390, H: 800, scheme: 'light' }],
     ];
     for (const [role, user, vp] of profiles) {
       const T = `${role} ${vp.W}${vp.scheme === 'light' ? ' light' : ''}`;
@@ -36,12 +36,12 @@ const HOSTILE = '<img src=x onerror=window.__pwn=1> <script>window.__pwn=1</scri
       const d = await p.evaluate(() => {
         const o = document.getElementById('teamMembersOverlay'), sh = o.querySelector('.team-sheet'), r = sh.getBoundingClientRect();
         const rows = [...o.querySelectorAll('.team-row')].map((x) => ({ name: x.querySelector('.team-name').textContent, role: x.querySelector('.team-role').textContent, tags: [...x.querySelectorAll('.team-badge')].map((b) => b.textContent) }));
-        return { title: o.querySelector('.team-sheet-title').textContent, rows, rect: { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }, vw: document.documentElement.clientWidth, vh: innerHeight, note: o.querySelector('.team-note').textContent, manage: !!o.querySelector('.team-manage'), focusInside: o.contains(document.activeElement), imgs: o.querySelectorAll('img, script').length, pwn: window.__pwn === 1, bodyLocked: getComputedStyle(document.body).overflow === 'hidden', dlg: o.querySelector('.team-sheet').getAttribute('role') };
+        return { title: o.querySelector('.team-sheet-title').textContent, rows, rect: { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }, vw: document.documentElement.clientWidth, vh: innerHeight, note: o.querySelector('.team-note').textContent, manage: !!o.querySelector('.team-manage, .team-sheet-foot button, .team-sheet-foot a'), sheetText: o.textContent, listScrolls: ['auto','scroll'].includes(getComputedStyle(o.querySelector('.team-list')).overflowY), footClickable: !!o.querySelector('.team-note').closest('button, a'), focusInside: o.contains(document.activeElement), imgs: o.querySelectorAll('img, script').length, pwn: window.__pwn === 1, bodyLocked: getComputedStyle(document.body).overflow === 'hidden', dlg: o.querySelector('.team-sheet').getAttribute('role') };
       });
       ok(`${T}: title shows the count and matches the rows`, d.title === `Team members (${d.rows.length})` && d.rows.length >= 5, d.title);
       ok(`${T}: owner first, with Owner badge; exactly one "You"`, d.rows[0].tags.includes('Owner') && d.rows.filter((x) => x.tags.includes('You')).length === 1, JSON.stringify(d.rows.slice(0, 2)));
-      ok(`${T}: quiet line says everyone can read the Team chat, platform support cannot`, /Everyone listed here can read the Team chat\. Platform support cannot\./.test(d.note));
-      ok(`${T}: "Manage staff" only for people who can open Staff management (${role})`, d.manage === (role !== 'bartender'), 'manage=' + d.manage);
+      ok(`${T}: quiet line says everyone can read the Team chat, platform support cannot`, /Everyone listed here can read the Team chat\. Platform support cannot read it\.$/.test(d.note.trim()));
+      ok(`${T}: no "Manage staff" link in the sheet (${role})`, d.manage === false && !/manage staff/i.test(d.sheetText || ''), 'manage=' + d.manage);
       ok(`${T}: hostile name rendered as text (no element, no script run)`, d.imgs === 0 && !d.pwn && d.rows.some((x) => x.name === HOSTILE), 'imgs=' + d.imgs);
       ok(`${T}: ${vp.W > 899 ? 'side sheet at the right edge' : 'bottom sheet at the bottom edge'}`, vp.W > 899 ? (d.rect.l + d.rect.w >= d.vw - 1 && d.rect.h >= d.vh - 2) : (Math.abs(d.rect.t + d.rect.h - d.vh) <= 2 && d.rect.w === d.vw), JSON.stringify(d.rect));
       ok(`${T}: dialog role, focus inside, page behind locked`, d.dlg === 'dialog' && d.focusInside && d.bodyLocked);
@@ -52,10 +52,13 @@ const HOSTILE = '<img src=x onerror=window.__pwn=1> <script>window.__pwn=1</scri
       await p.keyboard.press('Escape'); await p.waitForTimeout(350);
       const after = await p.evaluate(() => ({ open: document.getElementById('teamMembersOverlay').classList.contains('open'), onBtn: document.activeElement && document.activeElement.classList.contains('msg-head-members') }));
       ok(`${T}: Escape closes the sheet and returns focus to the header button`, !after.open && after.onBtn, JSON.stringify(after));
-      if (role !== 'bartender' && vp.W === 1440 && !vp.scheme) {
-        await p.click('#msgHead .msg-head-members'); await p.waitForSelector('#teamMembersOverlay.open .team-manage'); await p.click('#teamMembersOverlay .team-manage'); await p.waitForTimeout(1000);
-        ok(`${T}: "Manage staff" opens Staff management`, await p.evaluate(() => currentPage === 'settings' && document.getElementById('stDetailTitle').textContent === 'Staff management'));
-      }
+      ok(`${T}: list scrolls inside the sheet, footer is plain text`, d.listScrolls && !d.footClickable);
+      await p.click('#msgHead .msg-head-members'); await p.waitForSelector('#teamMembersOverlay.open .team-row'); await p.waitForTimeout(450);
+      await p.mouse.click(5, 5); await p.waitForTimeout(400);
+      ok(`${T}: tapping outside closes the sheet`, await p.evaluate(() => !document.getElementById('teamMembersOverlay').classList.contains('open')));
+      await p.click('#msgHead .msg-head-members'); await p.waitForSelector('#teamMembersOverlay.open .team-row'); await p.waitForTimeout(450);
+      await p.click('#teamMembersOverlay .team-sheet-close'); await p.waitForTimeout(400);
+      ok(`${T}: the X closes the sheet`, await p.evaluate(() => !document.getElementById('teamMembersOverlay').classList.contains('open')));
       ok(`${T}: no console errors`, s.errs.length === 0, s.errs.join('|').slice(0, 150));
       await s.close();
     }
