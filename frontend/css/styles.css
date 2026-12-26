@@ -37,6 +37,7 @@
   --radius-md: clamp(10px, 1.6vw, 14px);
   --radius-sm: clamp(6px, 1vw, 9px);
   --radius-field: 12px;
+  --radius-btn: 999px;
   --space-1: clamp(4px, 0.8vw, 6px);
   --space-2: clamp(8px, 1.4vw, 12px);
   --space-3: clamp(12px, 2vw, 18px);
@@ -155,7 +156,7 @@ body {
   color: var(--paper);
   font-family: var(--font-body);
   min-height: 100vh;
-  padding-bottom: calc(var(--nav-height) + clamp(90px, 14vw, 120px));
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + clamp(90px, 14vw, 120px));
   -webkit-font-smoothing: antialiased;
 }
 
@@ -1354,10 +1355,17 @@ button {
 .recipe-cost-set-cost {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   justify-content: flex-end;
+  flex-wrap: wrap;
   margin-top: 6px;
 }
+.recipe-cost-set-cost .btn { min-height: 44px; }
+.recipe-cost-edit-slot { display: flex; justify-content: flex-end; margin-top: 6px; }
+.recipe-cost-editor { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
+.recipe-cost-editor .field-label { text-align: right; }
+.recipe-cost-edit-note { font-size: 0.74rem; color: var(--paper-faint); margin-top: 4px; text-align: right; }
+.recipe-cost-set-cost .field-input-group { max-width: 130px; }
 
 .recipe-cost-set-cost .field-input-group {
   max-width: 110px;
@@ -1906,47 +1914,77 @@ textarea.field-input {
   justify-content: center;
   line-height: 1.2;
   padding-block: 0;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-4);
   white-space: nowrap;
-  border-radius: var(--radius-sm);
-  border: none;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
   cursor: pointer;
   font-weight: 700;
   font-size: var(--fs-base);
-  transition: transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease, opacity 0.18s ease, color 0.18s ease;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
 }
 
-.btn:active {
-  transform: scale(0.96);
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+  box-shadow: none;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
 }
 
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
+  box-shadow: none;
 }
 
+/* Secondary: outline with a subtle fill (Edit, Cancel, and the like). */
 .btn-ghost {
   background: var(--charcoal-3);
-  color: var(--paper-dim);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-raised);
+  color: var(--paper);
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--charcoal-2);
+  border-color: var(--gold);
 }
 
+/* Primary: solid gold, softer and smaller shadow than before. */
 .btn-gold {
   background: linear-gradient(135deg, var(--gold-bright), var(--gold-deep));
-  color: #1c1305;
-  box-shadow: var(--shadow-btn-raised);
+  box-shadow: 0 2px 6px rgba(156, 122, 31, 0.28);
+}
+.btn-gold:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(156, 122, 31, 0.36);
+}
+/* Light theme paints the gold gradient dark, so its label is light there; the dark theme keeps the dark label on bright gold. */
+.btn-gold { color: #fffaf0; }
+:root[data-theme="dark"] .btn-gold { color: #1c1305; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-gold { color: #1c1305; }
 }
 
 .btn-danger {
   background: rgba(224, 80, 63, 0.15);
   color: var(--qty-zero);
-  border: 1px solid rgba(224, 80, 63, 0.4);
+  border-color: rgba(224, 80, 63, 0.4);
+}
+.btn-danger:hover:not(:disabled) {
+  background: rgba(224, 80, 63, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+  .btn:hover:not(:disabled), .btn:active:not(:disabled) { transform: none; }
 }
 
 .btn-small {

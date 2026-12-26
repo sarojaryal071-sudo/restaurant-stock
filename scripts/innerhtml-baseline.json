@@ -691,6 +691,10 @@
   "count": 1,
   "reason": "constant markup concatenated with escaped templates / option-builder output; every ${} inside is classified on its own (reviewed)"
  },
+ "frontend/js/recipes.js :: (sink value) costSlotHtml(ing, editing)": {
+  "count": 1,
+  "reason": "Reviewed: slot markup built by costSlotHtml(), which escapes every dynamic value; the rest are constant snippets."
+ },
  "frontend/js/recipes.js :: (sink value) recipeState.categories.map(c => ` <div class=\"recipe-cat-manage-row\" data-id=\"${escapeHtml(c.id)}\"> ": {
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
@@ -699,9 +703,17 @@
   "count": 1,
   "reason": "numeric/boolean field from the API (counts, flags); not free text"
  },
+ "frontend/js/recipes.js :: cancel": {
+  "count": 1,
+  "reason": "Reviewed: slot markup built by costSlotHtml(), which escapes every dynamic value; the rest are constant snippets."
+ },
  "frontend/js/recipes.js :: escapeHtml(r.method).replace(/\\n/g, '<br>')": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/recipes.js :: note": {
+  "count": 1,
+  "reason": "Reviewed: slot markup built by costSlotHtml(), which escapes every dynamic value; the rest are constant snippets."
  },
  "frontend/js/reports.js :: desc": {
   "count": 1,

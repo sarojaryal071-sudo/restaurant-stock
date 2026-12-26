@@ -55,6 +55,7 @@ function renderRecipes() {
   renderRecipeCategoryBar();
   document.getElementById('recipesEmptyHero').classList.toggle('show', recipeState.recipes.length === 0);
   applyRecipeSearch();
+  if (typeof updateRecipesFab === 'function') updateRecipesFab();
 }
 
 function renderRecipeCard(r) {
@@ -71,6 +72,7 @@ function renderRecipeCard(r) {
   h.addEventListener('click', () => {
     const searching = !!document.getElementById('recipeSearchInput').value.trim();
     accordionToggle(document.getElementById('recipesRoot'), card, h, !card.classList.contains('expanded'), { multi: searching });
+    if (typeof updateRecipesFab === 'function') updateRecipesFab();
   });
   const body = document.createElement('div');
   body.className = 'cat-body';
@@ -139,6 +141,7 @@ function renderRecipeCard(r) {
       if (tab === 'cost' && !costPane.dataset.rendered) {
         fetchRecipeCostPane(r.id, costPane);
       }
+      if (typeof updateRecipesFab === 'function') updateRecipesFab();
     });
   });
 
@@ -215,12 +218,47 @@ async function refreshRecipeCostPane(recipeId, paneEl) {
   }
 }
 
+function hasSavedCost(ing) {
+  const v = ing.inventoryItemId ? ing.purchaseCost : ing.manualCost;
+  return v !== null && v !== undefined;
+}
+
+// Content of one ingredient's cost slot. editing=false shows the "Edit cost" button for a saved cost, or the
+// open "Set cost" editor when nothing is saved; editing=true shows the prefilled editor with Save / Cancel.
+function costSlotHtml(ing, editing) {
+  const saved = hasSavedCost(ing);
+  if (saved && !editing) {
+    return `<button type="button" class="btn btn-ghost btn-small ing-edit-cost-btn">Edit cost</button>`;
+  }
+  const linked = !!ing.inventoryItemId;
+  const cur = saved ? Number(linked ? ing.purchaseCost : ing.manualCost).toFixed(2) : '';
+  let label, note = '';
+  if (linked) {
+    const vol = (ing.itemVolume !== null && ing.itemVolume !== undefined && ing.itemVolumeUnit) ? `${ing.itemVolume} ${ing.itemVolumeUnit}` : (ing.itemUnit || 'unit');
+    label = (saved ? 'Purchase cost per ' : 'Set cost: purchase cost per ') + vol;
+    note = `<span class="recipe-cost-edit-note">Changes this item's cost in Inventory and in every recipe that uses it.</span>`;
+  } else {
+    const q = `${ing.amount ?? ''} ${ing.unit || ''}`.trim();
+    label = (saved ? 'Cost for ' : 'Set cost: cost for ') + (q || 'this ingredient');
+    note = `<span class="recipe-cost-edit-note">Entered for this recipe line only.</span>`;
+  }
+  const cancel = saved ? '<button type="button" class="btn btn-ghost btn-small ing-cost-cancel">Cancel</button>' : '';
+  const remove = (saved && !linked) ? '<button type="button" class="btn btn-ghost btn-small ing-cost-remove">Remove cost</button>' : '';
+  return `<div class="recipe-cost-editor"><label class="field-label">${escapeHtml(label)}</label><div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" inputmode="decimal" min="0" step="0.01" class="field-input ing-cost-input" placeholder="0.00" value="${cur}"></div><button type="button" class="btn btn-gold btn-small ing-cost-save">Save</button>${cancel}${remove}</div>${note}</div>`;
+}
+
 function renderRecipeCostPane(paneEl, recipeId, data) {
   const editAllowed = can('recipes', 'edit');
   const itemEditAllowed = can('inventory', 'edit');
 
+  // The server returns ingredients in no fixed order, and a saved cost can change it. Keep the order the user first saw so
+  // rows never jump after a save.
+  window.__ingOrder = window.__ingOrder || {};
+  const ord = window.__ingOrder[recipeId] = window.__ingOrder[recipeId] || [];
+  (data.ingredients || []).forEach(i => { if (!ord.includes(i.id)) ord.push(i.id); });
+  const stable = [...(data.ingredients || [])].sort((x, y) => ord.indexOf(x.id) - ord.indexOf(y.id));
   let ingHtml = '<div class="recipe-detail recipe-cost-section"><strong>Ingredient Cost</strong><div class="recipe-cost-ing-list">';
-  (data.ingredients || []).forEach(ing => {
+  stable.forEach(ing => {
     const isCustom = !ing.inventoryItemId;
     const basis = ing.status === 'ok' ? ingredientBasisText(ing) : '';
 
@@ -248,14 +286,14 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
     }
     ingHtml += '</div></div>';
 
-    if (ing.status === 'missing_cost' && ing.inventoryItemId && itemEditAllowed) {
-      ingHtml += `<div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" min="0" step="0.01" class="field-input ing-set-cost-input" placeholder="0.00"></div><button type="button" class="btn btn-ghost btn-small ing-set-cost-btn" data-item-id="${escapeHtml(ing.inventoryItemId)}">Save</button></div>`;
-    } else if (isCustom && editAllowed) {
-      // Custom ingredients have no items row to attach a cost to, so the
-      // cost is entered directly on this recipe's ingredient line
-      // (recipe_ingredients.manual_cost) instead of via Inventory.
-      const prefill = (ing.manualCost !== null && ing.manualCost !== undefined) ? ing.manualCost : '';
-      ingHtml += `<div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" min="0" step="0.01" class="field-input ing-set-manual-cost-input" placeholder="0.00" value="${escapeHtml(prefill)}"></div><button type="button" class="btn btn-ghost btn-small ing-set-manual-cost-btn" data-ingredient-id="${escapeHtml(ing.id)}">Save</button></div>`;
+    // Three states per ingredient: no cost yet (editor open, "Set cost"), saved (read-only + "Edit cost"
+    // when this user may change it), editing (the same slot, swapped in place by the click handlers).
+    const canEditCost = ing.isPrep ? false : isCustom ? editAllowed : (itemEditAllowed && !!ing.inventoryItemId);
+    if (ing.isPrep) {
+      ingHtml += '<div class="recipe-cost-edit-note recipe-cost-prep-note">Made in house. Its cost comes from the prep\'s own ingredients.</div>';
+    }
+    if (canEditCost) {
+      ingHtml += `<div class="recipe-cost-edit-slot" data-ingredient-id="${escapeHtml(ing.id)}">${costSlotHtml(ing, false)}</div>`;
     }
     ingHtml += '</div>';
   });
@@ -297,7 +335,8 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
 // otherwise (matching .field-input:disabled's muted, non-interactive
 // look without being an actual disabled input).
 function costFieldHtml(label, key, value, editable, affix, affixSide, decimals) {
-  const displayVal = (value === null || value === undefined || value === '') ? '' : value;
+  let displayVal = (value === null || value === undefined || value === '') ? '' : value;
+  if (editable && affix === '€' && displayVal !== '' && !isNaN(Number(displayVal))) displayVal = Number(displayVal).toFixed(2);
   if (!editable) {
     const shown = displayVal === '' ? '—' : Number(displayVal).toFixed(decimals);
     const text = displayVal === '' ? '—' : (affixSide === 'prefix' ? affix + shown : shown + affix);
@@ -425,63 +464,68 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
     });
   }
 
-  const setCostBtns = paneEl.querySelectorAll('.ing-set-cost-btn');
-  setCostBtns.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const row = btn.closest('.recipe-cost-set-cost');
-      const input = row.querySelector('.ing-set-cost-input');
-      const val = parseFloat(input.value);
-      if (isNaN(val) || val < 0) { toast('Enter a valid, non-negative cost.', true); return; }
-      const itemId = btn.dataset.itemId;
-      const item = findItemById(itemId);
-      if (!item) { toast('Item not found.', true); return; }
-      btn.disabled = true;
-      try {
-        // Send the item's full current field set alongside purchaseCost -
-        // updateItem clears volume/salesVolume when they are omitted, so
-        // a partial {itemId, purchaseCost} call would silently wipe them.
-        await api.updateItem(itemId, {
-          name: item.name,
-          categoryId: item.categoryId,
-          unit: item.unit,
-          volume: item.volume,
-          volumeUnit: item.volumeUnit,
-          salesVolume: item.salesVolume,
-          salesVolumeUnit: item.salesVolumeUnit,
-          servingName: item.servingName,
-          purchaseCost: val
-        });
-        toast('Item cost saved.');
-        await refreshRecipeCostPane(recipeId, paneEl);
-      } catch (e) {
-        toast(e.message || 'Failed to save item cost.', true);
-      } finally {
-        btn.disabled = false;
-      }
-    });
+  // Money inputs on this screen show two decimals once the user leaves the field.
+  const fmt2 = (el) => { const v = parseFloat(el.value); if (!isNaN(v) && v >= 0) el.value = v.toFixed(2); };
+  paneEl.querySelectorAll('.recipe-cost-input').forEach(el => {
+    if (el.dataset.key !== 'targetMargin') el.addEventListener('blur', () => fmt2(el));
   });
 
-  // Custom/unlinked ingredients: cost is entered directly on the recipe
-  // ingredient line (no items row exists to attach it to).
-  const setManualCostBtns = paneEl.querySelectorAll('.ing-set-manual-cost-btn');
-  setManualCostBtns.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const row = btn.closest('.recipe-cost-set-cost');
-      const input = row.querySelector('.ing-set-manual-cost-input');
-      const val = parseFloat(input.value);
-      if (isNaN(val) || val < 0) { toast('Enter a valid, non-negative cost.', true); return; }
-      const ingredientId = btn.dataset.ingredientId;
-      btn.disabled = true;
+  // Per-ingredient cost editing. One handler set per slot; the slot is swapped in place so the list does not shift.
+  const ingOf = (id) => ((recipeState.costs[recipeId] || {}).ingredients || []).find(i => i.id === id);
+  paneEl.querySelectorAll('.recipe-cost-edit-slot').forEach(slot => {
+    const ing = ingOf(slot.dataset.ingredientId);
+    if (!ing) return;
+    const show = (editing) => { slot.innerHTML = costSlotHtml(ing, editing); bind(); if (editing) focusInput(); };
+    const focusInput = () => { const i = slot.querySelector('.ing-cost-input'); if (i) { i.focus(); i.select(); } };
+    const busy = (on) => slot.querySelectorAll('button, input').forEach(el => { el.disabled = on; });
+    async function save(remove) {
+      const input = slot.querySelector('.ing-cost-input');
+      const saveBtn = slot.querySelector('.ing-cost-save');
+      let val = null;
+      if (!remove) {
+        val = parseFloat(input.value);
+        if (isNaN(val) || val < 0) { toast('Enter a valid, non-negative cost.', true); input.focus(); return; }
+      }
+      const label = saveBtn.textContent;
+      busy(true); saveBtn.textContent = 'Saving…';
       try {
-        await api.setIngredientCost(recipeId, ingredientId, val);
-        toast('Cost saved.');
+        if (ing.inventoryItemId) {
+          const item = findItemById(ing.inventoryItemId);
+          if (!item) throw new Error('Item not found.');
+          // Full current field set plus purchaseCost: updateItem clears volume/salesVolume when they are omitted,
+          // so a partial {itemId, purchaseCost} call would silently wipe them.
+          await api.updateItem(ing.inventoryItemId, {
+            name: item.name, categoryId: item.categoryId, unit: item.unit, volume: item.volume, volumeUnit: item.volumeUnit,
+            salesVolume: item.salesVolume, salesVolumeUnit: item.salesVolumeUnit, servingName: item.servingName, purchaseCost: val
+          });
+          for (const cat of state.categories) { const it = cat.items.find(i => i.id === ing.inventoryItemId); if (it) it.purchaseCost = val; }
+          invalidateOtherRecipeCosts(recipeId);
+          toast('Item cost saved.');
+        } else {
+          await api.setIngredientCost(recipeId, ing.id, val);
+          toast(remove ? 'Cost removed.' : 'Cost saved.');
+        }
         await refreshRecipeCostPane(recipeId, paneEl);
       } catch (e) {
-        toast(e.message || 'Failed to save cost.', true);
-      } finally {
-        btn.disabled = false;
+        toast(e.message || 'Failed to save cost.', true);   // the editor stays open
+        if (slot.isConnected) { busy(false); saveBtn.textContent = label; }
       }
-    });
+    }
+    function bind() {
+      slot.querySelector('.ing-edit-cost-btn')?.addEventListener('click', () => show(true));
+      slot.querySelector('.ing-cost-cancel')?.addEventListener('click', () => show(false));
+      slot.querySelector('.ing-cost-save')?.addEventListener('click', () => save(false));
+      slot.querySelector('.ing-cost-remove')?.addEventListener('click', () => save(true));
+      const input = slot.querySelector('.ing-cost-input');
+      if (input) {
+        input.addEventListener('blur', () => fmt2(input));
+        input.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter') { ev.preventDefault(); save(false); }
+          else if (ev.key === 'Escape' && hasSavedCost(ing)) { ev.preventDefault(); ev.stopPropagation(); show(false); }
+        });
+      }
+    }
+    bind();
   });
 
   const saveBtn = paneEl.querySelector('.recipe-cost-save-btn');
@@ -514,6 +558,19 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
       }
     });
   }
+}
+
+// A shared inventory item's cost changed: other recipes' cached costing is stale. Drop it and re-render any
+// that are showing their Cost tab; the rest refetch the next time their Cost tab opens.
+function invalidateOtherRecipeCosts(exceptId) {
+  Object.keys(recipeState.costs).forEach(id => { if (id !== exceptId) delete recipeState.costs[id]; });
+  document.querySelectorAll('#recipesRoot .cat-card').forEach(card => {
+    if (card.dataset.recipeId === exceptId) return;
+    const pane = card.querySelector('.recipe-tab-pane[data-pane="cost"]');
+    if (!pane) return;
+    delete pane.dataset.rendered;
+    if (!pane.hidden) fetchRecipeCostPane(card.dataset.recipeId, pane);
+  });
 }
 
 // Finds an item's current full record (as loaded via loadStock) across

@@ -86,7 +86,7 @@ function switchPage(p) {
     pgRec.classList.remove('hidden');
     navRec.classList.add('active');
     fabLbl.textContent = 'Add Recipe';
-    fab.classList.toggle('hidden', !can('recipes', 'create'));
+    updateRecipesFab();
     if (recipeState.recipes.length === 0) loadRecipes();
     else renderRecipes();
     if (typeof ensureRecipeCategories === 'function') ensureRecipeCategories();
@@ -123,6 +123,19 @@ function switchPage(p) {
   applyUIPermissions();
 }
 
+// The floating "Add Recipe" button belongs to the Recipes list and the Ingredients tab only. It is removed from layout
+// (display: none, so not focusable and not read out) while any open recipe card shows its Cost tab. recipes.js calls
+// this after a tab switch, a card opening or closing and a re-render; nothing else decides its visibility.
+function updateRecipesFab() {
+  if (currentPage !== 'recipes') return;
+  const costOpen = !!document.querySelector('#recipesRoot .cat-card.expanded .recipe-tab-pane[data-pane="cost"]:not([hidden])');
+  const show = can('recipes', 'create') && !costOpen;
+  fab.classList.toggle('hidden', !show);
+  fab.setAttribute('aria-hidden', show ? 'false' : 'true');
+  fab.tabIndex = show ? 0 : -1;
+}
+window.updateRecipesFab = updateRecipesFab;
+
 function applyUIPermissions() {
   const exportBtn = document.getElementById('exportBtn');
   if (exportBtn) exportBtn.classList.toggle('hidden', !can('inventory', 'view'));
@@ -130,7 +143,7 @@ function applyUIPermissions() {
   if (currentPage === 'inventory') {
     fab.classList.add('hidden');
   } else if (currentPage === 'recipes') {
-    fab.classList.toggle('hidden', !can('recipes', 'create'));
+    updateRecipesFab();
   } else {
     fab.classList.add('hidden');
   }

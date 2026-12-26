@@ -230,7 +230,8 @@ async function getRecipeCost(req, res) {
         itemUnit: item ? item.unit : null,
         itemVolume: item ? item.volume : null,
         itemVolumeUnit: item ? item.volumeUnit : null,
-        purchaseCost: item ? item.purchaseCost : null
+        purchaseCost: item ? item.purchaseCost : null,
+        isPrep: !!row._isPrep    // house-made prep: costed from its own ingredients, never edited here
       };
     });
 
