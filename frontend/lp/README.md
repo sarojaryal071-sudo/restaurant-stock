@@ -36,8 +36,8 @@ The app also sets `sc_returning=1` on load as an extra hint. New visitors and se
 
 ## Owner settings (`lp/config.js` only)
 
-* `SIGNUP_URL`: empty for now. When set (for example `/signup`) every "Start free trial" button goes there. While empty, the buttons open an email to `CONTACT_EMAIL` with the subject "Early access request"; if that is empty too, they scroll to Pricing.
-* `CONTACT_EMAIL`: **placeholder `hello@example.com`, replace it.** Used by the trial buttons, the footer Contact link and the legal pages. The HTML also contains the same placeholder as the no-JavaScript fallback: search for `hello@example.com` in `index.html`, `privacy.html`, `terms.html`.
+* `SIGNUP_URL`: `/app?signup=1`. Every "Start free trial" button opens the request-access wizard in the app (public registration, reviewed by a platform admin before anything is usable). If you empty it, the buttons fall back to an email to `CONTACT_EMAIL` with the subject "Early access request"; if that is empty too, they scroll to Pricing.
+* `CONTACT_EMAIL`: `test.service816@gmail.com`. **Fallback only**: used by the trial buttons when `SIGNUP_URL` is empty, plus the footer Contact link and the legal pages. The HTML contains the same address as the no-JavaScript fallback: search for it in `index.html`, `privacy.html`, `terms.html` when you change it.
 * `CANONICAL_ORIGIN`: the public origin, currently `https://restaurant-stock-azure.vercel.app`. Never edit it by hand: see "Moving to a custom domain" below.
 * `SIGNIN_URL` (`/app`), `PRODUCT_NAME`.
 
