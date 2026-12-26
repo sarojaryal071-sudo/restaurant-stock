@@ -80,7 +80,7 @@ app.get('/api/health', async (req, res) => {
         const user = userRes.rows[0] || null;
         if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
         const restaurant = await getRestaurant(session.restaurantId);
-        const stRow = (await pool.query(`SELECT status FROM restaurants WHERE id = $1`, [session.restaurantId])).rows[0];
+        const stRow = session.status ? { status: session.status } : undefined;
         const notApproved = !stRow || require('./auth').NOT_APPROVED.has(stRow.status);
         // Resolve permissions for the authenticated user (by role_id)
         const permissions = await resolvePermissions(

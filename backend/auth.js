@@ -129,7 +129,8 @@ function touchSession(token, knownLastMs, force = false) {
 
 async function validateSession(token, background = false) {
   const res = await query(
-    `SELECT user_id, restaurant_id, expires_at, last_activity_at FROM sessions WHERE token = $1`,
+    `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.is_active, u.is_owner, u.restaurant_id AS user_restaurant_id, rs.status AS restaurant_status
+     FROM sessions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN restaurants rs ON rs.id = s.restaurant_id WHERE s.token = $1`,
     [token]
   );
   if (res.rows.length === 0) return null;
@@ -138,7 +139,9 @@ async function validateSession(token, background = false) {
   const last = session.last_activity_at ? new Date(session.last_activity_at).getTime() : Date.now();
   if (isIdleExpired(last, Date.now())) return null;
   if (!background) touchSession(token, last);
-  return { userId: session.user_id, restaurantId: session.restaurant_id };
+  // The user's and the restaurant's current state come from the same query (live, never cached), so the socket check needs no second round trip.
+  return { userId: session.user_id, restaurantId: session.restaurant_id, isActive: session.is_active === true, isOwner: session.is_owner === true,
+    userRestaurantId: session.user_restaurant_id || null, status: session.restaurant_status || null };
 }
 
 async function deleteSession(token) {
@@ -387,32 +390,38 @@ async function requireAuth(req, res, next) {
   const expired = (res) => res.status(401).json({ ok: false, code: 'SESSION_EXPIRED', error: 'Signed out after ' + sessionIdleMinutes + ' minutes of inactivity.' });
   let session = sessionCache.get(token);
   let mustChangePin = false;
+  let rStatus;   // the restaurant's status as read from the DATABASE by this request's own query (undefined until read; never cached)
 
   // A cached entry that looks idle-expired may just be stale (another
   // instance refreshed it): re-read the database before deciding.
   if (session && isIdleExpired(session.lastActivityMs, now)) { sessionCache.delete(token); session = null; }
 
   if (session && (now - session.cachedAt) < CACHE_TTL_MS) {
-    const liveRes = await query(`SELECT is_active, role_id, must_change_pin, is_owner FROM users WHERE id = $1`, [session.userId]);
+    // ONE query: the user's liveness AND the restaurant's current status (a left join, so a missing restaurant reads as null and is refused below).
+    const liveRes = await query(
+      `SELECT u.is_active, u.role_id, u.must_change_pin, u.is_owner, rs.status AS restaurant_status
+       FROM users u LEFT JOIN restaurants rs ON rs.id = $2 WHERE u.id = $1`, [session.userId, session.restaurantId]);
     if (liveRes.rows.length === 0 || !liveRes.rows[0].is_active) {
       sessionCache.delete(token);
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
     mustChangePin = liveRes.rows[0].must_change_pin === true;
+    rStatus = liveRes.rows[0].restaurant_status || null;
     session.isOwner = liveRes.rows[0].is_owner === true;   // ownership transfers apply immediately
     // A role change made on another server instance is picked up here.
     if ((liveRes.rows[0].role_id || null) !== (session.roleId || null)) {
       sessionCache.delete(token);
-      session = null;
+      session = null; rStatus = undefined;
     }
   }
   if (!session || (now - session.cachedAt) >= CACHE_TTL_MS) {
     const result = await query(
       `SELECT s.user_id, s.restaurant_id, s.expires_at, s.last_activity_at, u.role, u.is_active, u.role_id, u.must_change_pin, u.is_owner,
-              r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
+              r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system, rs.status AS restaurant_status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN roles r ON r.id = u.role_id
+       LEFT JOIN restaurants rs ON rs.id = s.restaurant_id
        WHERE s.token = $1`,
       [token]
     );
@@ -425,6 +434,7 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
     }
     mustChangePin = row.must_change_pin === true;
+    rStatus = row.restaurant_status || null;
     const lastMs = row.last_activity_at ? new Date(row.last_activity_at).getTime() : now;
     if (isIdleExpired(lastMs, now)) { sessionCache.delete(token); return expired(res); }
     const isMgr = row.role_id ? row.role_is_system === true : row.role === 'manager';
@@ -448,9 +458,8 @@ async function requireAuth(req, res, next) {
   // The restaurant's status is read from the DATABASE on every request: never from the token, the session cache or the client.
   // A restaurant that is not approved ('pending' or 'declined') may use ONLY the allow-list below; every route, action, socket
   // event and the team chat that is added later is refused automatically.
-  const stRes = await query(`SELECT status FROM restaurants WHERE id = $1`, [session.restaurantId]);
-  const rStatus = stRes.rows[0] ? stRes.rows[0].status : null;
-  if (!stRes.rows[0]) return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+  // It arrives in the SAME query that checked the session/user above (no separate round trip), so it is exactly as live as before.
+  if (!rStatus) return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
   if (NOT_APPROVED.has(rStatus) && !gateAllows(req)) {
     return res.status(403).json({ ok: false, code: 'ONBOARDING_NOT_APPROVED', error: 'Your request has not been approved yet.' });
   }
