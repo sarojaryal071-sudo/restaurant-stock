@@ -125,6 +125,12 @@ New public routes (all in `docs/security/route-inventory.md`, regenerated with `
 * **Restaurant delete and inactivity.** Delete is `super_admin` only (`restaurants.delete`), suspended restaurants only, and needs the exact name typed; the dialog shows counts, never contents. One transaction, every delete scoped by `restaurant_id`, discovered from the schema so a new table cannot be forgotten; invoices keep a plain-text restaurant name. Audit has id and name only. The inactivity flag (60 days without login, stock count or import) is display only: nothing is suspended or deleted automatically; bulk suspend needs a confirmation. Tests RD-1 to RD-7.
 * **Not tested here.** Browsers other than Chromium, the real mail path (no email is sent by this feature), behaviour behind the live proxy (the per-IP limits use the client address the proxy reports), several API instances (limits and the retention timer run per process).
 
+## International readiness (round 4)
+* **Registration inputs.** The time zone must be one of the chosen country's zones (list from `src/data/countries.json`, checked server-side) and the currency a real ISO 4217 code (`Intl.supportedValuesOf('currency')`); anything else is refused and nothing is created. The POS answer is a fixed choice plus a length-limited text; every value is escaped on output.
+* **Zones in SQL.** Period filters put the restaurant's zone into SQL as a literal, never from request data: `restaurantTime.sqlTz()` accepts only `[A-Za-z0-9_+-/]` names that `Intl` knows, otherwise `'UTC'`. Tested with an injection string.
+* **Currency change.** Only a platform admin with `restaurants.manage` can change a live restaurant's currency, only with an explicit `confirmCurrencyChange`, and the audit entry records old and new. Restaurant users have no route that touches it.
+* **Skipped tests.** The 18 tests that were skipped need two disposable databases (see `backend/README.md`); they now run and pass. Running them found a real defect: migrations could not build a brand-new database (two tables were altered before they were created). Fixed in `migration.js`.
+
 ## Not tested / limits of this review
 - The live Render, Neon and Vercel deployments (by rule). `vercel.json` headers were checked with a local emulator of its rules, not on Vercel itself: confirm with `curl -I` after deploy.
 - Statistical timing analysis, volumetric/DDoS load, multi-instance behaviour, TLS configuration, Render/Neon account settings, mobile OS behaviour of the installed web app.

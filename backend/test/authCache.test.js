@@ -44,7 +44,8 @@ function makeRes() {
 }
 
 async function callRequireAuth(token) {
-  const req = { body: { token }, query: {} };
+  // Tokens travel in the Authorization header only (a token in the body or query string is ignored since the security hardening).
+  const req = { body: {}, query: {}, headers: token ? { authorization: 'Bearer ' + token } : {} };
   const res = makeRes();
   let nextCalled = false;
   await requireAuth(req, res, () => { nextCalled = true; });
@@ -74,6 +75,8 @@ async function seedRestaurantAndUser({ role = 'staff', isActive = true } = {}) {
     `INSERT INTO restaurants (id, name, created_at) VALUES ($1, 'Test Restaurant', NOW())`,
     [restaurantId]
   );
+  // Roles are rows now (a restaurant created through the app always has them): a system Manager and an editable Staff role.
+  await query(`INSERT INTO roles (restaurant_id, name, is_system) VALUES ($1, 'Manager', TRUE), ($1, 'Staff', FALSE)`, [restaurantId]);
   await query(
     `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, created_at)
      VALUES ($1, 'Test User', $2, $3, $4, 'x', $5, NOW())`,
@@ -181,7 +184,9 @@ test('a cache hit costs far fewer queries than a cache miss', async (t) => {
 
   assert.ok(hit.count < miss.count,
     `expected a cache hit (${hit.count} queries) to cost fewer queries than a miss (${miss.count})`);
-  assert.ok(hit.count <= 1, `expected a cache hit to cost at most 1 query (the liveness check), got ${hit.count}`);
+  // A hit now costs: the user liveness/role read, the restaurant status check (the approval gate: a suspended or pending
+  // restaurant is refused on the very next request, so it is deliberately not cached) and, for a user without a role_id, the role lookup by name.
+  assert.ok(hit.count <= 3, `expected a cache hit to cost at most 3 small queries, got ${hit.count}`);
 });
 
 test('a second token for the same (restaurant, role) reuses the warm permissions cache', async (t) => {
@@ -203,7 +208,8 @@ test('a second token for the same (restaurant, role) reuses the warm permissions
   // permission resolution itself costs nothing: just the session join.
   const result = await countQueries(() => callRequireAuth(token2));
   assert.equal(result.result.nextCalled, true);
-  assert.equal(result.count, 1, 'a new session for an already-warm role should cost exactly the 1 session-join query');
+  // The session join, plus the same small per-request checks as a hit (see above); no permission definitions or role_permissions are read again.
+  assert.ok(result.count <= 4, `a new session for an already-warm role should cost at most 4 small queries (got ${result.count})`);
 });
 
 test('a deactivated user is rejected on the next request', async (t) => {

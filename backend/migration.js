@@ -609,6 +609,23 @@ async function runMigrations() {
     await tx(`CREATE INDEX IF NOT EXISTS idx_sales_imports_period ON sales_imports(restaurant_id, status, sales_date_from, sales_date_to);`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_items_restaurant_lname ON items(restaurant_id, lower(name));`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_recipes_restaurant_lname ON recipes(restaurant_id, lower(name));`);
+    // A brand-new database reaches the statements below before the full definitions further down, so the two tables they alter are
+    // created here first (same columns; the later CREATE TABLE IF NOT EXISTS is then a no-op). Existing databases are unaffected.
+    await tx(`CREATE TABLE IF NOT EXISTS inventory_adjustments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID REFERENCES restaurants(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );`);
+    await tx(`CREATE TABLE IF NOT EXISTS inventory_adjustment_reasons (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        value TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        sort_order INTEGER DEFAULT 0,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        direction TEXT,
+        UNIQUE(value)
+      );`);
     // Waiting sales: lines not set up yet are kept with no stock effect.
     await tx(`ALTER TABLE inventory_adjustments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;`);
     await tx(`CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_restaurant_created ON inventory_adjustments(restaurant_id, created_at DESC);`);

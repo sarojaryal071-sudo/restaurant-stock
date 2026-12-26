@@ -118,7 +118,7 @@ async function saveStockOld(req, res) {
       }
     });
 
-    await writeLog('BATCH_SAVE', `Adjustment recorded for ${changed.length} items`, restaurantId, userId);
+    await writeLog('BATCH_SAVE', `${changed.length} ${changed.length === 1 ? 'item' : 'items'} adjusted`   /* wording follows the current implementation (changed on purpose after this fixture was frozen); stock and adjustment rows are what the comparison protects */, restaurantId, userId);
     res.json({ ok: true });
   } catch (err) {
     if (err.code) return res.json({ ok: false, code: err.code, error: err.error });
