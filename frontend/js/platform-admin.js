@@ -926,20 +926,22 @@
     });
   }
   function openOnbApprove(d, reload) {
-    const opts = (d.countries || []).map(c => `<option value="${esc(c.code)}" data-tz="${esc(c.timezone)}"${c.code === d.country ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    const opts = (d.countries || []).map(c => `<option value="${esc(c.code)}" data-tz="${esc(c.timezone)}" data-cur="${esc(c.currency || '')}"${c.code === d.country ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     const m = modal('Approve this registration?', `
       <p class="pf-muted">The restaurant becomes a trial restaurant and the applicant stays its owner. They keep the login they chose; no credentials are created or shown here.</p>
       <label class="field-label" for="apName">Restaurant name</label><input class="field-input" id="apName" maxlength="80" value="${esc(d.venueName)}" autocomplete="off">
       <label class="field-label" for="apCountry">Country</label><select class="field-select" id="apCountry">${opts}</select>
       <label class="field-label" for="apTz">Timezone</label><input class="field-input" id="apTz" value="${esc(d.timezone || '')}" autocomplete="off">
+      <label class="field-label" for="apCur">Currency</label><input class="field-input" id="apCur" maxlength="3" value="${esc(d.currency || '')}" autocomplete="off" autocapitalize="characters">
+      <div class="field-help">Three-letter code, for example EUR, USD, GBP, JPY. Costs and prices are shown in it.</div>
       <div class="pf-kv"><span class="wait-sub">Status after approval</span><span>${pill('trial', 'low')}</span></div>`,
       `<button class="btn btn-ghost" id="apC" type="button">Cancel</button><button class="btn btn-gold" id="apOk" type="button">Approve</button>`, { guard: true });
     m.q('#apC').addEventListener('click', m.close);
-    m.q('#apCountry').addEventListener('change', (e) => { const o = e.target.selectedOptions[0]; if (o && o.dataset.tz) m.q('#apTz').value = o.dataset.tz; });
+    m.q('#apCountry').addEventListener('change', (e) => { const o = e.target.selectedOptions[0]; if (o && o.dataset.tz) m.q('#apTz').value = o.dataset.tz; if (o) m.q('#apCur').value = o.dataset.cur || ''; });
     m.q('#apOk').addEventListener('click', async () => {
       m.q('#apOk').disabled = true;
       try {
-        const r = await pf('POST', `/onboarding/${d.id}/approve`, { name: m.q('#apName').value, country: m.q('#apCountry').value, timezone: m.q('#apTz').value });
+        const r = await pf('POST', `/onboarding/${d.id}/approve`, { name: m.q('#apName').value, country: m.q('#apCountry').value, timezone: m.q('#apTz').value, currency: m.q('#apCur').value });
         m.done(); await loadNames(); reload();
         const c = modal('Approved', `<p><b>${esc(r.name)}</b> is now a trial restaurant.</p><p class="pf-muted">${esc(d.fullName)} can use the app the next time they open it or reload; they do not need a new login.</p>`,
           '<button class="btn btn-ghost" id="cdClose" type="button">Close</button><button class="btn btn-gold" id="cdOpen" type="button">Open restaurant</button>');
@@ -969,7 +971,7 @@
     const notes = d.notes.length ? d.notes.map(n => `<div class="pf-ob-note"><div class="pf-muted">${esc(n.author || 'Admin')} - ${esc(when(n.at))}</div><div>${esc(n.body)}</div></div>`).join('') : '<div class="pf-muted">No notes.</div>';
     const m = modal(d.venueName, `<div class="pf-ob-head">${obPill(d.status)}<span class="pf-muted">Submitted ${esc(when(d.createdAt))}</span></div>
       <h3 class="pf-ob-h">Applicant</h3>${kv('Name', d.fullName)}${kv('Email', d.email)}${kv('Username', d.username)}<div class="pf-kv"><span class="wait-sub">Password</span><span class="pf-muted">Chosen by the applicant, never visible</span></div>
-      <h3 class="pf-ob-h">Venue</h3>${kv('Name', d.venueName)}${kv('Country', cname)}${kv('City', d.city)}${kv('POS system', d.posSystem)}${kv('Type', d.venueType)}${kv('Business ID', d.businessId)}${kv('Staff', d.staffCount)}${kv('Terms accepted', d.termsAcceptedAt ? when(d.termsAcceptedAt) : '')}
+      <h3 class="pf-ob-h">Venue</h3>${kv('Name', d.venueName)}${kv('Country', cname)}${kv('City', d.city)}${kv('POS system', d.posSystem)}${kv('Type', d.venueType)}${kv('Business or tax ID', d.businessId)}${kv('Time zone', d.timezone)}${kv('Currency', d.currency)}${kv('Staff', d.staffCount)}${kv('Terms accepted', d.termsAcceptedAt ? when(d.termsAcceptedAt) : '')}
       ${d.applicantNote ? `<h3 class="pf-ob-h">Their note</h3><div class="pf-ob-msg them">${esc(d.applicantNote)}</div>` : ''}
       <h3 class="pf-ob-h">Conversation</h3>${thread}
       ${d.status === 'declined' ? `<h3 class="pf-ob-h">Decision</h3>${kv('Internal reason', d.declineReason)}${kv('Message to applicant', d.declineMessage)}${kv('Deleted on', d.deleteAfter ? date(d.deleteAfter) : '')}` : ''}
@@ -1148,7 +1150,8 @@
       <label class="field-label" for="eDisp">Display name (shown everywhere)</label><input class="field-input" id="eDisp" maxlength="80" value="${esc(d.displayName || d.name)}">
       <label class="field-label" for="eCountry">Country</label><select class="field-select" id="eCountry">${presetOptions(d.country)}</select>
       <label class="field-label" for="eTz">Timezone</label><input class="field-input" id="eTz" value="${esc(d.timezone || '')}" autocomplete="off">
-      <label class="field-label" for="eCur">Currency</label><input class="field-input" id="eCur" maxlength="8" value="${esc(d.currency || '')}" autocomplete="off">
+      <label class="field-label" for="eCur">Currency</label><input class="field-input" id="eCur" maxlength="3" value="${esc(d.currency || '')}" autocomplete="off" autocapitalize="characters">
+      <div class="field-help">Changing it later is allowed for platform admins only. Existing costs and prices will be shown in the new currency without conversion.</div>
       <label class="field-label" for="ePos">POS type</label><input class="field-input" id="ePos" maxlength="40" value="${esc(d.posType || '')}" autocomplete="off">
       ${d.status === 'suspended' ? '' : `<label class="field-label" for="eStatus">Status</label><select class="field-select" id="eStatus"><option value="active"${d.status === 'active' ? ' selected' : ''}>active</option><option value="trial"${d.status === 'trial' ? ' selected' : ''}>trial</option></select>`}
       <label class="field-label" for="eNote">Internal note</label><textarea class="field-input" id="eNote" rows="3" maxlength="2000">${esc(d.internalNote || '')}</textarea>`,
@@ -1158,9 +1161,15 @@
     m.q('#eSave').addEventListener('click', async () => {
       const b = { name: m.q('#eName').value, displayName: m.q('#eDisp').value, country: m.q('#eCountry').value || null, timezone: m.q('#eTz').value, currency: m.q('#eCur').value, posType: m.q('#ePos').value, internalNote: m.q('#eNote').value };
       const st = m.q('#eStatus'); if (st) b.status = st.value;
-      m.q('#eSave').disabled = true;
-      try { await pf('PATCH', '/restaurants/' + d.id, b); m.done(); await loadNames(); toast('Saved.'); done(); }
-      catch (e) { m.err(e.message); m.q('#eSave').disabled = false; }
+      const save = async (confirmed) => {
+        if (confirmed) b.confirmCurrencyChange = true;
+        m.q('#eSave').disabled = true;
+        try { await pf('PATCH', '/restaurants/' + d.id, b); m.done(); await loadNames(); toast('Saved.'); done(); }
+        catch (e) { m.err(e.message); m.q('#eSave').disabled = false; }
+      };
+      const was = String(d.currency || '').toUpperCase(), now = String(b.currency || '').trim().toUpperCase();
+      if (now !== was) openConfirm('Change the currency?', `<b>${esc(d.displayName || d.name)}</b>: ${esc(was || 'none')} to ${esc(now || 'none')}.<br>Existing costs and prices will be shown in the new currency without conversion.`, () => save(true), 'Change currency');
+      else save(false);
     });
   }
 

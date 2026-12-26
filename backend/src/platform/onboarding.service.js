@@ -40,7 +40,7 @@ async function counts() {
 
 async function getReq(id) {
   if (!isUuid(id)) fail('NOT_FOUND', 'Request not found.');
-  const r = await query(`SELECT o.*, u.username, rs.timezone, rs.status AS restaurant_status, rs.name AS restaurant_name
+  const r = await query(`SELECT o.*, u.username, rs.timezone, rs.currency, rs.status AS restaurant_status, rs.name AS restaurant_name
     FROM onboarding_requests o LEFT JOIN users u ON u.id = o.owner_user_id LEFT JOIN restaurants rs ON rs.id = o.restaurant_id WHERE o.id = $1`, [id]);
   if (!r.rows[0]) fail('NOT_FOUND', 'Request not found.');
   return r.rows[0];
@@ -52,10 +52,10 @@ async function detail(id) {
     query(`SELECT direction, body, author, created_at FROM onboarding_messages WHERE request_id = $1 ORDER BY created_at, id`, [o.id]),
     query(`SELECT id, body, author, created_at FROM onboarding_notes WHERE request_id = $1 ORDER BY created_at DESC, id`, [o.id]),
     query(`SELECT kind, actor, created_at FROM onboarding_events WHERE request_id = $1 ORDER BY created_at, id`, [o.id]),
-    query(`SELECT code, name, timezone FROM country_presets ORDER BY name`)
+    query(`SELECT code, name, timezone, currency FROM country_presets ORDER BY name`)
   ]);
   return {
-    ...rowShape(o), businessId: o.business_id, staffCount: o.staff_count, applicantNote: o.applicant_note, timezone: o.timezone, restaurantName: o.restaurant_name,
+    ...rowShape(o), businessId: o.business_id, staffCount: o.staff_count, applicantNote: o.applicant_note, timezone: o.timezone, currency: o.currency, restaurantName: o.restaurant_name,
     termsAcceptedAt: o.terms_accepted_at, decidedAt: o.decided_at, decidedBy: o.decided_by, declineReason: o.decline_reason, declineMessage: o.decline_message, declinedAt: o.declined_at,
     messages: msgs.rows.map((m) => ({ from: m.direction, body: m.body, author: m.author, at: m.created_at })),
     notes: notes.rows.map((n) => ({ id: n.id, body: n.body, author: n.author, at: n.created_at })),
@@ -88,20 +88,22 @@ async function approve(id, b, admin) {
   const country = String(b.country || o.country || '').toUpperCase();
   const timezone = clean(b.timezone, 60) || o.timezone || 'UTC';
   if (!country) fail('VALIDATION_ERROR', 'Choose a country.');
-  const cp = await query(`SELECT 1 FROM country_presets WHERE code = $1`, [country]);
+  const cp = await query(`SELECT currency FROM country_presets WHERE code = $1`, [country]);
   if (!cp.rows.length) fail('VALIDATION_ERROR', 'Unknown country preset.');
+  const currency = clean(b.currency, 8).toUpperCase() || (country !== o.country ? cp.rows[0].currency : o.currency) || cp.rows[0].currency || null;
+  if (currency && !require('../onboarding/service').validCurrency(currency)) fail('VALIDATION_ERROR', 'That currency is not valid.');
   if (!rest.validTz(timezone)) fail('VALIDATION_ERROR', 'That timezone is not valid.');
   const changed = [];
-  if (name !== o.restaurant_name) changed.push('name'); if (country !== o.country) changed.push('country'); if (timezone !== o.timezone) changed.push('timezone');
+  if (name !== o.restaurant_name) changed.push('name'); if (country !== o.country) changed.push('country'); if (timezone !== o.timezone) changed.push('timezone'); if (currency !== (o.currency || null)) changed.push('currency');
   await transaction(async (tx) => {
     await tx(`SELECT set_config('app.onboarding_transition', 'approve', true)`);   // transaction-local flag: gone at COMMIT/ROLLBACK
-    const u = await tx(`UPDATE restaurants SET status = 'trial', name = $2, display_name = $2, country = $3, timezone = $4, updated_at = NOW() WHERE id = $1 AND status = 'pending'`, [o.restaurant_id, name, country, timezone]);
+    const u = await tx(`UPDATE restaurants SET status = 'trial', name = $2, display_name = $2, country = $3, timezone = $4, currency = $5, updated_at = NOW() WHERE id = $1 AND status = 'pending'`, [o.restaurant_id, name, country, timezone, currency]);
     if (!u.rowCount) throw { code: 'NOT_ALLOWED', error: 'This restaurant is no longer pending.' };
     await tx(`UPDATE onboarding_requests SET status = 'approved', decided_at = NOW(), decided_by = $2, updated_at = NOW() WHERE id = $1`, [o.id, admin.username]);
     await ev(tx, o.id, 'approved', admin.username);
   });
   require('../restaurantTime').clearCache && require('../restaurantTime').clearCache(o.restaurant_id);
-  return { id: o.id, restaurantId: o.restaurant_id, name, country, timezone, changed };
+  return { id: o.id, restaurantId: o.restaurant_id, name, country, timezone, currency, changed };
 }
 
 async function decline(id, b, admin) {

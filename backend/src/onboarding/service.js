@@ -46,10 +46,25 @@ async function usernameAvailable(u) {
   return r.rows.length || a.rows.length ? { available: false, reason: 'That username is taken.' } : { available: true };
 }
 
+// POS answer: the form sends 'flatpay' | 'none' | 'other' (+ posOther). Older callers may still send free text, which is kept as typed.
+function posLabel(b) {
+  const raw = clean(b.posSystem, LIMITS.pos);
+  const key = raw.toLowerCase();
+  if (key === 'flatpay') return 'Flatpay';
+  if (key === 'none') return 'None';
+  if (key === 'other') {
+    const o = clean(b.posOther, LIMITS.pos - 7);
+    return o ? 'Other: ' + o : '';
+  }
+  return raw;
+}
+const validCurrency = (c) => /^[A-Z]{3}$/.test(c) && Intl.supportedValuesOf('currency').includes(c);
+
 function validate(b) {
   const v = {
     fullName: clean(b.fullName, LIMITS.name), email: clean(b.email, LIMITS.email).toLowerCase(), venueName: clean(b.venueName, LIMITS.venue),
-    country: String(b.country || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3), city: clean(b.city, LIMITS.city), posSystem: clean(b.posSystem, LIMITS.pos),
+    country: String(b.country || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3), city: clean(b.city, LIMITS.city), posSystem: posLabel(b),
+    timezone: clean(b.timezone, 60), currency: clean(b.currency, 8).toUpperCase(),
     venueType: clean(b.venueType, LIMITS.type).toLowerCase(), businessId: clean(b.businessId, LIMITS.bizId), note: String(b.note == null ? '' : b.note).trim().slice(0, LIMITS.note),
     username: String(b.username || '').trim().toLowerCase().slice(0, LIMITS.username)
   };
@@ -58,7 +73,7 @@ function validate(b) {
   if (!v.venueName) fail('VALIDATION_ERROR', 'Enter the name of your venue.');
   if (!v.country) fail('VALIDATION_ERROR', 'Choose a country.');
   if (!v.city) fail('VALIDATION_ERROR', 'Enter the city.');
-  if (!v.posSystem) fail('VALIDATION_ERROR', 'Enter the POS system you use (or "none").');
+  if (!v.posSystem) fail('VALIDATION_ERROR', 'Choose your POS system, or tell us which one it is.');
   if (!VENUE_TYPES.includes(v.venueType)) fail('VALIDATION_ERROR', 'Choose the type of venue.');
   if (b.staffCount !== undefined && b.staffCount !== null && b.staffCount !== '') {
     const n = Number(b.staffCount);
@@ -84,15 +99,22 @@ async function register(body, req) {
   if (dupe.rows.length) fail('CANNOT_REGISTER', GENERIC_DUP);
   const avail = await usernameAvailable(v.username);
   if (!avail.available) fail('USERNAME_TAKEN', avail.reason);
-  const cp = await query(`SELECT code FROM country_presets WHERE code = $1`, [v.country]);
+  const cp = await query(`SELECT code, timezone, currency FROM country_presets WHERE code = $1`, [v.country]);
   if (!cp.rows.length) fail('VALIDATION_ERROR', 'Choose a country from the list.');
+  // Time zone and currency default to the country's. A different zone must be one of THAT country's zones; a different currency must be a real ISO 4217 code.
+  const { zonesOf } = require('../data/countries');
+  const zones = zonesOf(v.country);
+  const timezone = v.timezone || cp.rows[0].timezone;
+  if (v.timezone && ![cp.rows[0].timezone, ...zones].includes(v.timezone)) fail('VALIDATION_ERROR', 'Choose a time zone from the list for that country.');
+  const currency = v.currency || cp.rows[0].currency || null;
+  if (currency && !validCurrency(currency)) fail('VALIDATION_ERROR', 'Choose a valid currency.');
   // Only valid, otherwise-acceptable submissions use up the hourly allowance of 3.
   const lim = store.hit('reg:ip:' + ip, REG_PER_HOUR, 3600000);
   if (!lim.allowed) fail('RATE_LIMITED', 'Too many requests from this network. Please try again in about ' + Math.max(1, Math.ceil(lim.retryAfterSec / 60)) + ' minutes.');
   const hash = await require('../pinHash').hashPinSecure(String(b.password));
   let out;
   try {
-    out = await rest.create({ name: v.venueName, ownerName: v.fullName, ownerUsername: v.username, country: v.country },
+    out = await rest.create({ name: v.venueName, ownerName: v.fullName, ownerUsername: v.username, country: v.country, timezone, currency },
       {
         pending: true, credential: { hash, type: 'password' }, email: v.email,
         extra: async (tx, ctx) => {
@@ -139,4 +161,4 @@ async function reply(restaurantId, userId, text) {
   return statusFor(restaurantId);
 }
 
-module.exports = { countries, suggestUsername, usernameAvailable, register, statusFor, reply, requestOf, RETENTION_DAYS, VENUE_TYPES, LIMITS, REG_PER_HOUR };
+module.exports = { validCurrency, countries, suggestUsername, usernameAvailable, register, statusFor, reply, requestOf, RETENTION_DAYS, VENUE_TYPES, LIMITS, REG_PER_HOUR };

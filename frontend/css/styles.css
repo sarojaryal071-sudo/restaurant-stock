@@ -5319,6 +5319,23 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .ob-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
 .ob-check a { color: var(--accent); }
 .ob-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+/* Registration: searchable country list, read-only currency / time zone lines */
+.ob-combo { position: relative; }
+.ob-list { margin-top: 4px; max-height: 240px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-md, 0 6px 18px rgba(0,0,0,.18)); }
+.ob-opt { display: block; width: 100%; box-sizing: border-box; min-height: var(--tap); padding: 0 var(--space-3); text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; font-size: var(--fs-base); cursor: pointer; }
+.ob-opt:last-child { border-bottom: 0; }
+.ob-opt:hover, .ob-opt:focus-visible { background: var(--surface-inset); outline: none; }
+.ob-opt-empty { padding: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); }
+.ob-geo { margin-bottom: var(--space-3); }
+.ob-geo[hidden] { display: none; }
+.ob-readrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--tap); }
+.ob-readlabel { flex: 0 0 90px; color: var(--text-secondary); font-size: var(--fs-sm); }
+.ob-readvalue { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ob-linkbtn { min-height: var(--tap); padding: 0 var(--space-2); background: transparent; border: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.ob-geo select.field-input { width: 100%; box-sizing: border-box; font-size: 16px; min-height: var(--control-h); }
+.ob-langnote { margin: 0 0 var(--space-2); }
+.ob-posnote { margin-top: 6px; }
+.ob-field[hidden] { display: none; }
 .ob-done { max-width: 420px; }
 .ob-username { font-family: var(--font-mono); font-size: var(--fs-xl); padding: var(--space-3); background: var(--surface-inset); border-radius: var(--radius-sm); overflow-wrap: anywhere; margin: var(--space-2) 0 var(--space-3); user-select: all; }
 .ob-status { max-width: 460px; }

@@ -81,7 +81,8 @@ router.post('/restaurants', need('restaurants.manage'), h(async (req, res) => {
 router.patch('/restaurants/:id', need('restaurants.manage'), h(async (req, res) => {
   const r = await svc.update(req.params.id, req.body || {});
   const after = r.after || r;
-  await audit(A(req), 'RESTAURANT_UPDATED', { id: after.id, name: after.name }, { fields: Object.keys(req.body || {}).filter(k => k !== 'token') }, req.platform.ip);
+  await audit(A(req), 'RESTAURANT_UPDATED', { id: after.id, name: after.name }, { fields: Object.keys(req.body || {}).filter(k => k !== 'token' && k !== 'confirmCurrencyChange'),
+    ...(r.before && r.before.currency !== after.currency ? { currencyFrom: r.before.currency || null, currencyTo: after.currency || null } : {}) }, req.platform.ip);
   res.json({ ok: true, restaurant: after });
 }));
 router.post('/restaurants/bulk-suspend', need('restaurants.manage'), h(async (req, res) => {

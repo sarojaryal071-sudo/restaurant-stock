@@ -10,7 +10,7 @@ const { Client } = require('../../backend/node_modules/pg');
 const DB = process.env.DATABASE_URL;
 if (!DB || !/localhost|127\.0\.0\.1/.test(DB)) { console.error('Set DATABASE_URL to the local throwaway database.'); process.exit(1); }
 let fails = 0;
-const ok = (n, c, x) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? '  [' + x + ']' : '')); };
+const ok = (n, c, x) => { LAST = n; if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? '  [' + x + ']' : '')); };
 const RUN = Date.now().toString(36), PASS = crypto.randomBytes(9).toString('base64').replace(/[^a-z0-9]/gi, 'x') + ' Zq7!';
 const HOSTILE = 'Hostile <img src=x onerror=window.__pwn=1> Bar';
 
@@ -19,9 +19,12 @@ async function register(i, over) {
     body: JSON.stringify({ fullName: 'Applicant ' + i, email: `adm${RUN}${i}@example.test`, venueName: 'Venue ' + RUN + i, country: 'FI', city: 'Oulu', posSystem: 'Square', venueType: 'bar', username: `a${i}@adm${RUN}${i}`, password: PASS, acceptTerms: true, note: 'Hi ' + i, ...(over || {}) }) });
   const j = await r.json(); if (!j.ok) throw new Error('register failed: ' + j.error); return j;
 }
+let LAST = 'start';
+setTimeout(() => { console.log('WATCHDOG 90s: last finished step = ' + LAST); process.exit(2); }, 90000).unref();
 async function ctxFor(browser, W, scheme) {
   const ctx = await browser.newContext({ viewport: { width: W, height: W < 768 ? 800 : 900 }, colorScheme: scheme, hasTouch: W < 768 });
   await ctx.route('**/js/state.js*', async (route) => { const r = await route.fetch(); route.fulfill({ response: r, body: (await r.text()).replace(/https:\/\/restaurant-stock[^'"]*\/api/, 'http://localhost:3900/api') }); });
+  ctx.setDefaultTimeout(10000);
   return ctx;
 }
 async function loginAdmin(p, user) {
@@ -83,6 +86,9 @@ const goTo = (p, page) => p.evaluate((x) => window.PlatformAdmin.go(x), page);
         // approve
         await p.locator(rowSel, { hasText: 'Venue ' + RUN + '3' }).first().locator('.pf-kebab').click(); await p.locator('button[role=menuitem]:visible', { hasText: 'Approve' }).first().click();
         await p.waitForSelector('#apName'); const bt = await p.textContent('.pf-modal');
+        ok('approve dialog: currency field present with a 3-letter default and the help text', /^[A-Z]{3}$/.test(await p.inputValue('#apCur')) && /Three-letter code/.test(bt));
+        await p.selectOption('#apCountry', 'US'); ok('approve dialog: choosing the US country fills USD', (await p.inputValue('#apCur')) === 'USD');
+        await p.selectOption('#apCountry', 'FI'); ok('approve dialog: back to Finland fills EUR', (await p.inputValue('#apCur')) === 'EUR');
         ok('approve dialog shows name, country, timezone, status trial and says no credentials are created', /trial/.test(bt) && (await p.inputValue('#apName')).includes('Venue') && /no credentials/.test(bt));
         await p.fill('#apName', 'Approved Venue ' + RUN); await p.selectOption('#apCountry', 'FI'); await p.click('#apOk'); await p.waitForSelector('#cdOpen', { timeout: 10000 });
         const ap = (await db.query(`SELECT r.status, r.name FROM restaurants r WHERE r.id = $1`, [ids['3'].restaurant_id])).rows[0];

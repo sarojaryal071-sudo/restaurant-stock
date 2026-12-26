@@ -98,6 +98,7 @@ async function uniqueCode(tx, name) {
 
 // opts (used by public registration only): { pending: true, credential: { hash, type }, extra: async (tx, ctx) => {} }
 // With opts.pending the restaurant starts as 'pending' and the owner keeps the secret they chose (no temporary PIN).
+const CURRENCY_WARNING = 'Existing costs and prices will be shown in the new currency without conversion. Confirm to change the currency.';
 async function create(b, opts = {}) {
   const name = clean(b.name, 80);
   if (!name) fail('VALIDATION_ERROR', 'Enter the restaurant name.');
@@ -159,6 +160,7 @@ async function create(b, opts = {}) {
 async function update(id, b) {
   const row = await getRow(id);
   if (!row) fail('NOT_FOUND', 'Restaurant not found.');
+  const oldCur = ((await query(`SELECT currency FROM restaurants WHERE id = $1`, [row.id])).rows[0] || {}).currency || null;
   const sets = []; const params = [row.id];
   const add = (col, val) => { sets.push(`${col} = $${params.push(val)}`); };
   if (b.name !== undefined) { const v = clean(b.name, 80); if (!v) fail('VALIDATION_ERROR', 'Name cannot be empty.'); add('name', v); }
@@ -169,7 +171,15 @@ async function update(id, b) {
     add('country', c);
   }
   if (b.timezone !== undefined) { const tz = clean(b.timezone, 60); if (!tz || !validTz(tz)) fail('VALIDATION_ERROR', 'That timezone is not valid.'); add('timezone', tz); }
-  if (b.currency !== undefined) add('currency', clean(b.currency, 8) || null);
+  if (b.currency !== undefined) {
+    const cur = clean(b.currency, 8).toUpperCase() || null;
+    if (cur && !(/^[A-Z]{3}$/.test(cur) && Intl.supportedValuesOf('currency').includes(cur))) fail('VALIDATION_ERROR', 'That currency is not valid.');
+    // Changing it on a live restaurant re-labels every cost and price without converting a cent, so it must be confirmed on purpose.
+    if (cur !== oldCur && b.confirmCurrencyChange !== true) {
+      fail('CONFIRM_REQUIRED', CURRENCY_WARNING);
+    }
+    add('currency', cur);
+  }
   if (b.posType !== undefined) add('pos_type', clean(b.posType, 40) || null);
   if (b.internalNote !== undefined) add('internal_note', String(b.internalNote || '').slice(0, 2000) || null);
   if (b.status !== undefined) {
@@ -180,7 +190,7 @@ async function update(id, b) {
   if (!sets.length) return detail(row.id);
   await query(`UPDATE restaurants SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1`, params);
   require('../restaurantTime').clearCache && require('../restaurantTime').clearCache(row.id);
-  return { before: shape(row), after: await detail(row.id) };
+  return { before: { ...shape(row), currency: oldCur }, after: await detail(row.id) };
 }
 
 async function suspend(id) {
