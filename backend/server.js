@@ -80,6 +80,8 @@ app.get('/api/health', async (req, res) => {
         const user = userRes.rows[0] || null;
         if (user) user.role = (user.role_id ? user.role_is_system === true : user.role === 'manager') ? 'manager' : 'staff';
         const restaurant = await getRestaurant(session.restaurantId);
+        const stRow = (await pool.query(`SELECT status FROM restaurants WHERE id = $1`, [session.restaurantId])).rows[0];
+        const notApproved = !stRow || require('./auth').NOT_APPROVED.has(stRow.status);
         // Resolve permissions for the authenticated user (by role_id)
         const permissions = await resolvePermissions(
           session.restaurantId, user && user.role_id, user && user.role_is_system, user ? user.role : 'staff'
@@ -89,9 +91,10 @@ app.get('/api/health', async (req, res) => {
           initialized: true,
           user: user ? { id: user.id, name: user.name, username: user.username, role: user.role || 'staff', roleId: user.role_id || null, isOwner: user.is_owner === true, theme: user.theme || null, roleName: user.role_name || (user.role === 'manager' ? 'Manager' : 'Staff') } : null,
           restaurant,
-          permissions,
+          permissions: notApproved ? {} : permissions,
+          ...(notApproved ? { onboarding: { status: stRow ? stRow.status : 'pending' } } : {}),
           ...(user && user.must_change_pin ? { mustChangePin: true } : {}),
-          ...(await require('./src/support/extras').forSession(session.restaurantId, !!(user && user.is_owner)))
+          ...(notApproved ? {} : await require('./src/support/extras').forSession(session.restaurantId, !!(user && user.is_owner)))
         });
       } else {
         return res.json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
@@ -137,6 +140,8 @@ if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
   app.use('/api/platform-invite', require('./src/platform/invites.public'));
   app.use('/api/platform', require('./src/platform/routes'));
   app.use('/api/support', require('./src/support/routes'));
+  app.use('/api/onboarding', require('./src/onboarding/routes').pub);   // public registration (no session)
+  app.use('/api/onboarding', require('./src/onboarding/routes').me);    // the applicant's status screen (session + gate allow-list)
 }
 
 // ---------------------------------------------------------------
@@ -328,7 +333,7 @@ app.all('/api', async (req, res, next) => {
 
       case 'getConfig':
       case 'exportInventory':
-        res.json({ ok: false, code: 'NOT_IMPLEMENTED', error: 'Endpoint will be added in a later phase.' });
+        requireAuth(req, res, () => res.json({ ok: false, code: 'NOT_IMPLEMENTED', error: 'Endpoint will be added in a later phase.' }));
         break;
 
       default:

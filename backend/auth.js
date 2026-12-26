@@ -254,9 +254,11 @@ async function login(req, res) {
   }
 
   const user = userRes.rows[0];
-  if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+  let restStatus = 'active';
+  {
     const st = await query(`SELECT status FROM restaurants WHERE id = $1`, [user.restaurant_id]);
-    if (st.rows[0] && st.rows[0].status === 'suspended') {
+    restStatus = st.rows[0] ? st.rows[0].status : 'active';
+    if (process.env.PLATFORM_ADMIN_ENABLED === 'true' && st.rows[0] && st.rows[0].status === 'suspended') {
       return res.json({ ok: false, code: 'RESTAURANT_SUSPENDED', error: 'This restaurant account is suspended. Please contact support.' });
     }
   }
@@ -290,10 +292,11 @@ async function login(req, res) {
     ok: true,
     token,
           user: { id: user.id, name: user.name, username: user.username, role, roleId: user.role_id || null, roleName, isOwner: user.is_owner === true, theme: user.theme || null },
-    permissions,
+    permissions: NOT_APPROVED.has(restStatus) ? {} : permissions,
     restaurant,
+    ...(NOT_APPROVED.has(restStatus) ? { onboarding: { status: restStatus } } : {}),
     ...(user.must_change_pin ? { mustChangePin: true } : {}),
-    ...(await require('./src/support/extras').forSession(user.restaurant_id, user.is_owner === true))
+    ...(NOT_APPROVED.has(restStatus) ? {} : await require('./src/support/extras').forSession(user.restaurant_id, user.is_owner === true))
   });
 }
 
@@ -340,6 +343,16 @@ async function getRequireAuthSetting() {
 
 // While a temporary PIN is active only these calls work: choosing a new PIN, reading who I am, signing out.
 const PIN_CHANGE_OK = new Set(['/api/change-pin', '/api/account/change-pin', '/api/account/me', '/api/logout']);
+
+// Restaurant statuses that have not been approved by the platform owner.
+const NOT_APPROVED = new Set(['pending', 'declined']);
+// The ONLY calls a non-approved account may make: read its status, answer a question, sign out, and a few "my account" basics.
+const GATE_ALLOW = new Set(['GET /api/onboarding/status', 'POST /api/onboarding/reply', 'POST /api/logout', 'GET /api/account/me',
+  'POST /api/account/change-pin', 'POST /api/change-pin', 'GET /api/account/theme', 'PUT /api/account/theme', 'POST /api/session/touch']);
+function gateAllows(req) {
+  const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '');
+  return GATE_ALLOW.has(String(req.method).toUpperCase() + ' ' + path);
+}
 
 async function requireAuth(req, res, next) {
   const requireAuthSetting = await getRequireAuthSetting();
@@ -422,12 +435,25 @@ async function requireAuth(req, res, next) {
     return res.json({ ok: false, code: 'PIN_CHANGE_REQUIRED', error: 'Choose a new PIN to continue.' });
   }
 
+
+  // ---- ONBOARDING GATE (deny by default) -------------------------------------------------------------------------
+  // The restaurant's status is read from the DATABASE on every request: never from the token, the session cache or the client.
+  // A restaurant that is not approved ('pending' or 'declined') may use ONLY the allow-list below; every route, action, socket
+  // event and the team chat that is added later is refused automatically.
+  const stRes = await query(`SELECT status FROM restaurants WHERE id = $1`, [session.restaurantId]);
+  const rStatus = stRes.rows[0] ? stRes.rows[0].status : null;
+  if (!stRes.rows[0]) return res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Invalid or expired token.' });
+  if (NOT_APPROVED.has(rStatus) && !gateAllows(req)) {
+    return res.status(403).json({ ok: false, code: 'ONBOARDING_NOT_APPROVED', error: 'Your request has not been approved yet.' });
+  }
+
   // The single place a session is refreshed: user-driven requests only.
   if (!isBackgroundRequest(req)) touchSession(token, session.lastActivityMs);
   req.sessionToken = token;
 
   const permissions = await resolvePermissions(session.restaurantId, session.roleId, session.roleIsSystem, session.role);
   req.auth = {
+    restaurantStatus: rStatus,
     restaurantId: session.restaurantId,
     userId: session.userId,
     role: session.role,
@@ -495,5 +521,6 @@ module.exports = {
   clearSessionsForUser,
   resolvePermissions,
   clearRequireAuthSettingCache,
-  clearAllAuthCaches
+  clearAllAuthCaches,
+  NOT_APPROVED
 };

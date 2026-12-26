@@ -15,6 +15,7 @@ async function init() {
   document.getElementById('statusScreen').classList.add('hidden');
   const storedToken = getToken();
   if (!storedToken) {
+    if (window.Onboarding && window.Onboarding.wantsSignup()) { window.Onboarding.openWizard(); return; }   // /app?signup=1 from the landing page
     showLogin();
     return;
   }
@@ -23,6 +24,11 @@ async function init() {
   document.getElementById('loadingText').textContent = 'Checking session…';
   try {
     const h = await api.health();
+    if (h && h.onboarding) {                 // signed in but not approved yet: status screen only
+      userPermissions = {};
+      window.Onboarding.showStatus();
+      return;
+    }
     if (h && h.restaurant) {
       userPermissions = h.permissions || loadPermissions();
       savePermissions(userPermissions);

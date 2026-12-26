@@ -40,7 +40,7 @@ function permFor(method, p) {
   const state = (r) => (r.body && r.body.ok === true ? 'OPEN' : r.status === 401 || (r.body && ['UNAUTHORIZED', 'SESSION_EXPIRED'].includes(r.body.code)) ? 'refused (401)' : r.status === 403 || (r.body && r.body.code === 'FORBIDDEN') ? 'refused (403)' : 'refused');
   const rows = [];
   for (const r of routes) {
-    const isPlat = r.path.startsWith('/api/platform/'), isPublic = /^(GET \/api\/(ping|health|getConfig|config)|POST \/api\/(login|logout)|POST \/api\/platform-invite)/.test(r.method + ' ' + r.path);
+    const isPlat = r.path.startsWith('/api/platform/'), isPublic = /^(GET \/api\/(ping|health|getConfig|config)|POST \/api\/(login|logout)|POST \/api\/platform-invite|GET \/api\/onboarding\/countries|POST \/api\/onboarding\/(register|suggest|username-available))/.test(r.method + ' ' + r.path);
     const skipLive = /\/api\/(logout|change-pin)$/.test(r.path);
     const a = await t.call(null, r.method, fill(r.path), {});
     global.__perm = null;

@@ -95,7 +95,7 @@ async function summary(monthParam, basisParam) {
         COUNT(*) FILTER (WHERE status = 'issued' AND due_on < ${TODAY})::int AS overdue_n
       FROM platform_invoices`, [ym, ym + '-01']),
     costsForMonth(ym, basis),
-    query(`SELECT EXISTS (SELECT 1 FROM restaurants WHERE monthly_fee_cents IS NOT NULL) AS fees, EXISTS (SELECT 1 FROM platform_invoices) AS invoices, EXISTS (SELECT 1 FROM platform_expenses) AS expenses`)
+    query(`SELECT EXISTS (SELECT 1 FROM restaurants WHERE monthly_fee_cents IS NOT NULL AND status NOT IN ('pending','declined')) AS fees, EXISTS (SELECT 1 FROM platform_invoices) AS invoices, EXISTS (SELECT 1 FROM platform_expenses) AS expenses`)
   ]);
   const i = inv.rows[0];
   return {
@@ -153,7 +153,7 @@ async function restaurantsTable(monthParam, basisParam) {
         COALESCE((SELECT SUM(amount_cents) FROM platform_invoices i WHERE i.restaurant_id = r.id AND i.status = 'issued'),0)::bigint AS outstanding,
         COALESCE((SELECT SUM(amount_cents) FROM platform_invoices i WHERE i.restaurant_id = r.id AND i.status = 'paid' AND i.paid_on >= ($1::date - interval '11 months') AND i.paid_on < ($1::date + interval '1 month')),0)::bigint AS collected12,
         COALESCE((SELECT SUM(amount_cents) FROM platform_invoices i WHERE i.restaurant_id = r.id AND i.status = 'paid' AND i.paid_on >= $1::date AND i.paid_on < ($1::date + interval '1 month')),0)::bigint AS collected_month
-      FROM restaurants r ORDER BY lower(COALESCE(r.display_name, r.name)), r.id`, [ym + '-01']),
+      FROM restaurants r WHERE r.status NOT IN ('pending','declined') ORDER BY lower(COALESCE(r.display_name, r.name)), r.id`, [ym + '-01']),
     costsForMonth(ym, basis)
   ]);
   const active = rs.rows.filter(r => r.status === 'active');

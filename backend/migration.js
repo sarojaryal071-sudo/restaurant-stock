@@ -1398,6 +1398,97 @@ async function runMigrations() {
     // ---- Part B: owner, team chat, my account (all additive) ----
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE;`);
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme TEXT;`);
+    // ---- Onboarding B: public registration, admin approval -------------------------------------------------
+    // restaurants.status gains 'pending' (waiting for approval) and 'declined'. The restaurant row of an applicant exists from the
+    // moment they register; the server gate (auth.js requireAuth) refuses everything but a status screen until approval.
+    await tx(`
+      CREATE TABLE IF NOT EXISTS onboarding_requests (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        owner_user_id UUID,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        venue_name TEXT NOT NULL,
+        country TEXT,
+        city TEXT,
+        pos_system TEXT,
+        venue_type TEXT,
+        business_id TEXT,
+        staff_count INTEGER,
+        applicant_note TEXT,
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','info_requested','approved','declined')),
+        decline_reason TEXT,
+        decline_message TEXT,
+        declined_at TIMESTAMPTZ,
+        delete_after TIMESTAMPTZ,
+        decided_at TIMESTAMPTZ,
+        decided_by TEXT,
+        terms_accepted_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );`);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS onboarding_requests_restaurant ON onboarding_requests (restaurant_id);`);
+    await tx(`CREATE UNIQUE INDEX IF NOT EXISTS onboarding_requests_email ON onboarding_requests (lower(email));`);
+    await tx(`CREATE INDEX IF NOT EXISTS onboarding_requests_status ON onboarding_requests (status, created_at DESC);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS onboarding_messages (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        request_id UUID NOT NULL REFERENCES onboarding_requests(id) ON DELETE CASCADE,
+        direction TEXT NOT NULL CHECK (direction IN ('admin','applicant')),
+        body TEXT NOT NULL,
+        author TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );`);
+    await tx(`CREATE INDEX IF NOT EXISTS onboarding_messages_req ON onboarding_messages (request_id, created_at);`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS onboarding_notes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        request_id UUID NOT NULL REFERENCES onboarding_requests(id) ON DELETE CASCADE,
+        body TEXT NOT NULL,
+        author TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );`);
+    await tx(`
+      CREATE TABLE IF NOT EXISTS onboarding_events (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        request_id UUID NOT NULL REFERENCES onboarding_requests(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        actor TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );`);
+    await tx(`CREATE INDEX IF NOT EXISTS onboarding_events_req ON onboarding_events (request_id, created_at);`);
+
+    // Migration "onboarding_status_guard": restaurants.status may leave 'pending' / 'declined' ONLY inside a transaction whose code
+    // set the session flag app.onboarding_transition with SET LOCAL / set_config(..., true):
+    //   'approve' -> may move to 'trial' (the approve transaction); 'decline' -> may move 'pending' to 'declined'.
+    // Any other UPDATE (a bug, a raw statement, a compromised admin route) is rejected by the database itself.
+    await tx(`
+      CREATE OR REPLACE FUNCTION onboarding_status_guard() RETURNS trigger AS $$
+      DECLARE flag TEXT := COALESCE(current_setting('app.onboarding_transition', true), '');
+      BEGIN
+        IF OLD.status IN ('pending','declined') AND NEW.status IS DISTINCT FROM OLD.status THEN
+          IF flag = 'approve' AND NEW.status = 'trial' THEN RETURN NEW; END IF;
+          IF flag = 'decline' AND OLD.status = 'pending' AND NEW.status = 'declined' THEN RETURN NEW; END IF;
+          RAISE EXCEPTION 'restaurants.status cannot leave % outside the onboarding approve/decline transaction', OLD.status USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;`);
+    await tx(`DROP TRIGGER IF EXISTS restaurants_onboarding_status_guard ON restaurants;`);
+    await tx(`CREATE TRIGGER restaurants_onboarding_status_guard BEFORE UPDATE OF status ON restaurants FOR EACH ROW EXECUTE FUNCTION onboarding_status_guard();`);
+    // A live restaurant can never be turned back into 'pending' either (that would bypass the review).
+    await tx(`
+      CREATE OR REPLACE FUNCTION onboarding_no_pending_downgrade() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.status IN ('pending','declined') AND OLD.status NOT IN ('pending','declined') THEN
+          RAISE EXCEPTION 'a restaurant cannot be moved back to %', NEW.status USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;`);
+    await tx(`DROP TRIGGER IF EXISTS restaurants_no_pending_downgrade ON restaurants;`);
+    await tx(`CREATE TRIGGER restaurants_no_pending_downgrade BEFORE UPDATE OF status ON restaurants FOR EACH ROW EXECUTE FUNCTION onboarding_no_pending_downgrade();`);
+
     // Onboarding A: which kind of secret a person uses. Staff always 'pin' (4-6 digits); owners may choose a free 'password'.
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS credential_type TEXT NOT NULL DEFAULT 'pin';`);
     await tx(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_credential_type_check') THEN ALTER TABLE users ADD CONSTRAINT users_credential_type_check CHECK (credential_type IN ('pin','password')); END IF; END $$;`);

@@ -20,6 +20,7 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | GET | `/api/account/access` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
 | GET | `/api/account/theme` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
 | PUT | `/api/account/theme` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
+| GET | `/api/team/members` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
 | GET | `/api/team/messages` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | OPEN | n/a |
 | POST | `/api/team/messages` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
 | DELETE | `/api/team/messages/:id` | restaurant session | any signed-in active member (own data / own restaurant; no switch) | refused (401) | refused | n/a |
@@ -77,6 +78,8 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/platform/account/2fa/recovery-codes` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/team/admins/:id/2fa/reset` | platform session | platform:settings.team | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/platform-info` | platform session | platform:settings.platform | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/finance/overview` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/finance/summary-lite` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/finance/summary` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/finance/trend` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/finance/restaurants` | platform session | platform:finance.view | refused (401) | n/a | refused (401) |
@@ -95,6 +98,12 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/support/tickets` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
 | GET | `/api/support/tickets/:id` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
 | POST | `/api/support/tickets/:id/messages` | restaurant session | owner only (users.is_owner, no switch) | refused (401) | refused (403) | n/a |
+| GET | `/api/onboarding/countries` | none (public) | none | OPEN | OPEN | n/a |
+| POST | `/api/onboarding/suggest` | none (public) | none | OPEN | OPEN | n/a |
+| POST | `/api/onboarding/username-available` | none (public) | none | OPEN | OPEN | n/a |
+| POST | `/api/onboarding/register` | none (public) | none | refused | refused | n/a |
+| GET | `/api/onboarding/status` | restaurant session | any signed-in user | refused (401) | OPEN | n/a |
+| POST | `/api/onboarding/reply` | restaurant session | ? | refused (401) | refused | n/a |
 | GET | `/api/config` | none (public) | none | OPEN | OPEN | n/a |
 | POST | `/api/logout` | none (public) | none | OPEN | n/a (acts on own session) | n/a |
 | POST | `/api/change-pin` | restaurant session | any signed-in user | refused (401) | n/a (acts on own session) | n/a |

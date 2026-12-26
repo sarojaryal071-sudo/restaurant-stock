@@ -5247,3 +5247,50 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .acc-meter[data-level="2"] .acc-meter-bar { width: 66%; background: var(--success, #2e9e5b); }
 .acc-meter[data-level="3"] .acc-meter-bar { width: 100%; background: var(--success, #2e9e5b); }
 @media (prefers-reduced-motion: reduce) { .acc-meter-bar { transition: none; } }
+
+/* ==== Request access wizard + pending status (js/onboarding.js) ============================================ */
+.auth-link { display: block; margin: var(--space-3) auto 0; min-height: var(--tap); padding: 0 var(--space-3); background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.auth-link:hover, .auth-link:focus-visible { color: var(--accent); }
+.ob-screen { position: fixed; inset: 0; z-index: 50; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); color: var(--text-primary); -webkit-overflow-scrolling: touch; }
+.ob-wrap { box-sizing: border-box; width: 100%; max-width: 520px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-5); }
+.ob-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
+.ob-logo { width: 36px; height: 36px; object-fit: contain; }
+.ob-brand { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 600; }
+.ob-title { font-family: var(--font-display); font-size: var(--fs-xl); margin: 0 0 var(--space-1); }
+.ob-sub { color: var(--text-secondary); font-size: var(--fs-base); line-height: 1.5; margin: 0 0 var(--space-3); }
+.ob-progress { margin: var(--space-3) 0 var(--space-4); }
+.ob-progress-bar { display: flex; gap: 6px; }
+.ob-seg { flex: 1; height: 6px; border-radius: 999px; background: var(--line-strong); }
+.ob-seg.done { background: var(--accent); opacity: .55; }
+.ob-seg.on { background: var(--accent); }
+.ob-progress-label { margin-top: 6px; font-size: var(--fs-sm); color: var(--text-secondary); }
+.ob-form { max-width: 420px; }
+.ob-field { margin-bottom: var(--space-3); }
+.ob-field .field-input { width: 100%; box-sizing: border-box; font-size: 16px; min-height: var(--control-h); }
+.ob-area { min-height: 88px; resize: vertical; font-family: inherit; }
+.ob-err { color: var(--danger); min-height: 1em; }
+.ob-err:empty { display: none; }
+.ob-userstate.ok { color: var(--success); }
+.ob-userstate.bad { color: var(--danger); }
+.ob-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.ob-actions .btn { flex: none; min-width: 120px; }
+.ob-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--space-3); margin: 0 0 var(--space-3); font-size: var(--fs-base); }
+.ob-summary dt { color: var(--text-secondary); }
+.ob-summary dd { margin: 0; overflow-wrap: anywhere; }
+.ob-check { display: flex; align-items: flex-start; gap: var(--space-2); min-height: var(--tap); padding: var(--space-2) 0; font-size: var(--fs-base); }
+.ob-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+.ob-check a { color: var(--accent); }
+.ob-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+.ob-done { max-width: 420px; }
+.ob-username { font-family: var(--font-mono); font-size: var(--fs-xl); padding: var(--space-3); background: var(--surface-inset); border-radius: var(--radius-sm); overflow-wrap: anywhere; margin: var(--space-2) 0 var(--space-3); user-select: all; }
+.ob-status { max-width: 460px; }
+.ob-venue { font-family: var(--font-display); font-size: var(--fs-xl); margin: var(--space-2) 0 var(--space-1); }
+.ob-lead { font-size: var(--fs-lg); font-weight: 600; margin: var(--space-2) 0 var(--space-1); }
+.ob-note { padding: var(--space-3); border-left: 3px solid var(--line-strong); background: var(--surface-inset); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ob-thread { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0; }
+.ob-msg { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-inset); max-width: 92%; }
+.ob-msg.you { align-self: flex-end; background: var(--surface); border: 1px solid var(--line-strong); }
+.ob-msg-who { font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: 2px; }
+.ob-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-base); }
+.status-chip.bad { border-color: var(--danger); color: var(--danger); }
+@media (min-width: 720px) { .ob-wrap { padding-top: var(--space-5); } }

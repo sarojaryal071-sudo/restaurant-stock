@@ -8,6 +8,7 @@ async function apiHandleUnauthorized(res) {
   let code = null;
   try { const d = await res.json(); code = d && d.code; } catch (e) { /* no body */ }
   if (!authToken) return;   // already signed out: no loop
+  if (code === 'ONBOARDING_NOT_APPROVED' && window.Onboarding) { window.Onboarding.showStatus(); return; }   // not approved yet: show the status, do not sign out
   if (code === 'SESSION_EXPIRED' && typeof handleSessionExpired === 'function') { handleSessionExpired(); return; }
   clearAuth();
   showLogin();

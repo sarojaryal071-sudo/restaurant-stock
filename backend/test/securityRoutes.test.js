@@ -13,8 +13,10 @@ const { listRoutes, fill } = require('./helpers/routes');
 let t = null, routes = [], bareTok = null;
 // Public on purpose (no session needed) and routes any signed-in user may call.
 const PUBLIC = new Set(['GET /api/ping', 'GET /api/health', 'GET /api/getConfig', 'GET /api/config', 'POST /api/login', 'POST /api/logout',
-  'POST /api/platform-invite/lookup', 'POST /api/platform-invite/accept']);
-const ANY_SIGNED_IN = new Set(['POST /api/change-pin', 'POST /api/session/touch', 'GET /api/serving-units']);
+  'POST /api/platform-invite/lookup', 'POST /api/platform-invite/accept',
+  // public registration (rate limited, honeypot; creates only a pending applicant)
+  'GET /api/onboarding/countries', 'POST /api/onboarding/suggest', 'POST /api/onboarding/username-available', 'POST /api/onboarding/register']);
+const ANY_SIGNED_IN = new Set(['GET /api/onboarding/status', 'POST /api/onboarding/reply', 'POST /api/change-pin', 'POST /api/session/touch', 'GET /api/serving-units']);
 
 test.before(async () => {
   t = await setup(); if (!t) return;

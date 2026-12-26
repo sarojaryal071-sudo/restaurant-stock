@@ -46,7 +46,7 @@ async function identify(auth, headers) {
     `SELECT u.is_active, u.is_owner, u.restaurant_id, rest.status
      FROM users u JOIN restaurants rest ON rest.id = u.restaurant_id WHERE u.id = $1`, [s.userId]);
   const row = u.rows[0];
-  if (!row || !row.is_active || row.status === 'suspended' || row.restaurant_id !== s.restaurantId) return null;
+  if (!row || !row.is_active || row.status === 'suspended' || row.status === 'pending' || row.status === 'declined' || row.restaurant_id !== s.restaurantId) return null;
   // Any active member may connect (team chat). Platform support rooms are for the owner only, decided by users.is_owner.
   return { kind: 'restaurant', userId: s.userId, restaurantId: s.restaurantId, isOwner: row.is_owner === true, token };
 }

@@ -81,7 +81,7 @@ const aShape = (r) => ({
   unread: !!(r.last_restaurant_message_at && (!r.admin_last_read_at || r.last_restaurant_message_at > r.admin_last_read_at))
 });
 const A_SQL = `SELECT t.*, r.name AS restaurant_name, a.username AS assigned_username FROM support_tickets t
-               JOIN restaurants r ON r.id = t.restaurant_id LEFT JOIN platform_admins a ON a.id = t.assigned_admin_id`;
+               JOIN restaurants r ON r.id = t.restaurant_id AND r.status NOT IN ('pending','declined') LEFT JOIN platform_admins a ON a.id = t.assigned_admin_id`;
 
 async function listForAdmin(q = {}) {
   const where = []; const params = [];

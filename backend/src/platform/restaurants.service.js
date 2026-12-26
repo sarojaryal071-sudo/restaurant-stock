@@ -30,7 +30,7 @@ const shape = (r) => ({
 const withDot = (o, m) => { const e = health.evaluate(m); o.dot = e.dot; o.reason = e.reasons[0]; o.reasons = e.reasons; return o; };
 
 async function list(q = {}) {
-  const where = []; const params = [];
+  const where = [`r.status NOT IN ('pending','declined')`]; const params = [];
   if (q.status && STATUSES.includes(q.status)) where.push(`r.status = $${params.push(q.status)}`);
   if (q.search) where.push(`(r.name ILIKE $${params.push('%' + String(q.search).replace(/[\\%_]/g, '\\$&') + '%')} OR r.display_name ILIKE $${params.length})`);
   const res = await query(`${LIST_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY lower(r.name) LIMIT 500`, params);
@@ -40,7 +40,7 @@ async function list(q = {}) {
 }
 
 async function getRow(id) {
-  const res = await query(`${LIST_SQL} WHERE r.id::text = $1`, [String(id)]);
+  const res = await query(`${LIST_SQL} WHERE r.id::text = $1 AND r.status NOT IN ('pending','declined')`, [String(id)]);
   return res.rows[0] || null;
 }
 
@@ -84,7 +84,9 @@ async function uniqueCode(tx, name) {
   }
 }
 
-async function create(b) {
+// opts (used by public registration only): { pending: true, credential: { hash, type }, extra: async (tx, ctx) => {} }
+// With opts.pending the restaurant starts as 'pending' and the owner keeps the secret they chose (no temporary PIN).
+async function create(b, opts = {}) {
   const name = clean(b.name, 80);
   if (!name) fail('VALIDATION_ERROR', 'Enter the restaurant name.');
   const ownerName = clean(b.ownerName, 60);
@@ -97,8 +99,8 @@ async function create(b) {
   }
   const timezone = clean(b.timezone, 60) || (preset && preset.timezone) || 'UTC';
   if (!validTz(timezone)) fail('VALIDATION_ERROR', 'That timezone is not valid.');
-  const status = STATUSES.includes(b.status) && b.status !== 'suspended' ? b.status : 'active';
-  const pin = randomPin();
+  const status = opts.pending ? 'pending' : (STATUSES.includes(b.status) && b.status !== 'suspended' ? b.status : 'active');
+  const pin = opts.credential ? null : randomPin();
   const rid = uuid(), uid = uuid();
   let username;
   await transaction(async (tx) => {
@@ -123,8 +125,8 @@ async function create(b) {
       }
     }
     await tx(
-      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id, must_change_pin, is_owner) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6,TRUE,TRUE)`,
-      [uid, ownerName, username, rid, await pinHash(pin), mgr]);
+      `INSERT INTO users (id, name, username, role, restaurant_id, password_hash, is_active, role_id, must_change_pin, is_owner, credential_type, email) VALUES ($1,$2,$3,'manager',$4,$5,TRUE,$6,$7,TRUE,$8,$9)`,
+      [uid, ownerName, username, rid, opts.credential ? opts.credential.hash : await pinHash(pin), mgr, !opts.credential, opts.credential ? opts.credential.type : 'pin', opts.email ? String(opts.email).slice(0, 200) : null]);
     if (preset && preset.date_format && preset.date_format !== 'auto') {
       await tx(`INSERT INTO restaurant_settings (id, restaurant_id, key, value) VALUES (gen_random_uuid(), $1, 'salesReport', $2::jsonb)`,
         [rid, JSON.stringify({ dateFormat: preset.date_format, ignoreWords: [], readSizeFromName: true })]);
@@ -135,8 +137,10 @@ async function create(b) {
         await tx(`INSERT INTO tax_rates (id, restaurant_id, name, percent) VALUES (gen_random_uuid(), $1, $2, $3) ON CONFLICT DO NOTHING`, [rid, nm, pct]);
       }
     }
+    if (opts.extra) await opts.extra(tx, { rid, uid, username, name });
   });
   await require('../servingUnits/servingUnits').listFor(rid);   // seeds the default serving units
+  if (opts.credential) return { id: rid, uid, name, username };
   return { id: rid, name, username, temporaryPin: pin };       // the PIN is returned ONCE and is not stored anywhere in clear
 }
 
@@ -278,4 +282,4 @@ async function auditList(q = {}) {
   return { rows: r.rows, actions: actions.rows.map(x => x.action) };
 }
 
-module.exports = { list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, managersOf, transferOwnership, listPresets, savePreset, deletePreset, auditList, getRow, shape };
+module.exports = { slug, uniqueCode, validTz, clean, list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, managersOf, transferOwnership, listPresets, savePreset, deletePreset, auditList, getRow, shape };

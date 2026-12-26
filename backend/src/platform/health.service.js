@@ -48,7 +48,8 @@ async function salesLines(restaurantId) {
 
 // ids = array of restaurant ids, or null for all. Returns Map(id -> metrics)
 async function metricsFor(ids) {
-  const res = ids ? await query(`${METRICS_SQL} WHERE r.id = ANY($1::uuid[])`, [ids]) : await query(METRICS_SQL);
+  // pending / declined applicants are not customers yet: never part of health, counts or Home numbers
+  const res = ids ? await query(`${METRICS_SQL} WHERE r.id = ANY($1::uuid[]) AND r.status NOT IN ('pending','declined')`, [ids]) : await query(`${METRICS_SQL} WHERE r.status NOT IN ('pending','declined')`);
   const rows = res.rows;
   const lines = await mapLimited(rows, 4, (r) => (r.imports30 > 0 ? salesLines(r.id) : { unmatched: 0, unresolved: 0 }));
   const map = new Map();
@@ -108,7 +109,7 @@ async function forRestaurant(id) {
 
 // All restaurants, worst first (red, amber, green), for the Health screen.
 async function overview() {
-  const names = await query(`SELECT id, name, display_name FROM restaurants`);
+  const names = await query(`SELECT id, name, display_name FROM restaurants WHERE status NOT IN ('pending','declined')`);
   const metrics = await metricsFor(null);
   const rank = { red: 0, amber: 1, green: 2 };
   return names.rows.map(r => { const m = metrics.get(r.id); const e = evaluate(m); return { id: r.id, name: r.display_name || r.name, status: m.status, dot: e.dot, reason: e.reasons[0], reasons: e.reasons, cards: cards(m) }; })
@@ -119,13 +120,13 @@ async function dashboard() {
   const st = await query(
     `SELECT COUNT(*) FILTER (WHERE status = 'active')::int AS active, COUNT(*) FILTER (WHERE status = 'trial')::int AS trial,
             COUNT(*) FILTER (WHERE status = 'suspended')::int AS suspended,
-            COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW()))::int AS new_this_month FROM restaurants`);
+            COUNT(*) FILTER (WHERE created_at >= date_trunc('month', NOW()))::int AS new_this_month FROM restaurants WHERE status NOT IN ('pending','declined')`);
   const metrics = [...(await metricsFor(null)).values()];
   const names = new Map((await query(`SELECT id, COALESCE(display_name, name) AS name FROM restaurants`)).rows.map(r => [r.id, r.name]));
   const live = metrics.filter(m => m.status !== 'suspended');
   const pick = (fn) => live.filter(fn).map(m => ({ id: m.id, name: names.get(m.id) }));
   const week = await query(
-    `SELECT (SELECT COUNT(DISTINCT restaurant_id)::int FROM logs WHERE timestamp > NOW() - INTERVAL '7 days' AND restaurant_id IS NOT NULL) AS active_week,
+    `SELECT (SELECT COUNT(DISTINCT l.restaurant_id)::int FROM logs l JOIN restaurants lr ON lr.id = l.restaurant_id AND lr.status NOT IN ('pending','declined') WHERE l.timestamp > NOW() - INTERVAL '7 days') AS active_week,
             (SELECT COUNT(*)::int FROM sales_imports WHERE created_at > NOW() - INTERVAL '7 days') AS imports,
             (SELECT COUNT(*)::int FROM inventory_adjustments WHERE created_at > NOW() - INTERVAL '7 days') AS counts,
             (SELECT COUNT(*)::int FROM support_tickets WHERE status IN ('open','in_progress','waiting')) AS open_tickets`);

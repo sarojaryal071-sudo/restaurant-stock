@@ -28,6 +28,7 @@ function resetLoginForm() {
   if (window.PwEye) window.PwEye.reset(authSc);
 }
 function showLogin() {
+  if (window.Onboarding) window.Onboarding.hide();
   appEl.classList.add('hidden');
   authSc.classList.remove('hidden');
   document.getElementById('loadingScreen').classList.add('fade-out');
@@ -191,6 +192,16 @@ loginBtn.addEventListener('click', async () => {
       window.PlatformAdmin.start(r);
       return;
     }
+    if (r && r.token && r.onboarding) {      // request not approved yet: the status screen is all this account can reach (the server enforces it too)
+      authToken = r.token;
+      setToken(authToken);
+      userPermissions = {};
+      entered = true;
+      pinEl.value = ''; pinTyped = false;
+      hideAuthLoading();
+      window.Onboarding.showStatus();
+      return;
+    }
     if (r && r.token) {
       authToken = r.token;
       setToken(authToken);
@@ -347,3 +358,5 @@ function requirePinChange(knownCurrent) {
     (q('cpCur') || q('cpNew')).focus();
   });
 }
+
+document.getElementById('requestAccessBtn').addEventListener('click', () => { window.Onboarding.openWizard(); });
