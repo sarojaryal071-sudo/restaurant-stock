@@ -7,15 +7,17 @@ const { query, transaction } = require('../../database');
 const importService = require('../posSalesImport/posSalesImport.service');
 const importRepo = require('../posSalesImport/posSalesImport.repository');
 const { logActivity } = require('../audit/audit.service');
+const rt = require('../restaurantTime');
 
 const normName = (n) => importRepo.normalizeSalesName(n);
 const isReady = (r) => r.type === 'inventory' || r.type === 'recipe';
 const ROLLBACK = { rollbackPreview: true };
 
 async function loadWaitingLines(restaurantId) {
+  const tz = await rt.getTimezone(restaurantId);
   const r = await query(
     `SELECT ps.id, ps.product_name, ps.quantity::float AS quantity, ps.unit, ps.waiting_reason, ps.sales_import_id,
-            to_char(COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS sales_date
+            to_char(COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE ${rt.sqlTz(tz)})::date), 'YYYY-MM-DD') AS sales_date
      FROM pos_sales ps
      JOIN sales_imports si ON si.id = ps.sales_import_id AND si.status = 'active'
      WHERE ps.restaurant_id = $1 AND ps.status = 'waiting'
@@ -85,10 +87,11 @@ function toImportItem(line, resolution) {
 
 // Names -> groups (waiting lines, locked when `lock`) inside a tx.
 async function groupsFor(tx, restaurantId, names, lock) {
+  const tz = await rt.getTimezone(restaurantId);
   const keys = names.map(normName);
   const rows = await tx(
     `SELECT ps.id, ps.product_name, ps.quantity::float AS quantity, ps.unit, ps.sales_import_id,
-            to_char(COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS sales_date
+            to_char(COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE ${rt.sqlTz(tz)})::date), 'YYYY-MM-DD') AS sales_date
      FROM pos_sales ps
      JOIN sales_imports si ON si.id = ps.sales_import_id AND si.status = 'active'
      WHERE ps.restaurant_id = $1 AND ps.status = 'waiting'
@@ -101,12 +104,13 @@ async function groupsFor(tx, restaurantId, names, lock) {
 
 async function newerStockEvents(tx, restaurantId, itemIds, sinceDate) {
   if (!itemIds.length || !sinceDate) return [];
+  const tz = await rt.getTimezone(restaurantId);
   const out = [];
   const adj = await tx(
     `SELECT DISTINCT i.name FROM inventory_adjustment_items ai
      JOIN inventory_adjustments a ON a.id = ai.adjustment_id
      JOIN items i ON i.id = ai.item_id
-     WHERE a.restaurant_id = $1 AND ai.item_id = ANY($2::uuid[]) AND a.created_at::date > $3::date
+     WHERE a.restaurant_id = $1 AND ai.item_id = ANY($2::uuid[]) AND ${rt.dayOf('a.created_at', tz)} > $3::date
        AND a.reversed_at IS NULL AND a.reversal_of IS NULL`,
     [restaurantId, itemIds, sinceDate]
   );
@@ -116,7 +120,7 @@ async function newerStockEvents(tx, restaurantId, itemIds, sinceDate) {
      JOIN stock_intakes s ON s.id = ii.intake_id
      JOIN items i ON i.id = ii.item_id
      WHERE s.restaurant_id = $1 AND ii.item_id = ANY($2::uuid[]) AND s.status = 'active'
-       AND COALESCE(s.purchase_date, s.created_at::date) > $3::date`,
+       AND COALESCE(s.purchase_date, ${rt.dayOf('s.created_at', tz)}) > $3::date`,
     [restaurantId, itemIds, sinceDate]
   );
   intake.rows.forEach(r => out.push({ item: r.name, kind: 'purchase' }));

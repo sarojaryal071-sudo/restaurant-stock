@@ -647,10 +647,11 @@ async function updateImportPeriod(restaurantId, importId, from, to) {
   });
 }
 
-// An import belongs to the day its sales started (sales_date_from), else the day it was entered (UTC).
-const IMPORT_DAY = `COALESCE(si.sales_date_from, (si.created_at AT TIME ZONE 'UTC')::date)`;
+// An import belongs to the day its sales started (sales_date_from), else the day it was entered (restaurant timezone).
+const importDay = (tz) => `COALESCE(si.sales_date_from, ${require('../restaurantTime').dayOf('si.created_at', tz)})`;
 
 async function summariseImports(restaurantId, period) {
+  const IMPORT_DAY = importDay(await require('../restaurantTime').getTimezone(restaurantId));
   const { periodSql } = require('../period');
   const params = [restaurantId];
   const r = await query(
@@ -662,6 +663,7 @@ async function summariseImports(restaurantId, period) {
 }
 
 async function listImports(restaurantId, start, end, period) {
+  const IMPORT_DAY = importDay(await require('../restaurantTime').getTimezone(restaurantId));
   let sql = `
     SELECT si.id,
            si.created_at,

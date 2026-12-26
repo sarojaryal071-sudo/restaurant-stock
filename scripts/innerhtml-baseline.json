@@ -179,6 +179,10 @@
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
  },
+ "frontend/js/period.js :: RTime.today()": {
+  "count": 2,
+  "reason": "Reviewed: RTime.today() is a YYYY-MM-DD string produced by Intl.DateTimeFormat (digits and hyphens only)."
+ },
  "frontend/js/period.js :: cfg.empty || 'No records.'": {
   "count": 1,
   "reason": "callback/option supplied by the 5 in-repo callers: constant text or escaped/numeric HTML (reviewed)"
@@ -205,10 +209,6 @@
  },
  "frontend/js/period.js :: periodMonthLabel(m.month)": {
   "count": 1,
-  "reason": "number/date formatter returning digits and punctuation only"
- },
- "frontend/js/period.js :: periodYmd(d)": {
-  "count": 2,
   "reason": "number/date formatter returning digits and punctuation only"
  },
  "frontend/js/period.js :: state.customOpen ? '' : state.from": {

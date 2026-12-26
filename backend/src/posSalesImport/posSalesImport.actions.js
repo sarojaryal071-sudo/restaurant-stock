@@ -114,7 +114,7 @@ async function history(req, res) {
     const { restaurantId } = req.auth;
     const { start, end } = req.query;
 
-    const period = require('../period').parsePeriod(req.query, false);
+    const period = require('../period').parsePeriod(req.query, false, await require('../restaurantTime').getTimezone(restaurantId));
     if (req.query.summary === 'months') return res.json({ ok: true, months: await service.summariseSalesImports(restaurantId, period) });
     const imports = await service.listSalesImports(restaurantId, start, end, period);
     res.json({ ok: true, imports });

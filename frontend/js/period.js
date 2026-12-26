@@ -5,9 +5,8 @@
 // memory only (a reload goes back to This month).
 
 function periodNewState() {
-  const d = new Date();
-  const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  return { mode: 'month', month: ym, year: String(d.getFullYear()), from: '', to: '', preset: '', openMonth: '' };
+  const ym = RTime.month();
+  return { mode: 'month', month: ym, year: ym.slice(0, 4), from: '', to: '', preset: '', openMonth: '' };
 }
 function periodYm(state) { return state.month; }
 function periodAddMonth(ym, delta) {
@@ -57,7 +56,6 @@ function periodParams(state, searching, p) {
 // Year, all-time and search show one collapsed row per month.
 function periodIsMonthList(state, searching) { return searching || state.mode === 'year' || state.mode === 'all'; }
 
-const periodYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function periodActiveChip(state, thisYm, searching) {
   if (searching) return 'all';
   if (state.customOpen) return 'custom';
@@ -74,8 +72,7 @@ function periodActiveChip(state, thisYm, searching) {
 function renderPeriodBar(host, state, onChange, opts) {
   opts = opts || {};
   const searching = !!opts.searching;
-  const d = new Date();
-  const thisYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const thisYm = RTime.month();   // the restaurant's current month, not the browser's
   const active = periodActiveChip(state, thisYm, searching);
   const stepOff = state.mode !== 'month' || searching;
   const atNow = state.mode === 'month' && state.month >= thisYm;   // never step into the future
@@ -91,8 +88,8 @@ function renderPeriodBar(host, state, onChange, opts) {
       ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('7days', 'Last 7 days')}${chip('this', 'This month')}${chip('last', 'Last month')}${chip('year', 'This year')}${chip('all', 'All time')}${chip('custom', 'Custom')}
     </div>
     ${active === 'custom' && !searching ? `<div class="ft-custom-wrap"><div class="filter-pair ft-custom">
-      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-from" value="${state.customOpen ? '' : state.from}" max="${periodYmd(d)}" aria-label="From date"></div>
-      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-to" value="${state.customOpen ? '' : state.to}" max="${periodYmd(d)}" aria-label="To date"></div>
+      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-from" value="${state.customOpen ? '' : state.from}" max="${RTime.today()}" aria-label="From date"></div>
+      <div class="filter-field" data-empty="Any date"><input type="date" class="field-input period-to" value="${state.customOpen ? '' : state.to}" max="${RTime.today()}" aria-label="To date"></div>
       <button class="btn btn-gold period-apply" type="button" disabled>Apply</button>
     </div><div class="field-help ft-hint" aria-live="polite"></div></div>` : ''}
     ${searching ? '<div class="field-help">Searching all time</div>' : ''}`;
@@ -104,13 +101,13 @@ function renderPeriodBar(host, state, onChange, opts) {
   if (mi) mi.addEventListener('change', () => { if (/^\d{4}-\d{2}$/.test(mi.value)) set({ mode: 'month', month: mi.value > thisYm ? thisYm : mi.value, from: '', to: '' }); });
   host.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.p;
-    const day = (off) => periodYmd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + off));
+    const day = (off) => RTime.addDays(RTime.today(), off);
     if (k === 'today') set({ mode: 'range', preset: 'today', from: day(0), to: day(0) });
     else if (k === 'yesterday') set({ mode: 'range', preset: 'yesterday', from: day(-1), to: day(-1) });
     else if (k === '7days') set({ mode: 'range', preset: '7days', from: day(-6), to: day(0) });
     else if (k === 'this') set({ mode: 'month', month: thisYm, from: '', to: '' });
     else if (k === 'last') set({ mode: 'month', month: periodAddMonth(thisYm, -1), from: '', to: '' });
-    else if (k === 'year') set({ mode: 'year', year: String(d.getFullYear()), from: '', to: '' });
+    else if (k === 'year') set({ mode: 'year', year: thisYm.slice(0, 4), from: '', to: '' });
     else if (k === 'all') set({ mode: 'all', from: '', to: '' });
     else if (active !== 'custom') { state.customOpen = true; renderPeriodBar(host, state, onChange, opts); }   // opens empty; nothing is filtered until Apply
   }));

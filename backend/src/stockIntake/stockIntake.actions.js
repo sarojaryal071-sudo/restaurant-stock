@@ -64,7 +64,7 @@ async function list(req, res) {
   try {
     const { restaurantId } = req.auth;
     const { start, end } = req.query;
-    const period = parsePeriod(req.query, false);
+    const period = parsePeriod(req.query, false, await require('../restaurantTime').getTimezone(restaurantId));
     if (req.query.summary === 'months') {
       return res.json({ ok: true, months: await service.summariseIntakes(restaurantId, period) });
     }

@@ -1,4 +1,5 @@
 const { query } = require('../../database');
+const rt = require('../restaurantTime');
 
 async function recordSale(restaurantId, provider, productName, quantity, soldAt, externalSaleId) {
   await query(
@@ -10,7 +11,7 @@ async function recordSale(restaurantId, provider, productName, quantity, soldAt,
 
 async function getSummary(restaurantId, fromYmd, toYmd, tz) {
   let sql = `
-    SELECT ps.sold_at::date AS sale_date,
+    SELECT COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE ${rt.sqlTz(tz)})::date) AS sale_date,
            ps.product_name,
            ps.unit,
            SUM(ps.quantity)::numeric AS total_quantity
@@ -28,7 +29,7 @@ async function getSummary(restaurantId, fromYmd, toYmd, tz) {
   if (toYmd) sql += ` AND ps.sold_at < (($${params.push(toYmd)}::date + 1)::timestamp AT TIME ZONE ${tzp})`;
 
   sql += `
-    GROUP BY ps.sold_at::date, ps.product_name, ps.unit
+    GROUP BY COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE ${rt.sqlTz(tz)})::date), ps.product_name, ps.unit
     ORDER BY sale_date DESC, total_quantity DESC
   `;
 

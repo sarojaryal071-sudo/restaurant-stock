@@ -21,8 +21,7 @@ function formatSalesRange(from, to) {
 }
 
 function salesTodayPlusOne() {
-  const d = new Date(Date.now() + 86400000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return RTime.addDays(RTime.today(), 1);   // tomorrow in the restaurant's timezone (matches the server check)
 }
 
 function salesPeriodValid() {

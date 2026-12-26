@@ -14,7 +14,7 @@ async function period(q, restaurantId) {
   const today = rt.todayYmd(await rt.getTimezone(restaurantId));
   const to = isDate(q.dateTo) ? q.dateTo : today;
   const from = isDate(q.dateFrom) ? q.dateFrom : to;
-  return { from, to };
+  return { from, to, tz: await rt.getTimezone(restaurantId) };
 }
 
 function wrap(fn) {
@@ -30,7 +30,7 @@ function wrap(fn) {
 
 // 1) Sales: per product, per category and stock used per item.
 const salesReport = wrap(async (restaurantId, q) => {
-  const { from, to } = await period(q, restaurantId);
+  const { from, to, tz } = await period(q, restaurantId);
   const params = [restaurantId, from, to];
   let catSql = '';
   if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND it.category_id = $${params.length}`; }
@@ -55,7 +55,7 @@ const salesReport = wrap(async (restaurantId, q) => {
      FROM sales_import_effects e
      JOIN sales_imports si ON si.id = e.import_id AND si.status = 'active' AND si.restaurant_id = $1
      JOIN items i ON i.id = e.item_id
-     WHERE COALESCE(si.sales_date_to, (si.created_at AT TIME ZONE 'UTC')::date) BETWEEN $2::date AND $3::date
+     WHERE COALESCE(si.sales_date_to, ${require('../restaurantTime').dayOf('si.created_at', tz)}) BETWEEN $2::date AND $3::date
        ${isUuid(q.categoryId) ? 'AND i.category_id = $4' : ''}
      GROUP BY i.name, i.unit ORDER BY lower(i.name)`, params);
   return { from, to, products: rows, categories, byUnit: sales.unitTotals(groups), stockUsed: used.rows };
@@ -64,7 +64,7 @@ const salesReport = wrap(async (restaurantId, q) => {
 // 2) Stock decreases / increases by reason. Reversed originals, reversals and system reasons are left out.
 function adjustments(direction) {
   return wrap(async (restaurantId, q) => {
-    const { from, to } = await period(q, restaurantId);
+    const { from, to, tz } = await period(q, restaurantId);
     const params = [restaurantId, from, to];
     let catSql = '';
     if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND i.category_id = $${params.length}`; }
@@ -76,7 +76,7 @@ function adjustments(direction) {
        JOIN inventory_adjustments a ON a.id = ai.adjustment_id AND a.restaurant_id = $1
        JOIN items i ON i.id = ai.item_id
        LEFT JOIN inventory_adjustment_reasons rs ON rs.value = ai.reason
-       WHERE (a.created_at AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
+       WHERE ${require('../restaurantTime').dayOf('a.created_at', tz)} BETWEEN $2::date AND $3::date
          AND a.reversed_at IS NULL AND a.reversal_of IS NULL AND COALESCE(rs.is_system, FALSE) = FALSE
          AND ai.difference ${direction === 'decrease' ? '< 0' : '> 0'}${catSql}
        GROUP BY COALESCE(rs.display_name, ai.reason), i.name, i.unit, i.purchase_cost
@@ -88,13 +88,15 @@ function adjustments(direction) {
 
 // 3) Stock movement per item, reconstructed backwards from the current stock.
 const movement = wrap(async (restaurantId, q) => {
-  const { from, to } = await period(q, restaurantId);
+  const { from, to, tz } = await period(q, restaurantId);
   const params = [restaurantId, from, to];
+  const rtm = require('../restaurantTime');
+  const LO = `(($2::date)::timestamp AT TIME ZONE ${rtm.sqlTz(tz)})`, HI = `((($3::date + 1))::timestamp AT TIME ZONE ${rtm.sqlTz(tz)})`;
   let catSql = '';
   if (isUuid(q.categoryId)) { params.push(q.categoryId); catSql = ` AND i.category_id = $${params.length}`; }
   const direct = await query(
-    `SELECT COUNT(*) FILTER (WHERE timestamp >= $2::date)::int AS "afterStart",
-            COUNT(*) FILTER (WHERE timestamp >= ($3::date + 1))::int AS "afterEnd"
+    `SELECT COUNT(*) FILTER (WHERE timestamp >= ${LO})::int AS "afterStart",
+            COUNT(*) FILTER (WHERE timestamp >= ${HI})::int AS "afterEnd"
      FROM logs WHERE restaurant_id = $1 AND action = 'RECIPE_SALE'`, params.slice(0, 3));
   const unrec = direct.rows[0];
   const r = await query(
@@ -124,16 +126,16 @@ const movement = wrap(async (restaurantId, q) => {
      ),
      agg AS (
        SELECT item_id,
-         COALESCE(SUM(delta) FILTER (WHERE ts >= ($3::date + 1)), 0) AS after_end,
-         COALESCE(SUM(delta) FILTER (WHERE ts >= $2::date), 0) AS after_start,
-         COALESCE(SUM(delta) FILTER (WHERE kind = 'received' AND ts >= $2::date AND ts < ($3::date + 1)), 0) AS received,
-         COALESCE(-SUM(delta) FILTER (WHERE kind = 'sold' AND ts >= $2::date AND ts < ($3::date + 1)), 0) AS sold,
-         COALESCE(-SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND delta < 0 AND reason NOT LIKE 'inventory_count_correction%' AND ts >= $2::date AND ts < ($3::date + 1)), 0) AS decreases,
-         COALESCE(SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND delta > 0 AND reason NOT LIKE 'inventory_count_correction%' AND ts >= $2::date AND ts < ($3::date + 1)), 0) AS increases,
-         COALESCE(SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND reason LIKE 'inventory_count_correction%' AND ts >= $2::date AND ts < ($3::date + 1)), 0) AS corrections
+         COALESCE(SUM(delta) FILTER (WHERE ts >= ${HI}), 0) AS after_end,
+         COALESCE(SUM(delta) FILTER (WHERE ts >= ${LO}), 0) AS after_start,
+         COALESCE(SUM(delta) FILTER (WHERE kind = 'received' AND ts >= ${LO} AND ts < ${HI}), 0) AS received,
+         COALESCE(-SUM(delta) FILTER (WHERE kind = 'sold' AND ts >= ${LO} AND ts < ${HI}), 0) AS sold,
+         COALESCE(-SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND delta < 0 AND reason NOT LIKE 'inventory_count_correction%' AND ts >= ${LO} AND ts < ${HI}), 0) AS decreases,
+         COALESCE(SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND delta > 0 AND reason NOT LIKE 'inventory_count_correction%' AND ts >= ${LO} AND ts < ${HI}), 0) AS increases,
+         COALESCE(SUM(delta) FILTER (WHERE kind = 'adjust' AND NOT excl AND reason LIKE 'inventory_count_correction%' AND ts >= ${LO} AND ts < ${HI}), 0) AS corrections
        FROM mv WHERE ts IS NOT NULL GROUP BY item_id
      )
-     SELECT i.id, i.name AS "itemName", i.unit, c.name AS "categoryName", i.created_at AS "createdAt",
+     SELECT i.id, i.name AS "itemName", i.unit, c.name AS "categoryName", i.created_at AS "createdAt", (i.created_at < ${LO}) AS "beforeStart",
             COALESCE(s.quantity, 0)::float AS current,
             COALESCE(a.after_end, 0)::float AS "afterEnd", COALESCE(a.after_start, 0)::float AS "afterStart",
             COALESCE(a.received, 0)::float AS received, COALESCE(a.sold, 0)::float AS sold,
@@ -143,12 +145,12 @@ const movement = wrap(async (restaurantId, q) => {
      LEFT JOIN categories c ON c.id = i.category_id
      LEFT JOIN stocks s ON s.item_id = i.id AND s.restaurant_id = i.restaurant_id
      LEFT JOIN agg a ON a.item_id = i.id
-     WHERE i.restaurant_id = $1 AND i.is_deleted = FALSE AND i.created_at < ($3::date + 1)${catSql}
+     WHERE i.restaurant_id = $1 AND i.is_deleted = FALSE AND i.created_at < ${HI}${catSql}
      ORDER BY lower(c.name) NULLS LAST, lower(i.name)`, params);
   const rnd = (v) => Math.round(v * 1000) / 1000;
   const rows = r.rows.map(x => {
     const closing = unrec.afterEnd > 0 ? null : rnd(x.current - x.afterEnd);
-    const openingOk = unrec.afterStart === 0 && new Date(x.createdAt) < new Date(from + 'T00:00:00Z');
+    const openingOk = unrec.afterStart === 0 && x.beforeStart === true;
     return {
       itemName: x.itemName, unit: x.unit, categoryName: x.categoryName,
       opening: openingOk ? rnd(x.current - x.afterStart) : null,

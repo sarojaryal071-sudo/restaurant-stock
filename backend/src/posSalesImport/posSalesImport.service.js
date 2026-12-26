@@ -645,7 +645,7 @@ async function applySalesImport(
   if (!Array.isArray(items) || items.length === 0) {
     throw { code: 'VALIDATION_ERROR', error: 'items array is required.' };
   }
-  validatePeriod(periodStart, periodEnd);
+  await validatePeriod(restaurantId, periodStart, periodEnd);
 
   // Content fingerprint from what the request actually carries (never trusted from the client).
   const fpLines = items.map(it => ({
@@ -877,31 +877,33 @@ async function saveProductMapping(restaurantId, sourceProductName, itemId = null
 /**
  * Cancel a sales import by reversing its exact historical stock effects.
  */
-function validatePeriod(from, to) {
+async function validatePeriod(restaurantId, from, to) {
   if (!isValidDateString(from) || !isValidDateString(to)) {
     throw { code: 'INVALID_PERIOD', error: 'Enter valid sales dates (from and to).' };
   }
   if (from > to) {
     throw { code: 'INVALID_PERIOD', error: 'The "from" date must not be after the "to" date.' };
   }
-  const limit = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  // Tomorrow in the restaurant's own timezone (a restaurant ahead of UTC can already be on the next calendar day).
+  const rtm = require('../restaurantTime');
+  const limit = rtm.addDays(rtm.todayYmd(await rtm.getTimezone(restaurantId)), 1);
   if (to > limit) {
     throw { code: 'INVALID_PERIOD', error: 'Sales dates cannot be in the future.' };
   }
 }
 
 async function findOverlapsAndDuplicate(restaurantId, from, to, probe) {
-  validatePeriod(from, to);
+  await validatePeriod(restaurantId, from, to);
   return checkImport(restaurantId, from, to, probe);
 }
 
 async function findOverlaps(restaurantId, from, to, excludeId) {
-  validatePeriod(from, to);
+  await validatePeriod(restaurantId, from, to);
   return repository.findOverlappingImports(restaurantId, from, to, excludeId);
 }
 
 async function updateImportPeriod(restaurantId, userId, importId, from, to) {
-  validatePeriod(from, to);
+  await validatePeriod(restaurantId, from, to);
   const info = await repository.updateImportPeriod(restaurantId, importId, from, to);
   if (!info) throw { code: 'NOT_FOUND', error: 'Sales import not found.' };
   await logActivity(restaurantId, userId, 'SALES_IMPORT_DATE_EDITED',

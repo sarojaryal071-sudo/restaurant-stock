@@ -25,11 +25,13 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   return intakeId;
 }
 
-// A purchase belongs to the day it was made (purchase_date), else the day it was entered (UTC).
-const INTAKE_DAY = `COALESCE(si.purchase_date, (si.created_at AT TIME ZONE 'UTC')::date)`;
+// A purchase belongs to the day it was made (purchase_date), else the day it was entered (restaurant timezone).
+const rt = require('../restaurantTime');
+const intakeDay = (tz) => `COALESCE(si.purchase_date, ${rt.dayOf('si.created_at', tz)})`;
 
 // One row per month: number of purchases (cancelled ones counted separately).
 async function summariseIntakes(restaurantId, period) {
+  const INTAKE_DAY = intakeDay(await rt.getTimezone(restaurantId));
   const params = [restaurantId];
   const r = await query(
     `SELECT to_char(${INTAKE_DAY}, 'YYYY-MM') AS month, COUNT(*)::int AS purchases,
@@ -40,6 +42,7 @@ async function summariseIntakes(restaurantId, period) {
 }
 
 async function listIntakes(restaurantId, start, end, period) {
+  const INTAKE_DAY = intakeDay(await rt.getTimezone(restaurantId));
   let sql =     `SELECT si.id, si.intake_type, si.created_at, to_char(si.purchase_date, 'YYYY-MM-DD') AS purchase_date,
             si.status, si.cancelled_at,
             sii.item_id, i.name AS item_name, sii.quantity_added,

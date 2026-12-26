@@ -12,17 +12,18 @@ let srLoaded = false;
 let srSearchTimer = null;
 let srRequestSeq = 0;
 
+// A Date built with Date.UTC(y, m, d) read back as its calendar date (pure calendar maths, no timezone involved).
 function srYmd(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.toISOString().slice(0, 10);
 }
 
 function srPresetRange(key) {
-  const now = new Date();
-  const day = (offset) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset); return srYmd(d); };
+  const today = RTime.today();
+  const day = (offset) => RTime.addDays(today, offset);
   if (key === 'today') return [day(0), day(0)];
   if (key === 'yesterday') return [day(-1), day(-1)];
   if (key === '7days') return [day(-6), day(0)];
-  if (key === 'month') return [srYmd(new Date(now.getFullYear(), now.getMonth(), 1)), day(0)];
+  if (key === 'month') return [RTime.monthStart(), day(0)];
   return ['', ''];
 }
 
@@ -57,7 +58,7 @@ function srShortDate(ymd) {
   const [y, m, d] = String(ymd).split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12));
   const opts = { day: 'numeric', month: 'short', timeZone: 'UTC' };
-  if (y !== new Date().getFullYear()) opts.year = '2-digit';
+  if (y !== RTime.parts()[0]) opts.year = '2-digit';
   return new Intl.DateTimeFormat(undefined, opts).format(dt);
 }
 function srShortRange(from, to) {

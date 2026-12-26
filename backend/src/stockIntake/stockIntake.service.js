@@ -150,7 +150,8 @@ async function createIntake(restaurantId, userId, items, purchaseDate = null) {
   }
 
   const created = await repository.createIntake(restaurantId, userId, intakeItems, purchaseDate);
-  const dated = purchaseDate || new Date().toISOString().slice(0, 10);
+  const rtm = require('../restaurantTime');
+  const dated = purchaseDate || rtm.todayYmd(await rtm.getTimezone(restaurantId));
   await require('../audit/audit.service').logActivity(restaurantId, userId, 'CREATE_PURCHASE',
     `${purchaseHead(created, dated)} · Purchase recorded, ${itemsText(intakeItems.length)}`,
     { entity: 'purchase', entityId: created, extra: { purchaseDate: purchaseDate || null }, items: intakeItems.map(i => ({ itemId: i.itemId, delta: i.quantityAdded, purchased: i.quantityPurchased })) });
@@ -184,7 +185,7 @@ async function updateIntake(restaurantId, userId, intakeId, purchaseDate, items)
   return transaction(async tx => {
     // Lock the purchase row.
     const intakeRes = await tx(
-      `SELECT id, status, to_char(COALESCE(purchase_date, (created_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS day
+      `SELECT id, status, to_char(COALESCE(purchase_date, ${require('../restaurantTime').dayOf('created_at', await require('../restaurantTime').getTimezone(restaurantId))}), 'YYYY-MM-DD') AS day
        FROM stock_intakes
        WHERE id = $1 AND restaurant_id = $2
        FOR UPDATE`,
@@ -339,7 +340,7 @@ async function updateIntake(restaurantId, userId, intakeId, purchaseDate, items)
 async function cancelIntake(restaurantId, userId, intakeId) {
   return transaction(async tx => {
     const intakeRes = await tx(
-      `SELECT id, status, to_char(COALESCE(purchase_date, (created_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS day
+      `SELECT id, status, to_char(COALESCE(purchase_date, ${require('../restaurantTime').dayOf('created_at', await require('../restaurantTime').getTimezone(restaurantId))}), 'YYYY-MM-DD') AS day
        FROM stock_intakes
        WHERE id = $1 AND restaurant_id = $2
        FOR UPDATE`,

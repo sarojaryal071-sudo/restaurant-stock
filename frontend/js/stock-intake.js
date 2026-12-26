@@ -191,11 +191,7 @@ function openAddPurchaseModal() {
   setPurchaseModalMode(false);
   const dateInput = document.getElementById('purchaseDateInput');
   if (dateInput) {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    dateInput.value = `${yyyy}-${mm}-${dd}`;
+    dateInput.value = RTime.today();   // today in the restaurant's timezone
   }
   addPurchaseRow();
   openModal(document.getElementById('purchaseModalOverlay'));

@@ -9,7 +9,9 @@ const sold = require('./soldFormat');
 const NORM = (col) =>
   `lower(regexp_replace(regexp_replace(btrim(${col}), '\\s+', ' ', 'g'), '(\\d)\\s+(cl|ml|dl|l)\\y', '\\1\\2', 'gi'))`;
 
-const DATE_EXPR = `COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE 'UTC')::date)`;
+const rt = require('../restaurantTime');
+// A sale belongs to its imported sales date, else to the calendar day of sold_at in the RESTAURANT's zone ('__TZ__' is filled per query).
+const DATE_EXPR = `COALESCE(ps.sales_date, (ps.sold_at AT TIME ZONE '__TZ__')::date)`;
 
 const FROM_SQL = `
   FROM pos_sales ps
@@ -74,10 +76,11 @@ async function buildWhere(restaurantId, q) {
   const monthGiven = /^\d{4}-\d{2}$/.test(String(q.month || ''));
   const searching = !!(q.search && String(q.search).trim()) && !monthGiven;
   const hasRange = isDate(q.dateFrom) || isDate(q.dateTo);
+  const tz = await rt.getTimezone(restaurantId);
   const period = searching ? { mode: 'all' }
     : (hasRange && !monthGiven) ? { mode: 'range', from: isDate(q.dateFrom) ? q.dateFrom : null, to: isDate(q.dateTo) ? q.dateTo : null }
-    : parsePeriod(q, false);
-  const pw = periodSql(DATE_EXPR, period, params);
+    : parsePeriod(q, false, tz);
+  const pw = rt.fillTz(periodSql(DATE_EXPR, period, params), tz);
   if (pw) where.push(pw.replace(/^ AND /, ''));
   if (q.search && String(q.search).trim()) {
     const term = String(q.search).trim().replace(/[\\%_]/g, '\\$&');
@@ -98,7 +101,7 @@ async function buildWhere(restaurantId, q) {
     if (inv.rows.length) where.push(`it.category_id = ${add(cat)}`);
     else where.push(`rc.category_id = ${add(cat)}`);
   }
-  return { sql: where.join(' AND '), params };
+  return { sql: where.join(' AND '), params, tz };
 }
 
 // Item/mapping columns the shared stock calculation needs (see lineStock).
@@ -194,8 +197,8 @@ function lineSold(row) {
 function lineAmountText(row) { return lineSold(row).primary; }
 
 async function groupSales(restaurantId, q, opts = {}) {
-  const { sql: where, params } = await buildWhere(restaurantId, q);
-  const pre = await query(
+  const { sql: where, params, tz } = await buildWhere(restaurantId, q);
+  const pre = await query(rt.fillTz(
     `SELECT e.item_id AS "itemId", e.recipe_id AS "recipeId", ps.product_name AS "productName", ps.unit, ps.status,
             SUM(ps.quantity)::float AS qty, COUNT(*)::int AS n,
             to_char(MIN(${DATE_EXPR}), 'YYYY-MM-DD') AS "firstDate",
@@ -210,7 +213,7 @@ async function groupSales(restaurantId, q, opts = {}) {
             (SELECT COUNT(*)::int FROM sales_import_effects ef WHERE ef.import_id = ps.sales_import_id AND ef.item_id = e.item_id) AS "effN"
      ${FROM_SQL} WHERE ${where}
      GROUP BY e.item_id, e.recipe_id, ps.product_name, ps.unit, ps.status, ps.sales_import_id, it.id, it.show_sales_as, rc.id, ic.id, rcc.id,
-              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit, ps.resolved_type, ps.resolved_name, ps.serving_amount, ps.serving_unit${opts.byMonth ? `, to_char(${DATE_EXPR}, 'YYYY-MM')` : ''}`, params);
+              m.is_sales_name, m.item_id, m.sales_volume, m.sales_volume_unit, ps.resolved_type, ps.resolved_name, ps.serving_amount, ps.serving_unit${opts.byMonth ? `, to_char(${DATE_EXPR}, 'YYYY-MM')` : ''}`, tz), params);
   if (opts.byMonth) {
     const by = new Map();
     pre.rows.forEach(r => { if (!by.has(r.month)) by.set(r.month, []); by.get(r.month).push(r); });
@@ -338,7 +341,7 @@ function sortGroups(rows, q) {
 async function groupLines(req, res) {
   try {
     const { restaurantId } = req.auth;
-    const { sql: where, params } = await buildWhere(restaurantId, req.query);
+    const { sql: where, params, tz } = await buildWhere(restaurantId, req.query);
     const t = req.query.groupType, id = req.query.groupId, name = req.query.groupName;
     let extra = '';
     if (t === 'item' && isUuid(id)) { params.push(id); extra = ` AND ps.status = 'applied' AND e.item_id = $${params.length}`; }
@@ -347,7 +350,7 @@ async function groupLines(req, res) {
       params.push(String(name));
       extra = ` AND ps.product_name = $${params.length} AND NOT (ps.status = 'applied' AND (e.item_id IS NOT NULL OR e.recipe_id IS NOT NULL))`;
     } else return res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'Unknown group.' });
-    const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where}${extra} ORDER BY ${DATE_EXPR} DESC, ps.id LIMIT 200`, params);
+    const r = await query(rt.fillTz(`${SELECT_SQL} ${FROM_SQL} WHERE ${where}${extra} ORDER BY ${DATE_EXPR} DESC, ps.id LIMIT 200`, tz), params);
     res.json({ ok: true, rows: r.rows.map(x => { const l = lineSold(x); return { ...x, amountText: l.primary, amountSecondary: l.secondary }; }) });
   } catch (e) {
     console.error('sales group lines error:', e);
@@ -370,14 +373,14 @@ async function list(req, res) {
       return res.json({ ok: true, view: 'grouped', rows: all.slice(start, start + pageSize), totalRows: all.length, page, pageSize,
         totals: { products: all.length, lines: all.reduce((a, r) => a + r.lines, 0), byUnit: unitTotals(all) } });
     }
-    const { sql: where, params } = await buildWhere(restaurantId, q);
+    const { sql: where, params, tz } = await buildWhere(restaurantId, q);
 
     const totals = await query(
       `SELECT COUNT(*)::int AS rows, COALESCE(SUM(ps.quantity), 0)::float AS quantity ${FROM_SQL} WHERE ${where}`,
       params
     );
     const rows = await query(
-      `${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(q)} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      rt.fillTz(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(q)} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, tz),
       params
     );
     const t = totals.rows[0];
@@ -409,8 +412,8 @@ async function exportCsv(req, res) {
         lines.push([x.name, x.qty, x.unit, x.primary, x.secondary, x.lines, x.notMatched ? 'Not matched' : '', x.breakdown || x.note || ''].map(csvCell).join(','));
       }
     } else {
-      const { sql: where, params } = await buildWhere(restaurantId, req.query);
-      const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(req.query)} LIMIT 5000`, params);
+      const { sql: where, params, tz } = await buildWhere(restaurantId, req.query);
+      const r = await query(rt.fillTz(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ${orderBy(req.query)} LIMIT 5000`, tz), params);
       lines.push(['Date from', 'Date to', 'Stock name', 'Flatpay name', 'Quantity', 'Stock amount', 'Unit', 'Status', 'Category', 'Imported by'].join(','));
       for (const x of r.rows) {
         const t = lineAmountText(x);
@@ -463,8 +466,8 @@ async function categories(req, res) {
 async function importLines(req, res) {
   try {
     if (!isUuid(req.query.importId)) return res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'importId is required.' });
-    const { sql: where, params } = await buildWhere(req.auth.restaurantId, { importId: req.query.importId, period: 'all', _includeCancelled: true });
-    const r = await query(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ORDER BY lower(ps.product_name), ps.id LIMIT 2000`, params);
+    const { sql: where, params, tz } = await buildWhere(req.auth.restaurantId, { importId: req.query.importId, period: 'all', _includeCancelled: true });
+    const r = await query(rt.fillTz(`${SELECT_SQL} ${FROM_SQL} WHERE ${where} ORDER BY lower(ps.product_name), ps.id LIMIT 2000`, tz), params);
     res.json({ ok: true, rows: r.rows.map(x => {
       const l = lineSold(x);
       const matched = x.status === 'applied' && !!x.matchedName;
@@ -480,12 +483,12 @@ async function importLines(req, res) {
 // Distinct sold product names that match no item or recipe mapping.
 async function unmapped(req, res) {
   try {
-    const { sql: where, params } = await buildWhere(req.auth.restaurantId, { category: 'unmapped', period: 'all' });
+    const { sql: where, params, tz } = await buildWhere(req.auth.restaurantId, { category: 'unmapped', period: 'all' });
     const r = await query(
-      `SELECT ps.product_name AS "productName", COUNT(*)::int AS lines, SUM(ps.quantity)::float AS quantity,
+      rt.fillTz(`SELECT ps.product_name AS "productName", COUNT(*)::int AS lines, SUM(ps.quantity)::float AS quantity,
               to_char(MAX(${DATE_EXPR}), 'YYYY-MM-DD') AS "lastSalesDate"
        ${FROM_SQL} WHERE ${where}
-       GROUP BY ps.product_name ORDER BY lower(ps.product_name)`,
+       GROUP BY ps.product_name ORDER BY lower(ps.product_name)`, tz),
       params
     );
     res.json({ ok: true, products: r.rows });
@@ -500,7 +503,7 @@ async function unmapped(req, res) {
 // unresolved = lines waiting; unmatched = distinct POS names with no item/recipe that are not waiting.
 async function overviewTotals(restaurantId, q) {
   const products = (await groupSales(restaurantId, q)).length;
-  const { sql: where, params } = await buildWhere(restaurantId, q);
+  const { sql: where, params, tz } = await buildWhere(restaurantId, q);
   const r = await query(
     `SELECT ps.status, ps.product_name AS "productName", ps.unit, e.item_id AS "itemId", e.recipe_id AS "recipeId",
             (ps.resolved_type IS NOT NULL) AS frozen, SUM(ps.quantity)::float AS qty, COUNT(*)::int AS n,

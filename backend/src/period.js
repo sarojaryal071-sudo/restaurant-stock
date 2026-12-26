@@ -2,9 +2,10 @@
 
 // Shared period handling for record lists (purchases, adjustments, activity log,
 // sales records ...). Dates are calendar dates: a DATE column is used as is, a
-// timestamp is read as a UTC calendar date (the app's convention - there is no
-// per-restaurant timezone setting). Nothing here shifts dates through JS Date
+// timestamp is read as a calendar date in the RESTAURANT's timezone (restaurants.timezone,
+// passed in as `tz`; UTC when the restaurant has none). Nothing here shifts dates through JS Date
 // local time; month ends are worked out with UTC arithmetic only.
+const rt = require('./restaurantTime');
 
 const isYmd = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isMonth = (s) => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
@@ -17,12 +18,12 @@ function monthRange(m) {
 }
 
 // q: query params. Supported: period=all | month=YYYY-MM | year=YYYY | from/to (YYYY-MM-DD).
-// Default (nothing given) = the current UTC month. `searching` forces all time.
-function parsePeriod(q, searching) {
+// Default (nothing given) = the current month in the restaurant's timezone (`tz`). `searching` forces all time.
+function parsePeriod(q, searching, tz) {
   if (searching || q.period === 'all') return { mode: 'all', from: null, to: null };
   if (isYmd(q.from) || isYmd(q.to)) return { mode: 'range', from: isYmd(q.from) ? q.from : null, to: isYmd(q.to) ? q.to : null };
   if (isYear(q.year)) return { mode: 'year', year: q.year, from: `${q.year}-01-01`, to: `${q.year}-12-31` };
-  const month = isMonth(q.month) ? q.month : new Date().toISOString().slice(0, 7);
+  const month = isMonth(q.month) ? q.month : rt.todayYmd(tz || 'UTC').slice(0, 7);
   return { mode: 'month', month, ...monthRange(month) };
 }
 
@@ -35,11 +36,12 @@ function periodSql(dateExpr, p, params) {
 }
 
 // Same, for a timestamptz column, written so an index on the column can be used:
-// UTC midnight of `from` up to (not including) UTC midnight after `to`.
-function periodTsSql(tsCol, p, params) {
+// local midnight (restaurant zone) of `from` up to (not including) local midnight after `to`.
+function periodTsSql(tsCol, p, params, tz) {
+  const z = rt.sqlTz(tz);
   let sql = '';
-  if (p.from) sql += ` AND ${tsCol} >= ($${params.push(p.from)}::date)::timestamp AT TIME ZONE 'UTC'`;
-  if (p.to) sql += ` AND ${tsCol} < ($${params.push(p.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
+  if (p.from) sql += ` AND ${tsCol} >= ($${params.push(p.from)}::date)::timestamp AT TIME ZONE ${z}`;
+  if (p.to) sql += ` AND ${tsCol} < ($${params.push(p.to)}::date + 1)::timestamp AT TIME ZONE ${z}`;
   return sql;
 }
 

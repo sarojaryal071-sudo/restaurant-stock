@@ -166,7 +166,8 @@ async function getRestaurant(restaurantId) {
     country: r.country || null,
     // Display and input only: the restaurant's own currency, else its country's default, else EUR (as before).
     currency: String(r.currency || r.preset_currency || 'EUR').toUpperCase(),
-    timezone: r.timezone || r.preset_timezone || null
+    // Same zone every server-side period filter uses (restaurants.timezone, else UTC): the browser asks for days in it.
+    timezone: r.timezone || 'UTC'
   };
 }
 

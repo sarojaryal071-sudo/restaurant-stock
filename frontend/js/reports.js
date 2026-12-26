@@ -11,7 +11,7 @@ function rpApplyPeriod() {
   if (p.mode === 'month') {
     const [y, m] = p.month.split('-').map(Number);
     rpState.dateFrom = `${p.month}-01`;
-    rpState.dateTo = `${p.month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+    rpState.dateTo = RTime.monthEnd(p.month);
   } else if (p.mode === 'year') { rpState.dateFrom = `${p.year}-01-01`; rpState.dateTo = `${p.year}-12-31`; }
   else if (p.mode === 'range') { rpState.dateFrom = p.from || '1900-01-01'; rpState.dateTo = p.to || '2999-12-31'; }
   else { rpState.dateFrom = '1900-01-01'; rpState.dateTo = '2999-12-31'; }
@@ -24,9 +24,9 @@ const rpNum = (v) => (v === null || v === undefined ? '-' : Number(v).toLocaleSt
 const rpDate = (ymd) => srShortDate(ymd);
 
 function rpPreset(key) {
-  const now = new Date();
-  const d = (y, m, day) => srYmd(new Date(y, m, day));
-  const Y = now.getFullYear(), M = now.getMonth(), D = now.getDate();
+  // Calendar days of the restaurant's timezone (RTime), not the browser's.
+  const [Y, M1, D] = RTime.parts(); const M = M1 - 1;
+  const d = (y, m, day) => srYmd(new Date(Date.UTC(y, m, day)));
   if (key === 'today') return [d(Y, M, D), d(Y, M, D)];
   if (key === 'yesterday') return [d(Y, M, D - 1), d(Y, M, D - 1)];
   if (key === '7days') return [d(Y, M, D - 6), d(Y, M, D)];
