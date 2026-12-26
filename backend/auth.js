@@ -152,7 +152,9 @@ async function deleteSession(token) {
 // -------------------------------------------------------------------
 async function getRestaurant(restaurantId) {
   if (!restaurantId) return null;
-  const res = await query(`SELECT * FROM restaurants WHERE id = $1`, [restaurantId]);
+  const res = await query(
+    `SELECT r.*, cp.currency AS preset_currency, cp.timezone AS preset_timezone FROM restaurants r
+       LEFT JOIN country_presets cp ON cp.code = r.country WHERE r.id = $1`, [restaurantId]);
   if (res.rows.length === 0) return null;
   const r = res.rows[0];
   return {
@@ -160,7 +162,11 @@ async function getRestaurant(restaurantId) {
     name: r.name,
     displayName: r.display_name || r.name,
     logoUrl: r.logo_url || '',
-    themeColor: r.theme_color || ''
+    themeColor: r.theme_color || '',
+    country: r.country || null,
+    // Display and input only: the restaurant's own currency, else its country's default, else EUR (as before).
+    currency: String(r.currency || r.preset_currency || 'EUR').toUpperCase(),
+    timezone: r.timezone || r.preset_timezone || null
   };
 }
 

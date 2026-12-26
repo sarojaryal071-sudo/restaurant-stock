@@ -699,6 +699,14 @@
   "count": 1,
   "reason": "sink value is built from helper output and templates; every ${} inside those templates is classified on its own"
  },
+ "frontend/js/recipes.js :: Money.placeholder()": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: Money.step()": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
  "frontend/js/recipes.js :: c.recipeCount": {
   "count": 1,
   "reason": "numeric/boolean field from the API (counts, flags); not free text"
@@ -707,9 +715,41 @@
   "count": 1,
   "reason": "Reviewed: slot markup built by costSlotHtml(), which escapes every dynamic value; the rest are constant snippets."
  },
+ "frontend/js/recipes.js :: cur": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
  "frontend/js/recipes.js :: escapeHtml(r.method).replace(/\\n/g, '<br>')": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/recipes.js :: fmtMoney(data.customerPrice)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: fmtMoney(data.grossProfit)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: fmtMoney(data.ingredientCost)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: fmtMoney(data.otherCostsTotal)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: fmtMoney(data.totalCost)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: fmtMoney(ing.cost)": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
+ },
+ "frontend/js/recipes.js :: isMoney ? Money.step() : '0.01'": {
+  "count": 1,
+  "reason": "Reviewed: output of Money.format/step/placeholder (Intl digits and a currency symbol) or a numeric string from Money.input."
  },
  "frontend/js/recipes.js :: note": {
   "count": 1,

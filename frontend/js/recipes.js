@@ -160,7 +160,7 @@ function renderRecipeCard(r) {
 // than a separate cache fetched only when the Cost tab is opened.
 
 function fmtMoney(n) {
-  return (n === null || n === undefined || isNaN(n)) ? '—' : '€' + Number(n).toFixed(2);
+  return Money.format(n);
 }
 
 function fmtPercent(fraction) {
@@ -173,7 +173,7 @@ const ING_STATUS_LABEL = {
   invalid_amount: 'Invalid amount'
 };
 
-// Formats the "€25.00 / 70 cl" (or "€25.00 / bottle") cost-basis text
+// Formats the "25.00 / 70 cl" (in the restaurant's currency) (or "25.00 / bottle") cost-basis text
 // from the already-fetched, already-computed fields getRecipeCost
 // returns per ingredient - no extra request, no recomputation.
 function ingredientBasisText(ing) {
@@ -231,7 +231,7 @@ function costSlotHtml(ing, editing) {
     return `<button type="button" class="btn btn-ghost btn-small ing-edit-cost-btn">Edit cost</button>`;
   }
   const linked = !!ing.inventoryItemId;
-  const cur = saved ? Number(linked ? ing.purchaseCost : ing.manualCost).toFixed(2) : '';
+  const cur = saved ? Money.input(linked ? ing.purchaseCost : ing.manualCost) : '';
   let label, note = '';
   if (linked) {
     const vol = (ing.itemVolume !== null && ing.itemVolume !== undefined && ing.itemVolumeUnit) ? `${ing.itemVolume} ${ing.itemVolumeUnit}` : (ing.itemUnit || 'unit');
@@ -244,7 +244,7 @@ function costSlotHtml(ing, editing) {
   }
   const cancel = saved ? '<button type="button" class="btn btn-ghost btn-small ing-cost-cancel">Cancel</button>' : '';
   const remove = (saved && !linked) ? '<button type="button" class="btn btn-ghost btn-small ing-cost-remove">Remove cost</button>' : '';
-  return `<div class="recipe-cost-editor"><label class="field-label">${escapeHtml(label)}</label><div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">€</span><input type="number" inputmode="decimal" min="0" step="0.01" class="field-input ing-cost-input" placeholder="0.00" value="${cur}"></div><button type="button" class="btn btn-gold btn-small ing-cost-save">Save</button>${cancel}${remove}</div>${note}</div>`;
+  return `<div class="recipe-cost-editor"><label class="field-label">${escapeHtml(label)}</label><div class="recipe-cost-set-cost"><div class="field-input-group has-prefix"><span class="field-affix">${escapeHtml(Money.symbol())}</span><input type="number" inputmode="decimal" min="0" step="${Money.step()}" class="field-input ing-cost-input" placeholder="${Money.placeholder()}" value="${cur}"></div><button type="button" class="btn btn-gold btn-small ing-cost-save">Save</button>${cancel}${remove}</div>${note}</div>`;
 }
 
 function renderRecipeCostPane(paneEl, recipeId, data) {
@@ -300,9 +300,9 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
   ingHtml += `</div><div class="recipe-cost-total-row"><span>Ingredient Cost</span><span>${fmtMoney(data.ingredientCost)}</span></div></div>`;
 
   let otherHtml = '<div class="recipe-detail recipe-cost-section"><strong>Other Costs</strong><div class="recipe-cost-field-grid">';
-  otherHtml += costFieldHtml('Wastage', 'wastage', data.wastageCost, editAllowed, '€', 'prefix', 2);
-  otherHtml += costFieldHtml('Garnish', 'garnish', data.garnishCost, editAllowed, '€', 'prefix', 2);
-  otherHtml += costFieldHtml('Other', 'other', data.otherCost, editAllowed, '€', 'prefix', 2);
+  otherHtml += costFieldHtml('Wastage', 'wastage', data.wastageCost, editAllowed, Money.symbol(), 'prefix', Money.decimals());
+  otherHtml += costFieldHtml('Garnish', 'garnish', data.garnishCost, editAllowed, Money.symbol(), 'prefix', Money.decimals());
+  otherHtml += costFieldHtml('Other', 'other', data.otherCost, editAllowed, Money.symbol(), 'prefix', Money.decimals());
   otherHtml += `</div><div class="recipe-cost-total-row"><span>Other Costs</span><span class="recipe-cost-other-total">${fmtMoney(data.otherCostsTotal)}</span></div></div>`;
 
   const totalHtml = `<div class="recipe-cost-grand-total"><span class="recipe-cost-grand-total-label">Total Cost</span><span class="recipe-cost-grand-total-value recipe-cost-total-value">${fmtMoney(data.totalCost)}</span></div>`;
@@ -310,7 +310,7 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
   const targetMarginPct = data.targetMargin !== null && data.targetMargin !== undefined ? (data.targetMargin * 100) : '';
   let pricingHtml = '<div class="recipe-detail recipe-cost-section"><strong>Pricing</strong><div class="recipe-cost-field-grid">';
   pricingHtml += costFieldHtml('Target Margin', 'targetMargin', targetMarginPct, editAllowed, '%', 'suffix', 1);
-  pricingHtml += costFieldHtml('Selling Price', 'sellingPrice', data.sellingPrice, editAllowed, '€', 'prefix', 2);
+  pricingHtml += costFieldHtml('Selling Price', 'sellingPrice', data.sellingPrice, editAllowed, Money.symbol(), 'prefix', Money.decimals());
   pricingHtml += vatFieldHtml(data);
   pricingHtml += '</div><div class="recipe-cost-readout-grid">';
   pricingHtml += `<div class="recipe-cost-readout"><span class="field-label">Customer Price</span><span class="recipe-cost-customer-price recipe-cost-readout-value">${fmtMoney(data.customerPrice)}</span></div>`;
@@ -336,14 +336,15 @@ function renderRecipeCostPane(paneEl, recipeId, data) {
 // look without being an actual disabled input).
 function costFieldHtml(label, key, value, editable, affix, affixSide, decimals) {
   let displayVal = (value === null || value === undefined || value === '') ? '' : value;
-  if (editable && affix === '€' && displayVal !== '' && !isNaN(Number(displayVal))) displayVal = Number(displayVal).toFixed(2);
+  const isMoney = affix === Money.symbol();
+  if (editable && isMoney && displayVal !== '' && !isNaN(Number(displayVal))) displayVal = Number(displayVal).toFixed(decimals);
   if (!editable) {
     const shown = displayVal === '' ? '—' : Number(displayVal).toFixed(decimals);
     const text = displayVal === '' ? '—' : (affixSide === 'prefix' ? affix + shown : shown + affix);
-    return `<div class="recipe-cost-field"><span class="field-label">${escapeHtml(label)}</span><span class="recipe-cost-readout-value">${text}</span></div>`;
+    return `<div class="recipe-cost-field"><span class="field-label">${escapeHtml(label)}</span><span class="recipe-cost-readout-value">${escapeHtml(text)}</span></div>`;
   }
-  const affixHtml = `<span class="field-affix">${affix}</span>`;
-  const inputHtml = `<input type="number" min="0" step="0.01" class="field-input recipe-cost-input" data-key="${key}" value="${escapeHtml(displayVal)}">`;
+  const affixHtml = `<span class="field-affix">${escapeHtml(affix)}</span>`;
+  const inputHtml = `<input type="number" min="0" step="${isMoney ? Money.step() : '0.01'}" class="field-input recipe-cost-input" data-key="${key}" value="${escapeHtml(displayVal)}">`;
   const inner = affixSide === 'prefix' ? affixHtml + inputHtml : inputHtml + affixHtml;
   return `<div class="recipe-cost-field"><label class="field-label">${escapeHtml(label)}</label><div class="field-input-group has-${affixSide}">${inner}</div></div>`;
 }
@@ -459,13 +460,13 @@ function wireRecipeCostPaneEvents(paneEl, recipeId) {
         return;
       }
       const sellingPrice = totalCost / (1 - pct / 100);
-      setFieldVal('sellingPrice', sellingPrice.toFixed(2));
+      setFieldVal('sellingPrice', sellingPrice.toFixed(Money.decimals()));
       recalcDerivedFromSellingPrice(totalCost);
     });
   }
 
   // Money inputs on this screen show two decimals once the user leaves the field.
-  const fmt2 = (el) => { const v = parseFloat(el.value); if (!isNaN(v) && v >= 0) el.value = v.toFixed(2); };
+  const fmt2 = (el) => { const v = parseFloat(el.value); if (!isNaN(v) && v >= 0) el.value = v.toFixed(Money.decimals()); };
   paneEl.querySelectorAll('.recipe-cost-input').forEach(el => {
     if (el.dataset.key !== 'targetMargin') el.addEventListener('blur', () => fmt2(el));
   });
