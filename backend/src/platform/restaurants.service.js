@@ -195,7 +195,7 @@ async function resetOwnerPin(id) {
   const owner = await ownerOf(row.id);
   if (!owner) fail('NOT_FOUND', 'This restaurant has no owner account.');
   const pin = randomPin();
-  await query(`UPDATE users SET password_hash = $1, is_active = TRUE, must_change_pin = TRUE WHERE id = $2 AND restaurant_id = $3`, [await pinHash(pin), owner.id, row.id]);
+  await query(`UPDATE users SET password_hash = $1, credential_type = 'pin', is_active = TRUE, must_change_pin = TRUE WHERE id = $2 AND restaurant_id = $3`, [await pinHash(pin), owner.id, row.id]);
   await query(`DELETE FROM sessions WHERE user_id = $1`, [owner.id]);
   auth.clearSessionsForUser(owner.id);
   return { restaurant: row, username: owner.username, temporaryPin: pin };

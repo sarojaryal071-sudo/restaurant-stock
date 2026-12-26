@@ -1398,6 +1398,9 @@ async function runMigrations() {
     // ---- Part B: owner, team chat, my account (all additive) ----
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE;`);
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme TEXT;`);
+    // Onboarding A: which kind of secret a person uses. Staff always 'pin' (4-6 digits); owners may choose a free 'password'.
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS credential_type TEXT NOT NULL DEFAULT 'pin';`);
+    await tx(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_credential_type_check') THEN ALTER TABLE users ADD CONSTRAINT users_credential_type_check CHECK (credential_type IN ('pin','password')); END IF; END $$;`);
     await tx(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_theme_check') THEN ALTER TABLE users ADD CONSTRAINT users_theme_check CHECK (theme IS NULL OR theme IN ('dark','light')); END IF; END $$;`);
     await tx(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_label TEXT;`);
     // Exactly one owner per restaurant (the index only constrains rows flagged as owner).

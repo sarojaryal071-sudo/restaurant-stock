@@ -182,28 +182,23 @@ function auditLoginFailure(username, restaurantId, reason, ip) {
 }
 
 async function login(req, res) {
-  const { username, pin } = req.body;
+  const { username, pin } = req.body || {};
   if (!username || !pin) return res.json({ ok: false, code: 'INVALID_PIN', error: 'Username and PIN are required.' });
 
-  // Platform admin credentials (dormant unless PLATFORM_ADMIN_ENABLED=true). A restaurant PIN is 4-6 digits, so a longer
-  // secret can only be an admin password: that path always answers, with the same failure for every wrong case.
-  if (process.env.PLATFORM_ADMIN_ENABLED === 'true' && String(pin).length >= 12) {
-    return require('./src/platform/platformAuth').tryLogin(req, res);
-  }
-
-  // Type confusion: only strings (a PIN may arrive as a number from older clients).
-  if (typeof username !== 'string' || !(typeof pin === 'string' || typeof pin === 'number') || username.length > 100 || String(pin).length > 64) {
+  // Type confusion: only strings (a PIN may arrive as a number from older clients). Owner passwords can be up to 128 characters.
+  if (typeof username !== 'string' || !(typeof pin === 'string' || typeof pin === 'number') || username.length > 100 || String(pin).length > 128) {
     return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' });
   }
   const guard = require('./src/loginGuard');
   const { verifyPin, verifyDummy, isLegacy, hashPinSecure } = require('./src/pinHash');
   const ip = guard.ipOf(req);
-  const wait = guard.blockedFor(username, ip);
-  if (wait > 0) {
-    res.set('Retry-After', String(wait));
-    auditLoginFailure(username, null, 'locked', ip);
-    return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again in ' + Math.max(1, Math.ceil(wait / 60)) + ' minute(s).' });
-  }
+  const failBody = () => {
+    // Same wording whether or not the name exists. From the 3rd wrong try on, say what the limit is.
+    const hint = guard.failuresFor(username, ip) >= 3 ? ' After 5 wrong tries this name is locked for 15 minutes.' : '';
+    return { ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' + hint };
+  };
+
+  // Account type is decided by WHO the name belongs to (restaurant user or platform admin), never by the length or shape of the secret.
   const candidates = await query(
       `SELECT u.id, u.name, u.username, u.role, u.restaurant_id, u.role_id, u.must_change_pin, u.password_hash, u.is_owner, u.theme,
               r.name AS role_name, COALESCE(r.is_system, FALSE) AS role_is_system
@@ -212,18 +207,44 @@ async function login(req, res) {
        WHERE u.username = $1 AND u.is_active = TRUE`,
           [username]
   );
+  let adminExists = false;
+  if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
+    adminExists = (await query(`SELECT 1 FROM platform_admins WHERE lower(username) = $1`, [username.trim().toLowerCase()])).rows.length > 0;
+  }
+  // Platform administrator: their own password check, throttling, lockout and 2FA run exactly as before.
+  const viaAdmin = () => {
+    const proxy = { json: (body) => {
+      return res.json(body);
+    } };
+    return require('./src/platform/platformAuth').tryLogin(req, proxy);
+  };
+
+  // A name that belongs only to a platform admin keeps its own silent lockout and limiter, exactly as before.
+  // Every other name (restaurant user or unknown) gets the same visible throttle, so those two cannot be told apart.
+  if (adminExists && !candidates.rows.length) return viaAdmin();
+  const wait = guard.blockedFor(username, ip);
+  if (wait > 0) {
+    res.set('Retry-After', String(wait));
+    auditLoginFailure(username, null, 'locked', ip);
+    return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again in ' + Math.max(1, Math.ceil(wait / 60)) + ' minute(s).' });
+  }
   // Same work whether or not the username exists, so response time does not reveal which usernames are real.
+  // A secret made only of digits and spaces may have been typed with spaces ("12 34 56"): retry once without them.
   let matched = null;
   if (!candidates.rows.length) await verifyDummy(pin);
-  for (const row of candidates.rows) { if (!matched && await verifyPin(pin, row.password_hash)) matched = row; }
+  const raw = String(pin), stripped = raw.replace(/\s+/g, '');
+  for (const row of candidates.rows) {
+    if (matched) continue;
+    if (await verifyPin(raw, row.password_hash)) matched = row;
+    else if (stripped !== raw && /^[\d\s]+$/.test(raw) && stripped && await verifyPin(stripped, row.password_hash)) matched = row;
+  }
   const userRes = { rows: matched ? [matched] : [] };
 
   if (userRes.rows.length === 0) {
+    if (adminExists) return viaAdmin();   // a name that is both a restaurant user and an admin: the admin password may be the one typed
     guard.recordFailure(username, ip);
     auditLoginFailure(username, candidates.rows[0] ? candidates.rows[0].restaurant_id : null, candidates.rows.length ? 'bad_pin' : 'unknown_user', ip);
-    // Same wording whether or not the name exists. From the 3rd wrong try on, say what the limit is.
-    const hint = guard.failuresFor(username, ip) >= 3 ? ' After 5 wrong tries this name is locked for 15 minutes.' : '';
-    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The PIN you entered is incorrect.' + hint });
+    return res.json(failBody());
   }
   guard.clearUser(username);   // a correct PIN clears every wrong-try counter for this name
   guard.recordSuccess(username, ip);
@@ -420,28 +441,38 @@ async function requireAuth(req, res, next) {
 
 // POST /api/change-pin  { currentPin, newPin }  (requireAuth; also the only call allowed while a PIN change is required)
 async function changePin(req, res) {
-  const { currentPin, newPin } = req.body || {};
-  const { assertStrongPin } = require('./src/pin');
-  try { assertStrongPin(newPin); } catch (e) { return res.json({ ok: false, ...e }); }
+  const { currentPin, newPin, newPassword } = req.body || {};
   if (!req.auth.userId) return res.json({ ok: false, code: 'FORBIDDEN', error: 'Not available.' });
-  if (String(newPin) === String(currentPin)) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Choose a PIN different from the current one.' });
   const { verifyPin, hashPinSecure } = require('./src/pinHash');
-  const cur = await query(`SELECT password_hash FROM users WHERE id = $1 AND is_active = TRUE`, [req.auth.userId]);
+  const cur = await query(`SELECT password_hash, is_owner, credential_type FROM users WHERE id = $1 AND is_active = TRUE`, [req.auth.userId]);
+  const me = cur.rows[0];
+  let secret, type;
+  try {
+    if (newPassword !== undefined && newPassword !== null && newPassword !== '') {
+      // Only owners may choose a free password; staff keep 4-6 digit PINs (managers create those for them).
+      if (!me || me.is_owner !== true) return res.json({ ok: false, code: 'FORBIDDEN', error: 'Only the owner can use a password. Staff use a 4-6 digit PIN.' });
+      secret = require('./src/credential').assertPassword(newPassword); type = 'password';
+    } else {
+      if (me && me.credential_type === 'password') return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'This account uses a password. Enter a new password.' });
+      secret = require('./src/pin').assertStrongPin(newPin); type = 'pin';
+    }
+  } catch (e) { return res.json({ ok: false, ...e }); }
+  if (secret === String(currentPin)) return res.json({ ok: false, code: 'VALIDATION_ERROR', error: 'Choose a ' + (type === 'password' ? 'password' : 'PIN') + ' different from the current one.' });
   const ip = require('./src/loginGuard').ipOf(req), gk = 'chg:' + req.auth.userId;
   const guard = require('./src/loginGuard');
   if (guard.blockedFor(gk, ip) > 0) return res.status(429).json({ ok: false, code: 'TOO_MANY_ATTEMPTS', error: 'Too many failed attempts. Try again later.' });
-  if (!cur.rows[0] || !(await verifyPin(currentPin == null ? '' : currentPin, cur.rows[0].password_hash))) {
+  if (!me || !(await verifyPin(currentPin == null ? '' : currentPin, me.password_hash))) {
     guard.recordFailure(gk, ip);
-    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The current PIN you entered is incorrect.' });
+    return res.json({ ok: false, code: 'INVALID_PIN', error: 'The current ' + (me && me.credential_type === 'password' ? 'password' : 'PIN') + ' you entered is incorrect.' });
   }
-  await query(`UPDATE users SET password_hash = $1, must_change_pin = FALSE WHERE id = $2`, [await hashPinSecure(String(newPin)), req.auth.userId]);
+  await query(`UPDATE users SET password_hash = $1, credential_type = $2, must_change_pin = FALSE WHERE id = $3`, [await hashPinSecure(secret), type, req.auth.userId]);
   // Every other signed-in device of this person is signed out; this one stays.
   await query(`DELETE FROM sessions WHERE user_id = $1 AND token <> $2`, [req.auth.userId, req.sessionToken]);
   clearSessionsForUser(req.auth.userId);
   clearSessionCache(req.sessionToken);
-  await query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, 'PIN_CHANGED', 'User changed their PIN', $2, $3, NOW())`,
-    [uuidv4(), req.auth.userId, req.auth.restaurantId]).catch(() => {});
-  res.json({ ok: true });
+  await query(`INSERT INTO logs (id, action, details, user_id, restaurant_id, timestamp) VALUES ($1, $2, $3, $4, $5, NOW())`,
+    [uuidv4(), type === 'password' ? 'PASSWORD_CHANGED' : 'PIN_CHANGED', type === 'password' ? 'Owner set a password' : 'User changed their PIN', req.auth.userId, req.auth.restaurantId]).catch(() => {});
+  res.json({ ok: true, credentialType: type });
 }
 
 module.exports = {

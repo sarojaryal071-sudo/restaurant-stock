@@ -14,7 +14,8 @@ function hideCodeStep() { codeGroupEl.classList.add('hidden'); codeEl.value = ''
 // sidebar, platform admin sign-out, forced sign-out) ends in showLogin(), which puts the whole form back to a clean state.
 let loginInFlight = false;
 let pinTyped = false;                       // the person typed in the PIN field since the screen was last reset
-const STAFF_PIN_DEFAULTS = () => { pinEl.setAttribute('inputmode', 'numeric'); pinEl.maxLength = 6; };
+// Free text for everyone: staff type their 4-6 digit PIN, owners may have a longer password with spaces.
+const STAFF_PIN_DEFAULTS = () => { pinEl.setAttribute('inputmode', 'text'); pinEl.maxLength = 128; };
 function resetLoginForm() {
   loginInFlight = false;
   loginBtn.disabled = false;
@@ -170,8 +171,8 @@ loginBtn.addEventListener('click', async () => {
   if (loginInFlight) return;                // a second click or Enter while a request is running is ignored, not queued
   const username = usernameEl.value.trim();
   if (!username) { authErr.textContent = 'Enter username'; return; }
-  // A PIN is digits: stray spaces (a keyboard's autofill or paste) are removed. A platform admin password may contain spaces inside: only the ends are trimmed.
-  const pin = /^[\d\s]+$/.test(pinEl.value) ? pinEl.value.replace(/\s+/g, '') : pinEl.value.trim();
+  // Sent exactly as typed: owner and admin passwords may contain spaces (the server also tries a digits-only secret without spaces).
+  const pin = pinEl.value;
   if (!pin) { authErr.textContent = 'Enter PIN'; return; }
   authErr.textContent = '';
   loginInFlight = true;
@@ -234,12 +235,11 @@ loginBtn.addEventListener('click', async () => {
 });
 codeEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loginBtn.click(); } });
 
-// Staff PINs are 4-6 digits (numeric keypad); a username without "@" gets a full keyboard and a longer field.
+// The secret field is free text for every kind of account.
 usernameEl.addEventListener('input', () => {
   hideCodeStep();
   const v = usernameEl.value.trim();
-  const staff = !v || v.indexOf('@') !== -1;
-  if (staff) STAFF_PIN_DEFAULTS(); else { pinEl.setAttribute('inputmode', 'text'); pinEl.maxLength = 128; }
+  STAFF_PIN_DEFAULTS();
   if (window.PwEye) window.PwEye.refresh(pinEl);
 });
 

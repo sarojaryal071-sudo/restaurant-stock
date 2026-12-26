@@ -5239,3 +5239,11 @@ body:has(.modal-overlay.open, .ft-sheet-overlay.open, .pin-screen) { overflow: h
 @media (prefers-reduced-motion: reduce) { .team-sheet { transition: none; } }
 /* Fill-height screens never scroll the page, so there is nothing to reserve: no dead strip beside the panels. */
 html:has(body.fill-page) { scrollbar-gutter: auto; }
+
+/* Password strength meter (My account, registration) */
+.acc-meter { height: 6px; max-width: 360px; border-radius: 999px; background: var(--border, rgba(128,128,128,.25)); overflow: hidden; margin: 2px 0 6px; }
+.acc-meter-bar { display: block; height: 100%; width: 0; background: var(--danger, #c0392b); transition: width .2s ease, background-color .2s ease; }
+.acc-meter[data-level="1"] .acc-meter-bar { width: 33%; background: var(--warning, #d9a21b); }
+.acc-meter[data-level="2"] .acc-meter-bar { width: 66%; background: var(--success, #2e9e5b); }
+.acc-meter[data-level="3"] .acc-meter-bar { width: 100%; background: var(--success, #2e9e5b); }
+@media (prefers-reduced-motion: reduce) { .acc-meter-bar { transition: none; } }

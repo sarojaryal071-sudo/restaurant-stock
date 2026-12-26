@@ -22,10 +22,10 @@ const h = (fn) => async (req, res) => {
 };
 
 router.get('/me', h(async (req, res) => {
-  const r = await query(`SELECT u.name, u.username, u.is_owner, u.theme, u.must_change_pin, ro.name AS role_name
+  const r = await query(`SELECT u.name, u.username, u.is_owner, u.theme, u.must_change_pin, u.credential_type, ro.name AS role_name
     FROM users u LEFT JOIN roles ro ON ro.id = u.role_id WHERE u.id = $1 AND u.restaurant_id = $2`, [req.auth.userId, req.auth.restaurantId]);
   const u = r.rows[0]; if (!u) return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Not found.' });
-  res.json({ ok: true, profile: { name: u.name, username: u.username, roleName: u.role_name || (req.auth.role === 'manager' ? 'Manager' : 'Staff'), isOwner: u.is_owner === true, theme: u.theme || null, mustChangePin: u.must_change_pin === true } });
+  res.json({ ok: true, profile: { name: u.name, username: u.username, roleName: u.role_name || (req.auth.role === 'manager' ? 'Manager' : 'Staff'), isOwner: u.is_owner === true, theme: u.theme || null, mustChangePin: u.must_change_pin === true, credentialType: u.credential_type || 'pin' } });
 }));
 
 // Same handler as /api/change-pin (current PIN required, login throttling, other devices signed out), with the stronger PIN rules.

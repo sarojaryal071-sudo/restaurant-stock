@@ -111,6 +111,7 @@ async function accountOpen() {
     const p = r.profile; accState.me = p;
     prof.append(accRow('Name', p.name), accRow('Username', p.username), accRow('Role', p.roleName + (p.isOwner ? ' (Owner)' : '')));
     paintSeg(p.theme || 'device');
+    if (p.isOwner) accOwnerPassword(sec, f, p.credentialType === 'password', devBox);
   }).catch(() => {});
   accountLoadDevices(devBox);
   apiCall('GET', '/account/activity').then(r => {
@@ -133,6 +134,43 @@ async function accountOpen() {
     if (r.isOwner) accBox.appendChild(accRow('Platform support', 'You can contact support (owner only)'));
     r.areas.forEach(a => accBox.appendChild(accRow(a.area, a.abilities.join(', '))));
   }).catch(() => {});
+}
+
+// Owners only: use a free password (10-128 characters, spaces allowed) instead of a PIN. Never forced.
+function accStrength(pw) {
+  const len = [...pw].length; let score = 0;
+  if (len >= 10) score++; if (len >= 14) score++; if (len >= 20) score++;
+  if (/[a-z]/.test(pw) && /[A-Z\d\W]/.test(pw)) score++;
+  if (new Set(pw).size >= 8) score++;
+  if (len < 10) return { level: 0, text: len ? 'Too short: use at least 10 characters.' : '' };
+  return score <= 2 ? { level: 1, text: 'Okay. Longer is stronger: try a short sentence.' } : score === 3 ? { level: 2, text: 'Good.' } : { level: 3, text: 'Strong.' };
+}
+function accOwnerPassword(sec, pinForm, hasPassword, devBox) {
+  const box = accSection(hasPassword ? 'Password' : 'Use a stronger password',
+    hasPassword ? 'You sign in with a password. Choose a new one below (10 to 128 characters, spaces allowed).' : 'Optional. Instead of a 4 to 6 digit PIN you can sign in with a password of 10 to 128 characters. Spaces are allowed, so a short sentence works well.');
+  const f = aEl('form', 'acc-form'); f.setAttribute('novalidate', '');
+  const mk = (id, label, ac) => { const w = aEl('div', 'acc-field'); const l = aEl('label', 'field-label', label); l.htmlFor = id; const i = aEl('input', 'field-input'); i.id = id; i.type = 'password'; i.maxLength = 128; i.autocomplete = ac; i.setAttribute('inputmode', 'text'); w.append(l, i); f.appendChild(w); return i; };
+  const cur = mk('accPwCur', hasPassword ? 'Current password' : 'Current PIN', 'current-password');
+  const n1 = mk('accPwNew', 'New password', 'new-password'), n2 = mk('accPwNew2', 'New password again', 'new-password');
+  const meter = aEl('div', 'acc-meter'); const bar = aEl('span', 'acc-meter-bar'); meter.appendChild(bar);
+  const hint = aEl('div', 'field-help'); hint.setAttribute('aria-live', 'polite');
+  n1.addEventListener('input', () => { const r = accStrength(n1.value); meter.dataset.level = String(r.level); hint.textContent = r.text; });
+  const msg = aEl('div', 'field-help acc-msg'); msg.setAttribute('role', 'alert');
+  const save = aEl('button', 'btn btn-gold', hasPassword ? 'Change password' : 'Use this password'); save.type = 'submit';
+  f.append(meter, hint, msg, save); box.appendChild(f);
+  if (hasPassword) pinForm.parentNode.parentNode.replaceChild(box, pinForm.parentNode); else sec.parentNode.insertBefore(box, sec.nextSibling);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); msg.textContent = ''; msg.classList.remove('ok');
+    if ([...n1.value].length < 10) { msg.textContent = 'Use at least 10 characters.'; return; }
+    if (n1.value !== n2.value) { msg.textContent = 'The two new passwords do not match.'; return; }
+    save.disabled = true;
+    try {
+      const r = await apiCall('POST', '/account/change-pin', { currentPin: cur.value, newPassword: n1.value });
+      if (r && r.ok) { cur.value = n1.value = n2.value = ''; meter.dataset.level = '0'; hint.textContent = ''; msg.classList.add('ok'); msg.textContent = 'Password saved. Use it the next time you sign in. Your other devices were signed out.'; accountLoadDevices(devBox); }
+      else msg.textContent = (r && r.error) || 'Could not save the password.';
+    } catch (x) { msg.textContent = x.message || 'Could not save the password.'; }
+    save.disabled = false;
+  });
 }
 
 async function accountLoadDevices(box) {
