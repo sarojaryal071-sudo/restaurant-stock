@@ -140,6 +140,7 @@ if (process.env.PLATFORM_ADMIN_ENABLED === 'true') {
   app.use('/api/platform-invite', require('./src/platform/invites.public'));
   app.use('/api/platform', require('./src/platform/routes'));
   app.use('/api/support', require('./src/support/routes'));
+  require('./src/platform/onboarding.service').startRetention();   // hourly: delete declined requests past their date (never pending ones)
   app.use('/api/onboarding', require('./src/onboarding/routes').pub);   // public registration (no session)
   app.use('/api/onboarding', require('./src/onboarding/routes').me);    // the applicant's status screen (session + gate allow-list)
 }

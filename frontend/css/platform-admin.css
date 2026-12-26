@@ -822,3 +822,14 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
 #platformRoot .pf-tabs::-webkit-scrollbar { display: none; }
 #platformRoot .pf-tabs button { white-space: nowrap; flex: none; }
 @media (max-width: 767px) { #platformRoot .pf-tabs { gap: 16px; } }
+
+/* Onboarding (registrations) */
+#platformRoot .pf-row-end { margin-left: auto; }
+#platformRoot .pf-ob-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+#platformRoot .pf-ob-h { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 18px 0 6px; font-weight: 700; }
+#platformRoot .pf-ob-thread { display: flex; flex-direction: column; gap: 8px; }
+#platformRoot .pf-ob-msg { padding: 8px 12px; border-radius: 10px; background: var(--surface-inset); max-width: 92%; white-space: pre-wrap; overflow-wrap: anywhere; }
+#platformRoot .pf-ob-msg.us { align-self: flex-end; border: 1px solid var(--line-strong); background: var(--surface); }
+#platformRoot .pf-ob-note { padding: 8px 12px; border-left: 3px solid var(--line-strong); background: var(--surface-inset); border-radius: 6px; margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#platformRoot .pf-ob-tl { list-style: none; margin: 0; padding: 0; }
+#platformRoot .pf-ob-tl li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }

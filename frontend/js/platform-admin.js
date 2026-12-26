@@ -76,6 +76,7 @@
     ['Operate', [
       ['dashboard', 'Home', '<path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/>', 'dashboard.view'],
       ['restaurants', 'Restaurants', '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M5 3v6M9 3v6"/><path d="M17 21V3c-2 2-3 5-3 8h3"/>', 'restaurants.view'],
+      ['onboarding', 'Onboarding', '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>', 'restaurants.view'],
       ['communication', 'Messages', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', 'messages.use']]],
     ['Monitor', [
       ['health', 'Health', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', 'health.view'],
@@ -294,7 +295,7 @@
     return { key: keyOf, scan, attach, render, serverFoot, relayout: () => live.forEach(render) };
   })();
   // Pages whose main data card fills the content area on desktop (no inner scrollbar for a few rows).
-  const fillPage = () => (page === 'restaurants' && !lastArg) || page === 'health' || page === 'errors' || page === 'audit' || page === 'communication' || (page === 'settings' && setTab === 'team');
+  const fillPage = () => (page === 'restaurants' && !lastArg) || page === 'onboarding' || page === 'health' || page === 'errors' || page === 'audit' || page === 'communication' || (page === 'settings' && setTab === 'team');
   function layoutFill() {
     const m = main(); if (!m) return;
     m.querySelectorAll('.pf-fillbox, .pf-fillcard, .pf-fillgrid').forEach(e => e.classList.remove('pf-fillbox', 'pf-fillcard', 'pf-fillgrid'));
@@ -423,7 +424,7 @@
   // icon from a raw path string (nav) or from the ICON table
   function ic1(path) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; }
 
-  const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, settings: renderSettings, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
+  const PAGES = { finance: renderFinance, dashboard: renderDashboard, restaurants: renderRestaurants, onboarding: renderOnboarding, settings: renderSettings, communication: renderCommunication, health: renderHealth, errors: renderErrors, audit: renderAudit };
   // Screen change = new page, new item on the same page (restaurant, conversation) or a tab switch: start at the top and put focus on the title.
   // A refresh, a filter or a modal closing calls go() with the same page/arg and no tab flag, so it keeps the scroll position.
   let lastArg, forceTop = false;
@@ -444,7 +445,7 @@
     Ov.close(false);
     page = p;
     if (p !== 'communication') leaveLive();
-    refreshBadge();
+    refreshBadge(); refreshOnbBadge();
     root().querySelectorAll('[data-p]').forEach(b => b.classList.toggle('active', b.dataset.p === p));
     const mb = document.getElementById('pfMore'); if (mb) mb.classList.toggle('active', moreKeys.includes(p));
     setCrumbs(p === 'dashboard' ? [['Home', 'dashboard'], ['Dashboard']] : [['Home', 'dashboard'], [(NAV.find(n => n[0] === p) || [0, p])[1]]]);
@@ -809,6 +810,146 @@
     wireDots(main());
   }
 
+  // ---------------- Onboarding: public registrations waiting for review ----------------
+  const OB_LABEL = { new: 'New', info_requested: 'Info requested', approved: 'Approved', declined: 'Declined' };
+  const OB_KIND = { new: 'low', info_requested: 'muted', approved: 'good', declined: 'zero' };
+  const obPill = (st) => pill(OB_LABEL[st] || st, OB_KIND[st] || 'muted');
+  const OB_EVENT = { submitted: 'Request submitted', replied: 'Applicant replied', info_requested: 'More information requested', approved: 'Approved', declined: 'Declined', note_added: 'Private note added' };
+  let obFilt = { status: '', search: '' };
+  async function refreshOnbBadge() {
+    if (!has('restaurants.view')) return;
+    try {
+      const r = await pf('GET', '/onboarding/summary'), n = r.counts.needsAction;
+      root().querySelectorAll('[data-p="onboarding"]').forEach(b => {
+        let badge = b.querySelector('.pf-badge');
+        if (n > 0) { if (!badge) { badge = document.createElement('span'); badge.className = 'pf-badge'; b.appendChild(badge); } badge.textContent = n > 99 ? '99+' : String(n); badge.setAttribute('aria-label', n + ' waiting for review'); }
+        else if (badge) badge.remove();
+      });
+      const mb = document.getElementById('pfMore'); if (mb && moreKeys.includes('onboarding') && n > 0) mb.classList.add('has-dot');
+    } catch (e) { /* badge is optional */ }
+  }
+  async function renderOnboarding() {
+    const qs = new URLSearchParams(); if (obFilt.search) qs.set('search', obFilt.search); if (obFilt.status) qs.set('status', obFilt.status);
+    const d = await pf('GET', '/onboarding?' + qs), list = d.requests, c = d.counts, mg = has('restaurants.manage');
+    const reload = () => { refreshOnbBadge(); go('onboarding'); };
+    const waiting = (r) => r.status === 'new' || r.status === 'info_requested';
+    const menu = (r) => `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.venueName)}">&#8943;</button>
+      <div class="pf-menu" hidden role="menu"><button type="button" data-act="view" data-id="${r.id}">View details</button>${mg ? `
+        ${waiting(r) ? `<button type="button" data-act="ask" data-id="${r.id}">Ask for more information</button><button type="button" data-act="approve" data-id="${r.id}">Approve</button><button type="button" class="pf-menu-danger" data-act="decline" data-id="${r.id}">Decline</button>` : ''}
+        <button type="button" data-act="note" data-id="${r.id}">Add note</button>
+        ${r.status === 'declined' ? `<button type="button" class="pf-menu-danger" data-act="delete" data-id="${r.id}" data-name="${esc(r.venueName)}">Delete</button>` : ''}` : ''}</div></span>`;
+    const place = (r) => [r.city, r.country].filter(Boolean).join(', ');
+    const rows = list.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0"><td class="pf-name">${esc(r.fullName)}<small>${esc(r.email)}</small></td><td class="pf-name">${esc(r.venueName)}<small>${esc(place(r))}</small></td>
+      <td class="pf-t-hide-md">${esc(r.posSystem || '-')}</td><td>${obPill(r.status)}</td><td>${esc(rel(r.createdAt))}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
+    const chip = (v, label, n) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${obFilt.status === v}">${esc(label)}${n != null ? ` <span class="pf-faint">${n}</span>` : ''}</button>`;
+    const filtered = obFilt.search || obFilt.status;
+    main().innerHTML = pagehead('Onboarding', 'People who asked for access', mg ? `<button class="btn btn-ghost btn-small" id="pfObClean" type="button">Delete expired now</button>` : '') + `
+      <div class="pf-toolbar">
+        <div class="pf-searchbox">${ic('search')}<input class="field-input" id="pfSearch" type="search" placeholder="Search name, email, venue..." aria-label="Search requests" value="${esc(obFilt.search)}" autocomplete="off"></div>
+        <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('new', 'New', c.new)}${chip('info_requested', 'Info requested', c.infoRequested)}${chip('approved', 'Approved', c.approved)}${chip('declined', 'Declined', c.declined)}</div>
+      </div>
+      ${list.length ? `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table"><thead><tr><th scope="col">Applicant</th><th scope="col">Venue</th><th scope="col" class="pf-t-hide-md">POS</th><th scope="col">Status</th><th scope="col">Submitted</th><th scope="col"><span class="pf-sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <div class="pf-list pf-only-phone">${list.map(r => `<div class="pf-row" data-id="${r.id}" role="button" tabindex="0"><div class="pf-row-top"><strong>${esc(r.venueName)}</strong>${obPill(r.status)}<span class="pf-row-end">${menu(r)}</span></div>
+          <div class="pf-muted">${esc(r.fullName)} - ${esc(r.email)}</div><div class="pf-muted">${esc(place(r) || '')}${r.posSystem ? ' - ' + esc(r.posSystem) : ''} - ${esc(rel(r.createdAt))}</div></div>`).join('')}</div>`
+        : emptyBox(filtered ? 'No requests match.' : 'No registrations yet.', filtered ? 'Clear the search or choose All.' : 'When someone requests access it shows up here.')}`;
+    const s = document.getElementById('pfSearch'); let timer = null;
+    s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { obFilt.search = s.value.trim(); go('onboarding'); }, 350); });
+    main().querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { obFilt.status = b.dataset.st; go('onboarding'); }));
+    rowClicks(main(), '[data-id]:not([data-act])', (r) => openOnbDetail(r.dataset.id, reload));
+    wireKebabs(main());
+    main().querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+      const a = b.dataset.act, id = b.dataset.id; closePops();
+      if (a === 'view') openOnbDetail(id, reload);
+      else if (a === 'delete') openConfirm('Delete this request?', `The request from <b>${esc(b.dataset.name)}</b>, its sign-in and its data are removed for good.`,
+        async () => { try { await pf('DELETE', '/onboarding/' + id); toast('Request deleted.'); } catch (e) { toast(e.message, true); } reload(); }, 'Delete');
+      else onbAction(a, id, reload);
+    }));
+    const cl = document.getElementById('pfObClean');
+    if (cl) cl.addEventListener('click', () => openConfirm('Delete expired requests?', 'Declined requests older than their 90-day retention are removed for good. Requests that are waiting are never deleted.',
+      async () => { try { const r = await pf('POST', '/onboarding/cleanup', {}); toast(r.deleted ? r.deleted + ' expired request' + (r.deleted === 1 ? '' : 's') + ' deleted.' : 'Nothing has expired.'); } catch (e) { toast(e.message, true); } reload(); }, 'Delete expired'));
+  }
+  async function onbAction(a, id, reload) {
+    let d; try { d = (await pf('GET', '/onboarding/' + id)).request; } catch (e) { toast(e.message, true); return; }
+    if (a === 'ask') openOnbText('Ask for more information', 'Your question', 'The applicant sees it after signing in and can reply.', 'Send question', 'ask', d, reload);
+    else if (a === 'note') openOnbText('Add a private note', 'Note', 'Only platform admins see notes. The applicant never does.', 'Save note', 'note', d, reload);
+    else if (a === 'approve') openOnbApprove(d, reload);
+    else if (a === 'decline') openOnbDecline(d, reload);
+  }
+  function openOnbText(title, label, help, okLabel, path, d, reload) {
+    const m = modal(title, `<p class="pf-muted"><b>${esc(d.venueName)}</b> - ${esc(d.fullName)}</p>
+      <label class="field-label" for="obT">${esc(label)}</label><textarea class="field-input" id="obT" rows="4" maxlength="${path === 'note' ? 2000 : 1000}"></textarea><div class="field-help">${esc(help)}</div>`,
+      `<button class="btn btn-ghost" id="obC" type="button">Cancel</button><button class="btn btn-gold" id="obOk" type="button">${esc(okLabel)}</button>`, { guard: true });
+    m.q('#obC').addEventListener('click', m.close);
+    m.q('#obOk').addEventListener('click', async () => {
+      const text = m.q('#obT').value.trim(); if (!text) { m.err('Write something first.'); return; }
+      m.q('#obOk').disabled = true;
+      try { await pf('POST', `/onboarding/${d.id}/${path}`, { text }); m.done(); toast(path === 'ask' ? 'Question sent.' : 'Note saved.'); reload(); }
+      catch (e) { m.err(e.message); m.q('#obOk').disabled = false; }
+    });
+  }
+  function openOnbApprove(d, reload) {
+    const opts = (d.countries || []).map(c => `<option value="${esc(c.code)}" data-tz="${esc(c.timezone)}"${c.code === d.country ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    const m = modal('Approve this registration?', `
+      <p class="pf-muted">The restaurant becomes a trial restaurant and the applicant stays its owner. They keep the login they chose; no credentials are created or shown here.</p>
+      <label class="field-label" for="apName">Restaurant name</label><input class="field-input" id="apName" maxlength="80" value="${esc(d.venueName)}" autocomplete="off">
+      <label class="field-label" for="apCountry">Country</label><select class="field-select" id="apCountry">${opts}</select>
+      <label class="field-label" for="apTz">Timezone</label><input class="field-input" id="apTz" value="${esc(d.timezone || '')}" autocomplete="off">
+      <div class="pf-kv"><span class="wait-sub">Status after approval</span><span>${pill('trial', 'low')}</span></div>`,
+      `<button class="btn btn-ghost" id="apC" type="button">Cancel</button><button class="btn btn-gold" id="apOk" type="button">Approve</button>`, { guard: true });
+    m.q('#apC').addEventListener('click', m.close);
+    m.q('#apCountry').addEventListener('change', (e) => { const o = e.target.selectedOptions[0]; if (o && o.dataset.tz) m.q('#apTz').value = o.dataset.tz; });
+    m.q('#apOk').addEventListener('click', async () => {
+      m.q('#apOk').disabled = true;
+      try {
+        const r = await pf('POST', `/onboarding/${d.id}/approve`, { name: m.q('#apName').value, country: m.q('#apCountry').value, timezone: m.q('#apTz').value });
+        m.done(); await loadNames(); reload();
+        const c = modal('Approved', `<p><b>${esc(r.name)}</b> is now a trial restaurant.</p><p class="pf-muted">${esc(d.fullName)} can use the app the next time they open it or reload; they do not need a new login.</p>`,
+          '<button class="btn btn-ghost" id="cdClose" type="button">Close</button><button class="btn btn-gold" id="cdOpen" type="button">Open restaurant</button>');
+        c.q('#cdClose').addEventListener('click', c.close); c.q('#cdOpen').addEventListener('click', () => { c.done(); go('restaurants', r.restaurantId); });
+      } catch (e) { m.err(e.message); m.q('#apOk').disabled = false; }
+    });
+  }
+  function openOnbDecline(d, reload) {
+    const m = modal('Decline this registration?', `<p class="pf-muted"><b>${esc(d.venueName)}</b> - ${esc(d.fullName)}. The request and sign-in are deleted automatically after 90 days; the applicant sees that date.</p>
+      <label class="field-label" for="dcR">Internal reason (never shown to the applicant)</label><textarea class="field-input" id="dcR" rows="3" maxlength="1000"></textarea>
+      <label class="field-label" for="dcM">Message to the applicant (optional)</label><textarea class="field-input" id="dcM" rows="3" maxlength="1000"></textarea>`,
+      `<button class="btn btn-ghost" id="dcC" type="button">Cancel</button><button class="btn btn-danger" id="dcOk" type="button">Decline</button>`, { guard: true });
+    m.q('#dcC').addEventListener('click', m.close);
+    m.q('#dcOk').addEventListener('click', async () => {
+      if (!m.q('#dcR').value.trim()) { m.err('Write the internal reason.'); return; }
+      m.q('#dcOk').disabled = true;
+      try { await pf('POST', `/onboarding/${d.id}/decline`, { reason: m.q('#dcR').value, message: m.q('#dcM').value }); m.done(); toast('Registration declined.'); reload(); }
+      catch (e) { m.err(e.message); m.q('#dcOk').disabled = false; }
+    });
+  }
+  async function openOnbDetail(id, reload) {
+    let d; try { d = (await pf('GET', '/onboarding/' + id)).request; } catch (e) { toast(e.message, true); return; }
+    const mg = has('restaurants.manage'), waitingNow = d.status === 'new' || d.status === 'info_requested';
+    const kv = (k, v) => v == null || v === '' ? '' : `<div class="pf-kv"><span class="wait-sub">${esc(k)}</span><span>${esc(v)}</span></div>`;
+    const cname = ((d.countries || []).find(c => c.code === d.country) || {}).name || d.country;
+    const thread = d.messages.length ? `<div class="pf-ob-thread">${d.messages.map(x => `<div class="pf-ob-msg ${x.from === 'admin' ? 'us' : 'them'}"><div class="pf-muted">${esc(x.from === 'admin' ? (x.author || 'Us') : 'Applicant')} - ${esc(when(x.at))}</div><div>${esc(x.body)}</div></div>`).join('')}</div>` : '<div class="pf-muted">No messages yet.</div>';
+    const notes = d.notes.length ? d.notes.map(n => `<div class="pf-ob-note"><div class="pf-muted">${esc(n.author || 'Admin')} - ${esc(when(n.at))}</div><div>${esc(n.body)}</div></div>`).join('') : '<div class="pf-muted">No notes.</div>';
+    const m = modal(d.venueName, `<div class="pf-ob-head">${obPill(d.status)}<span class="pf-muted">Submitted ${esc(when(d.createdAt))}</span></div>
+      <h3 class="pf-ob-h">Applicant</h3>${kv('Name', d.fullName)}${kv('Email', d.email)}${kv('Username', d.username)}<div class="pf-kv"><span class="wait-sub">Password</span><span class="pf-muted">Chosen by the applicant, never visible</span></div>
+      <h3 class="pf-ob-h">Venue</h3>${kv('Name', d.venueName)}${kv('Country', cname)}${kv('City', d.city)}${kv('POS system', d.posSystem)}${kv('Type', d.venueType)}${kv('Business ID', d.businessId)}${kv('Staff', d.staffCount)}${kv('Terms accepted', d.termsAcceptedAt ? when(d.termsAcceptedAt) : '')}
+      ${d.applicantNote ? `<h3 class="pf-ob-h">Their note</h3><div class="pf-ob-msg them">${esc(d.applicantNote)}</div>` : ''}
+      <h3 class="pf-ob-h">Conversation</h3>${thread}
+      ${d.status === 'declined' ? `<h3 class="pf-ob-h">Decision</h3>${kv('Internal reason', d.declineReason)}${kv('Message to applicant', d.declineMessage)}${kv('Deleted on', d.deleteAfter ? date(d.deleteAfter) : '')}` : ''}
+      <h3 class="pf-ob-h">History</h3><ul class="pf-ob-tl">${d.timeline.map(e => `<li><span>${esc(OB_EVENT[e.kind] || e.kind)}${e.actor && e.actor !== 'applicant' ? ' by ' + esc(e.actor) : ''}</span><span class="pf-muted">${esc(when(e.at))}</span></li>`).join('')}</ul>
+      <h3 class="pf-ob-h">Private notes</h3>${notes}`,
+      `<button class="btn btn-ghost" id="dtC" type="button">Close</button>${mg ? `<button class="btn btn-ghost" id="dtN" type="button">Add note</button>${waitingNow ? '<button class="btn btn-ghost" id="dtA" type="button">Ask</button><button class="btn btn-danger" id="dtD" type="button">Decline</button><button class="btn btn-gold" id="dtOk" type="button">Approve</button>' : ''}` : ''}`, { wide: true });
+    m.q('#dtC').addEventListener('click', m.close);
+    const chain = (fn) => () => { m.done(); fn(); };
+    if (mg) {
+      m.q('#dtN').addEventListener('click', chain(() => openOnbText('Add a private note', 'Note', 'Only platform admins see notes. The applicant never does.', 'Save note', 'note', d, reload)));
+      if (waitingNow) {
+        m.q('#dtA').addEventListener('click', chain(() => openOnbText('Ask for more information', 'Your question', 'The applicant sees it after signing in and can reply.', 'Send question', 'ask', d, reload)));
+        m.q('#dtD').addEventListener('click', chain(() => openOnbDecline(d, reload)));
+        m.q('#dtOk').addEventListener('click', chain(() => openOnbApprove(d, reload)));
+      }
+    }
+  }
+
   const AUDIT_LABEL = {
     FEE_CHANGED: 'Monthly fee changed', INVOICES_GENERATED: 'Invoices generated', INVOICE_PAID: 'Invoice marked paid', INVOICE_VOIDED: 'Invoice voided', INVOICE_NOTE_CHANGED: 'Invoice note changed',
     EXPENSE_CREATED: 'Expense added', EXPENSE_UPDATED: 'Expense changed', EXPENSE_DELETED: 'Expense deleted',
@@ -817,6 +958,8 @@
     COUNTRY_PRESET_DELETED: 'Country preset deleted', SUPPORT_TICKET_UPDATED: 'Conversation updated', ANNOUNCEMENT_CREATED: 'Announcement published',
     ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted',
     ADMIN_INVITED: 'Admin invited', ADMIN_INVITE_REISSUED: 'Invite re-issued', ADMIN_INVITE_CANCELLED: 'Invite cancelled', ADMIN_INVITE_ACCEPTED: 'Invite accepted',
+    ONBOARDING_APPROVED: 'Registration approved', ONBOARDING_DECLINED: 'Registration declined', ONBOARDING_INFO_REQUESTED: 'More information requested', ONBOARDING_NOTE_ADDED: 'Registration note added',
+    ONBOARDING_DELETED: 'Registration deleted', ONBOARDING_CLEANUP: 'Expired registrations deleted',
     ADMIN_ROLE_CHANGED: 'Admin role changed', ADMIN_DISABLED: 'Admin disabled', ADMIN_ENABLED: 'Admin enabled', ADMIN_PASSWORD_CHANGED: 'Password changed', ADMIN_2FA_ENABLED: 'Two-factor turned on', ADMIN_2FA_DISABLED: 'Two-factor turned off', ADMIN_2FA_RESET: 'Two-factor reset by an admin', ADMIN_2FA_RECOVERY_USED: 'Recovery code used', ADMIN_2FA_RECOVERY_REGENERATED: 'Recovery codes replaced'
   };
   const auditLabel = (c) => AUDIT_LABEL[c] || String(c || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
@@ -1025,6 +1168,7 @@
     no_activity: () => 'No activity yet',
     never_counted: () => 'Stock has never been counted',
     stale_count: (n) => 'No stock count for ' + n + ' days',
+    onboarding: (n) => n + (n === 1 ? ' registration is' : ' registrations are') + ' waiting for review',
     awaiting_reply: (n) => n + (n === 1 ? ' conversation is' : ' conversations are') + ' waiting for your reply'
   };
   const delta = (now, prev, unit) => {
@@ -1075,7 +1219,7 @@
     PfCharts.mount(document.getElementById('pfActChart'), (w) => PfCharts.area({ labels: ser.labels, series: [{ name: 'Imports', values: ser.imports }, { name: 'Counts', values: ser.counts }], height: 210 }, w));
     PfCharts.mount(document.getElementById('pfErrChart'), (w) => PfCharts.bars({ labels: last(ser.labels, 7), values: last(ser.errors, 7), valueWord: 'error', title: 'Errors per day', cls: 'pf-bar-err', height: 170 }, w));
     document.querySelectorAll('#pfPeriod button').forEach(b => b.addEventListener('click', () => { dashDays = Number(b.dataset.v); go('dashboard'); }));
-    const openAttn = (b) => { if (b.dataset.attn === 'awaiting_reply') { cf.restaurantId = b.dataset.r; cf.status = 'active'; commTab = 'conversations'; go('communication'); } else go('restaurants', b.dataset.r); };
+    const openAttn = (b) => { if (b.dataset.attn === 'onboarding') { obFilt.status = 'new'; go('onboarding'); } else if (b.dataset.attn === 'awaiting_reply') { cf.restaurantId = b.dataset.r; cf.status = 'active'; commTab = 'conversations'; go('communication'); } else go('restaurants', b.dataset.r); };
     const wireAttn = () => main().querySelectorAll('[data-attn]').forEach(b => b.addEventListener('click', () => openAttn(b)));
     wireAttn();
     const all = document.getElementById('pfAttnAll'); if (all) all.addEventListener('click', () => { document.getElementById('pfAttn').innerHTML = items.map(attnRow).join(''); all.remove(); wireAttn(); });

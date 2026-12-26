@@ -467,6 +467,10 @@
   "count": 1,
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
+ "frontend/js/platform-admin.js :: opts": {
+  "count": 1,
+  "reason": "Reviewed: country <option> list; every code, name and timezone goes through esc()."
+ },
  "frontend/js/platform-admin.js :: path": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
@@ -488,7 +492,7 @@
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
  },
  "frontend/js/platform-admin.js :: rows": {
-  "count": 4,
+  "count": 5,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
  },
  "frontend/js/platform-admin.js :: sm.outstandingCount ? sm.outstandingCount + ' open, none overdue' : 'nothing open'": {

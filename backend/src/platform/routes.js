@@ -15,6 +15,8 @@ const { limited } = require('./rateLimit');
 const { requirePermission: need, listFor } = require('./permissions');
 const tf = require('./twofactor.service');
 
+const onb = require('./onboarding.service');
+
 const router = express.Router();
 
 // All platform routes need a platform session. Restaurant tokens never validate here.
@@ -33,6 +35,41 @@ const A = (req) => ({ id: req.platform.id, username: req.platform.username });
 router.get('/me', need('account.self'), h(async (req, res) => res.json({ ok: true, admin: { username: req.platform.username, role: req.platform.role, permissions: listFor(req.platform.role), twoFactor: await tf.status(req.platform.id) } })));
 router.post('/logout', need('account.self'), (req, res, next) => { hub.disconnectToken(req.platform.token); next(); }, logout);
 router.use((req, res, next) => { hub.bump(req.platform.token); next(); });
+
+// ---- Onboarding (public registrations awaiting review). Read: restaurants.view; every action: restaurants.manage. Audit entries carry ids and names only, never message text.
+router.get('/onboarding', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, ...(await onb.list(req.query)) })));
+router.get('/onboarding/summary', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, counts: await onb.counts() })));
+router.get('/onboarding/:id', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, request: await onb.detail(req.params.id) })));
+router.post('/onboarding/cleanup', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.cleanupExpired();
+  await audit(A(req), 'ONBOARDING_CLEANUP', null, { deleted: r.deleted }, req.platform.ip);
+  res.json({ ok: true, ...r });
+}));
+router.post('/onboarding/:id/ask', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.askInfo(req.params.id, req.body && req.body.text, A(req));
+  await audit(A(req), 'ONBOARDING_INFO_REQUESTED', { id: r.restaurantId, name: r.name }, { requestId: r.id }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/onboarding/:id/approve', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.approve(req.params.id, req.body || {}, A(req));
+  await audit(A(req), 'ONBOARDING_APPROVED', { id: r.restaurantId, name: r.name }, { requestId: r.id, country: r.country, timezone: r.timezone, edited: r.changed }, req.platform.ip);
+  res.json({ ok: true, restaurantId: r.restaurantId, name: r.name, status: 'trial' });
+}));
+router.post('/onboarding/:id/decline', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.decline(req.params.id, req.body || {}, A(req));
+  await audit(A(req), 'ONBOARDING_DECLINED', { id: r.restaurantId, name: r.name }, { requestId: r.id }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.post('/onboarding/:id/note', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.addNote(req.params.id, req.body && req.body.text, A(req));
+  await audit(A(req), 'ONBOARDING_NOTE_ADDED', { id: r.restaurantId, name: r.name }, { requestId: r.id }, req.platform.ip);
+  res.json({ ok: true });
+}));
+router.delete('/onboarding/:id', need('restaurants.manage'), h(async (req, res) => {
+  const r = await onb.remove(req.params.id);
+  await audit(A(req), 'ONBOARDING_DELETED', { id: null, name: r.name }, { requestId: r.id }, req.platform.ip);
+  res.json({ ok: true });
+}));
 
 router.get('/restaurants', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, restaurants: await svc.list(req.query) })));
 router.get('/restaurants/:id', need('restaurants.view'), h(async (req, res) => res.json({ ok: true, restaurant: await svc.detail(req.params.id) })));

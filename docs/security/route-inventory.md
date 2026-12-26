@@ -31,6 +31,15 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | POST | `/api/platform-invite/accept` | none (public) | none | refused | refused | n/a |
 | GET | `/api/platform/me` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/logout` | platform session | platform:account.self | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/onboarding` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/onboarding/summary` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/onboarding/:id` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/onboarding/cleanup` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/onboarding/:id/ask` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/onboarding/:id/approve` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/onboarding/:id/decline` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/onboarding/:id/note` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| DELETE | `/api/platform/onboarding/:id` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/restaurants` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
 | GET | `/api/platform/restaurants/:id` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |

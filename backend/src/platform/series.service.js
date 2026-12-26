@@ -83,7 +83,7 @@ async function dashboardExtras() {
 // Structured "needs attention" rows. Restaurant rows come from health.evaluate (the SAME rules as the dots);
 // "awaiting reply" is an open conversation whose last message is from the restaurant.
 async function attention() {
-  const names = new Map((await query(`SELECT id, COALESCE(display_name, name) AS name FROM restaurants`)).rows.map(r => [r.id, r.name]));
+  const names = new Map((await query(`SELECT id, COALESCE(display_name, name) AS name FROM restaurants WHERE status NOT IN ('pending','declined')`)).rows.map(r => [r.id, r.name]));
   const metrics = await health.metricsFor(null);
   const WANT = ['errors', 'unmatched', 'silent', 'no_activity', 'never_counted', 'stale_count'];
   const items = [];
@@ -95,6 +95,8 @@ async function attention() {
       WHERE status NOT IN ('resolved','closed') AND last_restaurant_message_at IS NOT NULL
         AND (last_admin_message_at IS NULL OR last_admin_message_at < last_restaurant_message_at) GROUP BY restaurant_id`);
   aw.rows.forEach(r => items.push({ type: 'awaiting_reply', severity: 'info', restaurantId: r.restaurant_id, restaurantName: names.get(r.restaurant_id), count: r.n }));
+  const ob = await query(`SELECT COUNT(*)::int AS n FROM onboarding_requests WHERE status = 'new'`);
+  if (ob.rows[0].n) items.push({ type: 'onboarding', severity: 'amber', restaurantId: null, restaurantName: 'Onboarding', count: ob.rows[0].n });
   const rank = { red: 0, amber: 1, info: 2 };
   return items.sort((a, b) => rank[a.severity] - rank[b.severity] || String(a.restaurantName).localeCompare(String(b.restaurantName)));
 }
