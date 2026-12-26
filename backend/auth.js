@@ -110,6 +110,7 @@ async function createSession(userId, restaurantId, userAgent) {
      VALUES ($1, $2, $3, $4, NOW(), $5, NOW(), $6)`,
     [uuidv4(), userId, restaurantId, token, expiresAt, userAgent === undefined ? null : require('./src/account/device').label(userAgent)]
   );
+  query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [userId]).catch(() => {});   // a timestamp only: feeds the inactivity flag
   return token;
 }
 

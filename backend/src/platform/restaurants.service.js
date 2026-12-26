@@ -19,13 +19,25 @@ const LIST_SQL = `
     (SELECT COUNT(*)::int FROM users u WHERE u.restaurant_id = r.id AND u.is_deleted = FALSE) AS users,
     (SELECT COUNT(*)::int FROM items i WHERE i.restaurant_id = r.id AND i.is_deleted = FALSE) AS items,
     (SELECT MAX(si.created_at) FROM sales_imports si WHERE si.restaurant_id = r.id) AS last_import,
-    (SELECT MAX(a.created_at) FROM inventory_adjustments a WHERE a.restaurant_id = r.id) AS last_count
+    (SELECT MAX(a.created_at) FROM inventory_adjustments a WHERE a.restaurant_id = r.id) AS last_count,
+    GREATEST((SELECT MAX(u.last_login_at) FROM users u WHERE u.restaurant_id = r.id), (SELECT MAX(s.last_activity_at) FROM sessions s WHERE s.restaurant_id = r.id)) AS last_login
   FROM restaurants r`;
+
+// Inactivity: no login, stock count or import for this many days (timestamps only; nothing is suspended or deleted automatically).
+const INACTIVE_DAYS = 60;
+const DAY_MS = 86400000;
+function activityOf(r) {
+  const t = [r.last_login, r.last_count, r.last_import].filter(Boolean).map((x) => new Date(x).getTime());
+  const lastSeen = t.length ? new Date(Math.max(...t)) : null;
+  const since = lastSeen || new Date(r.created_at);            // never active: counted from the day it was created
+  const days = Math.floor((Date.now() - since.getTime()) / DAY_MS);
+  return { lastSeen, inactiveDays: days, inactive: ['active', 'trial'].includes(r.status) && days >= INACTIVE_DAYS };
+}
 
 const shape = (r) => ({
   id: r.id, name: r.name, displayName: r.display_name || r.name, code: r.restaurant_code, country: r.country, timezone: r.timezone,
   status: r.status, createdAt: r.created_at, lastActivity: r.last_activity, users: r.users, items: r.items,
-  lastImport: r.last_import, lastCount: r.last_count, dot: 'green', reason: ''
+  lastImport: r.last_import, lastCount: r.last_count, lastLogin: r.last_login, ...(() => { const a = activityOf(r); return { lastSeen: a.lastSeen, inactiveDays: a.inactiveDays, inactive: a.inactive, inactiveAfterDays: INACTIVE_DAYS }; })(), dot: 'green', reason: ''
 });
 const withDot = (o, m) => { const e = health.evaluate(m); o.dot = e.dot; o.reason = e.reasons[0]; o.reasons = e.reasons; return o; };
 
@@ -180,6 +192,39 @@ async function suspend(id) {
   require('../support/hub').disconnectRestaurant(row.id);
   return { restaurant: row, endedSessions: ended.rowCount };
 }
+// Several at once, one transaction-free pass each so one bad id never blocks the rest. Only restaurants that are live (not already suspended).
+async function suspendMany(ids) {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].slice(0, 100);
+  if (!list.length) fail('VALIDATION_ERROR', 'Select at least one restaurant.');
+  const done = [];
+  for (const id of list) {
+    const row = await getRow(id).catch(() => null);
+    if (!row || row.status === 'suspended') continue;
+    const r = await suspend(row.id);
+    done.push({ id: row.id, name: row.name, endedSessions: r.endedSessions });
+  }
+  return done;
+}
+
+// Deleting is for suspended restaurants only. The dialog shows counts, never contents.
+async function deletePreview(id) {
+  const row = await getRow(id);
+  if (!row) fail('NOT_FOUND', 'Restaurant not found.');
+  const counts = await require('./restaurantPurge').countsFor(query, row.id);
+  return { id: row.id, name: row.name, status: row.status, canDelete: row.status === 'suspended', counts };
+}
+async function deleteRestaurant(id, confirmName) {
+  const row = await getRow(id);
+  if (!row) fail('NOT_FOUND', 'Restaurant not found.');
+  if (row.status !== 'suspended') fail('NOT_ALLOWED', 'Suspend the restaurant first. Only a suspended restaurant can be deleted.');
+  if (String(confirmName == null ? '' : confirmName) !== row.name) fail('CONFIRM_MISMATCH', 'Type the restaurant name exactly as shown to confirm.');
+  const counts = await require('./restaurantPurge').countsFor(query, row.id);
+  const { purge } = require('./restaurantPurge');
+  await transaction((tx) => purge(tx, row.id));              // every delete is scoped by this restaurant_id; the whole thing is one transaction
+  auth.clearAllAuthCaches();
+  require('../support/hub').disconnectRestaurant(row.id);
+  return { id: row.id, name: row.name, counts };
+}
 async function reactivate(id) {
   const row = await getRow(id);
   if (!row) fail('NOT_FOUND', 'Restaurant not found.');
@@ -282,4 +327,4 @@ async function auditList(q = {}) {
   return { rows: r.rows, actions: actions.rows.map(x => x.action) };
 }
 
-module.exports = { slug, uniqueCode, validTz, clean, list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, managersOf, transferOwnership, listPresets, savePreset, deletePreset, auditList, getRow, shape };
+module.exports = { INACTIVE_DAYS, suspendMany, deletePreview, deleteRestaurant, slug, uniqueCode, validTz, clean, list, detail, create, update, suspend, reactivate, resetOwnerPin, unlockOwner, managersOf, transferOwnership, listPresets, savePreset, deletePreset, auditList, getRow, shape };

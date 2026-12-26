@@ -833,3 +833,12 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
 #platformRoot .pf-ob-note { padding: 8px 12px; border-left: 3px solid var(--line-strong); background: var(--surface-inset); border-radius: 6px; margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #platformRoot .pf-ob-tl { list-style: none; margin: 0; padding: 0; }
 #platformRoot .pf-ob-tl li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+
+/* Inactivity flag, bulk suspend, permanent delete */
+#platformRoot .pf-statuscell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#platformRoot .pf-inact-note { margin: 0 0 10px; }
+#platformRoot .pf-bulkbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 12px; }
+#platformRoot .pf-bulkall { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+#platformRoot .pf-check { width: 44px; }
+#platformRoot .pf-pick, #platformRoot .pf-bulkall input { width: 20px; height: 20px; accent-color: var(--gold); }
+#platformRoot .pf-confirm-list { margin: 8px 0 12px; padding-left: 20px; }

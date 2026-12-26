@@ -84,6 +84,17 @@ router.patch('/restaurants/:id', need('restaurants.manage'), h(async (req, res) 
   await audit(A(req), 'RESTAURANT_UPDATED', { id: after.id, name: after.name }, { fields: Object.keys(req.body || {}).filter(k => k !== 'token') }, req.platform.ip);
   res.json({ ok: true, restaurant: after });
 }));
+router.post('/restaurants/bulk-suspend', need('restaurants.manage'), h(async (req, res) => {
+  const done = await svc.suspendMany(req.body && req.body.ids);
+  for (const d of done) await audit(A(req), 'RESTAURANT_SUSPENDED', { id: d.id, name: d.name }, { endedSessions: d.endedSessions, bulk: true, reason: 'inactive' }, req.platform.ip);
+  res.json({ ok: true, suspended: done.length });
+}));
+router.get('/restaurants/:id/delete-preview', need('restaurants.delete'), h(async (req, res) => res.json({ ok: true, preview: await svc.deletePreview(req.params.id) })));
+router.delete('/restaurants/:id', need('restaurants.delete'), h(async (req, res) => {
+  const r = await svc.deleteRestaurant(req.params.id, req.body && req.body.confirmName);
+  await audit(A(req), 'RESTAURANT_DELETED', { id: r.id, name: r.name }, null, req.platform.ip);   // id and name only; the counts shown in the dialog are not stored
+  res.json({ ok: true });
+}));
 router.post('/restaurants/:id/suspend', need('restaurants.manage'), h(async (req, res) => {
   const r = await svc.suspend(req.params.id);
   await audit(A(req), 'RESTAURANT_SUSPENDED', { id: r.restaurant.id, name: r.restaurant.name }, { endedSessions: r.endedSessions }, req.platform.ip);

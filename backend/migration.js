@@ -897,6 +897,10 @@ async function runMigrations() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
+    // Deleting a restaurant keeps its billing history: the name is stored as plain text and the link is released (restaurant_deletion).
+    await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;`);   // inactivity flag (timestamps only)
+    await tx(`ALTER TABLE platform_invoices ADD COLUMN IF NOT EXISTS restaurant_name TEXT;`);
+    await tx(`ALTER TABLE platform_invoices ALTER COLUMN restaurant_id DROP NOT NULL;`);
     await tx(`CREATE UNIQUE INDEX IF NOT EXISTS platform_invoices_period_uq ON platform_invoices (restaurant_id, period) WHERE status <> 'void';`);
     await tx(`CREATE INDEX IF NOT EXISTS platform_invoices_status_idx ON platform_invoices (status, due_on);`);
     await tx(`

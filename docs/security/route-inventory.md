@@ -44,6 +44,9 @@ Columns: **No token** = result of a request without a session; **Zero-switch use
 | GET | `/api/platform/restaurants/:id` | platform session | platform:restaurants.view | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
 | PATCH | `/api/platform/restaurants/:id` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| POST | `/api/platform/restaurants/bulk-suspend` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
+| GET | `/api/platform/restaurants/:id/delete-preview` | platform session | platform:restaurants.delete | refused (401) | n/a | refused (401) |
+| DELETE | `/api/platform/restaurants/:id` | platform session | platform:restaurants.delete | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants/:id/suspend` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants/:id/reactivate` | platform session | platform:restaurants.manage | refused (401) | n/a | refused (401) |
 | POST | `/api/platform/restaurants/:id/reset-owner-pin` | platform session | platform:restaurants.support | refused (401) | n/a | refused (401) |

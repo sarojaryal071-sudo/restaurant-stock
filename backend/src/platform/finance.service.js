@@ -140,7 +140,7 @@ const shapeInv = (r) => ({
   id: r.id, restaurantId: r.restaurant_id, restaurant: r.restaurant, invoiceNo: r.invoice_no, period: r.period, currency: r.currency,
   amountCents: r.amount_cents, status: r.status === 'issued' && r.overdue ? 'overdue' : r.status, issuedOn: r.issued_on, dueOn: r.due_on, paidOn: r.paid_on, note: r.note
 });
-const INV_COLS = `i.id, i.restaurant_id, COALESCE(r.display_name, r.name) AS restaurant, i.invoice_no, i.period, i.currency, i.amount_cents, i.status,
+const INV_COLS = `i.id, i.restaurant_id, COALESCE(r.display_name, r.name, i.restaurant_name) AS restaurant, i.invoice_no, i.period, i.currency, i.amount_cents, i.status,
   i.issued_on::text AS issued_on, i.due_on::text AS due_on, i.paid_on::text AS paid_on, i.note, (i.status = 'issued' AND i.due_on < ${TODAY}) AS overdue`;
 
 async function restaurantsTable(monthParam, basisParam) {
@@ -198,13 +198,13 @@ async function listInvoices(q) {
   const page = Math.max(parseInt(q.page, 10) || 1, 1);
   const W = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = await query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(i.amount_cents),0)::bigint AS sum FROM platform_invoices i ${W}`, params);
-  const rows = await query(`SELECT ${INV_COLS} FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id ${W}
-     ORDER BY i.period DESC, lower(COALESCE(r.display_name, r.name)), i.invoice_no LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params);
+  const rows = await query(`SELECT ${INV_COLS} FROM platform_invoices i LEFT JOIN restaurants r ON r.id = i.restaurant_id ${W}
+     ORDER BY i.period DESC, lower(COALESCE(r.display_name, r.name, i.restaurant_name, '')), i.invoice_no LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params);
   return { currency: CURRENCY, page, pageSize, total: total.rows[0].n, totalCents: N(total.rows[0].sum), invoices: rows.rows.map(shapeInv) };
 }
 
 async function getInvoice(id) {
-  const r = await query(`SELECT ${INV_COLS} FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id WHERE i.id = $1`, [id]).catch(() => ({ rows: [] }));
+  const r = await query(`SELECT ${INV_COLS} FROM platform_invoices i LEFT JOIN restaurants r ON r.id = i.restaurant_id WHERE i.id = $1`, [id]).catch(() => ({ rows: [] }));
   if (!r.rows[0]) fail('NOT_FOUND', 'Invoice not found.');
   return shapeInv(r.rows[0]);
 }
@@ -343,12 +343,12 @@ async function overview(monthParam, basisParam) {
     trend(12, ym, basis),
     query(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE monthly_fee_cents > 0)::int AS fees_set, (SELECT COUNT(*)::int FROM restaurants WHERE monthly_fee_cents IS NOT NULL) AS any_fee FROM restaurants WHERE status = 'active'`),
     query(`SELECT (${TODAY} - MIN(due_on))::int AS days FROM platform_invoices WHERE status = 'issued' AND due_on < ${TODAY}`),
-    query(`SELECT COALESCE(r.display_name, r.name) AS name, SUM(i.amount_cents)::bigint AS c
-           FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id
+    query(`SELECT COALESCE(r.display_name, r.name, i.restaurant_name) AS name, SUM(i.amount_cents)::bigint AS c
+           FROM platform_invoices i LEFT JOIN restaurants r ON r.id = i.restaurant_id
            WHERE i.status = 'paid' AND i.paid_on >= ($1::date - interval '11 months') AND i.paid_on < ($1::date + interval '1 month')
            GROUP BY i.restaurant_id, 1 ORDER BY c DESC, 1 ASC`, [ym + '-01']),
-    query(`SELECT i.id, i.invoice_no, i.amount_cents, COALESCE(r.display_name, r.name) AS restaurant, (${TODAY} - i.due_on)::int AS days
-           FROM platform_invoices i JOIN restaurants r ON r.id = i.restaurant_id
+    query(`SELECT i.id, i.invoice_no, i.amount_cents, COALESCE(r.display_name, r.name, i.restaurant_name) AS restaurant, (${TODAY} - i.due_on)::int AS days
+           FROM platform_invoices i LEFT JOIN restaurants r ON r.id = i.restaurant_id
            WHERE i.status = 'issued' AND i.due_on < ${TODAY} ORDER BY i.due_on ASC, i.amount_cents DESC, i.id ASC LIMIT 5`),
     query(`SELECT description, category, amount_cents, recurring, spent_on::text AS spent_on, end_on::text AS end_on FROM platform_expenses WHERE recurring <> 'none'`),
     query(`SELECT ${TODAY}::text AS d`)

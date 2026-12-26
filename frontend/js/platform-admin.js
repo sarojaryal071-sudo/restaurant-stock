@@ -763,17 +763,22 @@
 
   async function renderRestaurants(id) {
     if (id) return renderDetail(id);
-    const qs = new URLSearchParams(); if (filt.search) qs.set('search', filt.search); if (filt.status) qs.set('status', filt.status);
-    const d = await pf('GET', '/restaurants?' + qs), list = d.restaurants;
+    const qs = new URLSearchParams(); if (filt.search) qs.set('search', filt.search); if (filt.status && filt.status !== 'inactive') qs.set('status', filt.status);
+    const d = await pf('GET', '/restaurants?' + qs), all = d.restaurants, nInactive = all.filter(r => r.inactive).length;
+    const list = filt.status === 'inactive' ? all.filter(r => r.inactive) : all, bulk = filt.status === 'inactive' && has('restaurants.manage') && list.length > 0;
+    const days = (all[0] && all[0].inactiveAfterDays) || 60;
     const n = { green: 0, amber: 0, red: 0 }; list.forEach(r => { n[r.dot] = (n[r.dot] || 0) + 1; });
     const reload = () => go('restaurants');
     const countryCell = (r) => r.country ? esc(r.country) : !has('restaurants.manage') ? '<span class="pf-faint">No country</span>' : `<button class="pf-link" type="button" data-edit="${r.id}">Set country</button>`;
     const menu = (r) => `<span class="pf-menu-wrap"><button class="pf-kebab" type="button" aria-haspopup="true" aria-label="Actions for ${esc(r.displayName)}">&#8943;</button>
       <div class="pf-menu" hidden role="menu"><button type="button" data-act="open" data-id="${r.id}">Open</button>${has('restaurants.manage') ? `<button type="button" data-act="edit" data-id="${r.id}">Edit profile</button>
         ${r.status === 'suspended' ? `<button type="button" data-act="reactivate" data-id="${r.id}">Reactivate</button>` : `<button type="button" class="pf-menu-danger" data-act="suspend" data-id="${r.id}" data-name="${esc(r.displayName)}">Suspend</button>`}` : ''}
-        ${has('restaurants.support') ? `<button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button>` : ''}</div></span>`;
+        ${has('restaurants.support') ? `<button type="button" data-act="reset" data-id="${r.id}">Reset owner PIN</button><button type="button" data-act="unlock" data-id="${r.id}">Unlock owner login</button>` : ''}
+        ${r.status === 'suspended' && has('restaurants.delete') ? `<button type="button" class="pf-menu-danger" data-act="purge" data-id="${r.id}" data-name="${esc(r.name)}">Delete permanently</button>` : ''}</div></span>`;
+    const inactChip = (r) => r.inactive ? `<span class="pf-pill pf-pill-low" title="No login, count or import for ${esc(r.inactiveDays)} days">Inactive</span>` : '';
+    const pick = (r) => bulk ? `<td class="pf-check"><input type="checkbox" class="pf-pick" data-pick="${r.id}" aria-label="Select ${esc(r.displayName)}"></td>` : '';
     const rows = list.map(r => `<tr class="pf-tr" data-id="${r.id}" tabindex="0">
-        <td>${dot(r.dot, r.reason)}</td><td class="pf-name">${esc(r.displayName)}<small>${countryCell(r)}</small></td><td>${statusPill(r.status)}</td>
+        ${pick(r)}<td>${dot(r.dot, r.reason)}</td><td class="pf-name">${esc(r.displayName)}<small>${countryCell(r)}</small></td><td><span class="pf-statuscell">${statusPill(r.status)}${inactChip(r)}</span></td>
         <td>${esc(rel(r.lastActivity))}</td><td class="pf-num">${esc(r.users)}</td><td class="pf-num">${esc(r.items)}</td><td class="pf-t-hide-md">${esc(r.lastImport ? when(r.lastImport) : 'never')}</td><td class="pf-t-hide-md">${esc(r.lastCount ? when(r.lastCount) : 'never')}</td>
         <td class="pf-t-hide-md">${PfCharts.spark(r.activity, { w: 96, h: 28, label: 'Imports and counts per day, last 14 days' })}</td><td class="pf-num">${menu(r)}</td></tr>`).join('');
     const chip = (v, label) => `<button class="pf-chip" type="button" data-st="${v}" aria-pressed="${filt.status === v}">${esc(label)}</button>`;
@@ -781,14 +786,16 @@
         (has('restaurants.manage') ? '<button class="btn btn-gold btn-small" id="pfNew" type="button">+ New restaurant</button>' : '') ) + `
       <div class="pf-toolbar">
         <div class="pf-searchbox">${ic('search')}<input class="field-input" id="pfSearch" type="search" placeholder="Search restaurants..." aria-label="Search restaurants" value="${esc(filt.search)}" autocomplete="off"></div>
-        <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('active', 'Active')}${chip('trial', 'Trial')}${chip('suspended', 'Suspended')}</div>
+        <div class="pf-chips" role="group" aria-label="Status">${chip('', 'All')}${chip('active', 'Active')}${chip('trial', 'Trial')}${chip('suspended', 'Suspended')}${chip('inactive', 'Inactive' + (nInactive ? ' ' + nInactive : ''))}</div>
       </div>
+      ${filt.status === 'inactive' ? `<p class="pf-muted pf-inact-note">No login, stock count or import for ${esc(days)} days or more. Nothing is suspended or deleted automatically.</p>` : ''}
+      ${bulk ? `<div class="pf-bulkbar"><label class="pf-bulkall"><input type="checkbox" id="pfPickAll"> Select all</label><span class="pf-muted" id="pfPickN" aria-live="polite">0 selected</span><button class="btn btn-ghost btn-small" id="pfBulkSuspend" type="button" disabled>Suspend selected</button></div>` : ''}
       <p class="pf-summary" aria-live="polite"><b>${list.length} restaurant${list.length === 1 ? '' : 's'}</b>${list.length ? ` <span class="pf-faint">-</span> <span class="pf-up">${n.green} healthy</span> <span class="pf-faint">-</span> <span class="pf-down">${n.amber} needs attention</span> <span class="pf-faint">-</span> <span class="pf-risk">${n.red} at risk</span>` : ''}</p>
-      ${list.length ? `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table pf-health"><thead><tr><th scope="col">Health</th><th scope="col">Restaurant</th><th scope="col">Status</th><th scope="col">Last activity</th><th scope="col" class="pf-num">Users</th><th scope="col" class="pf-num">Items</th><th scope="col" class="pf-t-hide-md">Last import</th><th scope="col" class="pf-t-hide-md">Last count</th><th scope="col" class="pf-t-hide-md">Activity (14d)</th><th scope="col"><span class="pf-sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${list.length ? `<div class="pf-tablecard pf-only-desktop"><div class="pf-table-wrap"><table class="pf-table pf-health"><thead><tr>${bulk ? '<th scope="col"><span class="pf-sr">Select</span></th>' : ''}<th scope="col">Health</th><th scope="col">Restaurant</th><th scope="col">Status</th><th scope="col">Last activity</th><th scope="col" class="pf-num">Users</th><th scope="col" class="pf-num">Items</th><th scope="col" class="pf-t-hide-md">Last import</th><th scope="col" class="pf-t-hide-md">Last count</th><th scope="col" class="pf-t-hide-md">Activity (14d)</th><th scope="col"><span class="pf-sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="pf-tablefoot">Showing ${list.length} of ${list.length} restaurant${list.length === 1 ? '' : 's'}</div></div>` : ''}
       <div class="pf-list pf-only-phone">${list.map(r => `
         <div class="pf-row pf-dotwrap" data-id="${r.id}" role="button" tabindex="0">
-          <div class="pf-row-top">${dotBtn(r.dot, r.reasons)}<strong>${esc(r.displayName)}</strong>${statusPill(r.status)}</div>
+          <div class="pf-row-top">${bulk ? `<input type="checkbox" class="pf-pick" data-pick="${r.id}" aria-label="Select ${esc(r.displayName)}">` : ''}${dotBtn(r.dot, r.reasons)}<strong>${esc(r.displayName)}</strong>${statusPill(r.status)}${inactChip(r)}</div>
           <div class="pf-muted">${esc([r.country, r.timezone].filter(Boolean).join(' - ') || 'No country set')}</div>
           <div class="pf-muted">Last activity ${esc(rel(r.lastActivity))} - ${esc(r.users)} users - ${esc(r.items)} items</div>
           <div class="pf-muted">Last import ${esc(date(r.lastImport))} - last count ${esc(date(r.lastCount))}</div>
@@ -805,9 +812,40 @@
     main().querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.act, rid = b.dataset.id; closePops();
       if (a === 'open') go('restaurants', rid); else if (a === 'edit') actEdit(rid, reload); else if (a === 'suspend') actSuspend(rid, b.dataset.name, reload);
-      else if (a === 'reactivate') actReactivate(rid, reload); else if (a === 'reset') actReset(rid); else if (a === 'unlock') actUnlock(rid, reload);
+      else if (a === 'purge') openPurge(rid, b.dataset.name, reload); else if (a === 'reactivate') actReactivate(rid, reload); else if (a === 'reset') actReset(rid); else if (a === 'unlock') actUnlock(rid, reload);
     }));
     wireDots(main());
+    if (bulk) {
+      const picks = () => [...main().querySelectorAll('input.pf-pick')];
+      const sync = () => { const sel = picks().filter(c => c.checked).map(c => c.dataset.pick); const uniq = [...new Set(sel)];
+        document.getElementById('pfPickN').textContent = uniq.length + ' selected'; document.getElementById('pfBulkSuspend').disabled = !uniq.length; return uniq; };
+      main().querySelectorAll('input.pf-pick').forEach(c => { c.addEventListener('click', (e) => e.stopPropagation()); c.addEventListener('change', () => { picks().filter(x => x.dataset.pick === c.dataset.pick).forEach(x => { x.checked = c.checked; }); sync(); }); });
+      document.getElementById('pfPickAll').addEventListener('change', (e) => { picks().forEach(c => { c.checked = e.target.checked; }); sync(); });
+      document.getElementById('pfBulkSuspend').addEventListener('click', () => {
+        const ids = sync(), names = list.filter(r => ids.includes(r.id)).map(r => r.displayName);
+        openConfirm('Suspend ' + ids.length + ' restaurant' + (ids.length === 1 ? '' : 's') + '?',
+          `<p>Everyone signed in to these restaurants is signed out and cannot sign in until you reactivate them. Nothing is deleted.</p><ul class="pf-confirm-list">${names.slice(0, 12).map(x => '<li>' + esc(x) + '</li>').join('')}</ul>${names.length > 12 ? '<p class="pf-muted">and ' + esc(names.length - 12) + ' more</p>' : ''}`,
+          async () => { try { const r = await pf('POST', '/restaurants/bulk-suspend', { ids }); toast(r.suspended + ' restaurant' + (r.suspended === 1 ? '' : 's') + ' suspended.'); } catch (e) { toast(e.message, true); } reload(); }, 'Suspend');
+      });
+    }
+  }
+  // Permanent delete: suspended only, super admin only. The dialog shows COUNTS and asks for the exact name.
+  async function openPurge(id, name, reload) {
+    let pv; try { pv = (await pf('GET', `/restaurants/${id}/delete-preview`)).preview; } catch (e) { toast(e.message, true); return; }
+    const c = pv.counts, line = (n, w) => `<li><b>${esc(n)}</b> ${esc(w)}</li>`;
+    const m = modal('Delete ' + pv.name + ' permanently?', `
+      <p>This removes the restaurant and everything in it for good. It cannot be undone. Billing records stay, with the restaurant name as plain text.</p>
+      <ul class="pf-confirm-list">${line(c.users, 'users')}${line(c.products, 'products')}${line(c.countRecords, 'count records')}${line(c.salesRows, 'sales rows')}</ul>
+      <label class="field-label" for="pgName">Type the restaurant name <b>${esc(pv.name)}</b> to confirm</label>
+      <input class="field-input" id="pgName" autocomplete="off" autocapitalize="off" spellcheck="false">`,
+      '<button class="btn btn-ghost" id="pgC" type="button">Cancel</button><button class="btn btn-danger" id="pgOk" type="button" disabled>Delete permanently</button>');
+    m.q('#pgC').addEventListener('click', m.close);
+    m.q('#pgName').addEventListener('input', (e) => { m.q('#pgOk').disabled = e.target.value !== pv.name; });
+    m.q('#pgOk').addEventListener('click', async () => {
+      m.q('#pgOk').disabled = true;
+      try { await pf('DELETE', '/restaurants/' + id, { confirmName: m.q('#pgName').value }); m.done(); await loadNames(); toast('Restaurant deleted.'); reload(); }
+      catch (e) { m.err(e.message); m.q('#pgOk').disabled = false; }
+    });
   }
 
   // ---------------- Onboarding: public registrations waiting for review ----------------
@@ -958,6 +996,7 @@
     COUNTRY_PRESET_DELETED: 'Country preset deleted', SUPPORT_TICKET_UPDATED: 'Conversation updated', ANNOUNCEMENT_CREATED: 'Announcement published',
     ANNOUNCEMENT_UPDATED: 'Announcement changed', ANNOUNCEMENT_DELETED: 'Announcement deleted',
     ADMIN_INVITED: 'Admin invited', ADMIN_INVITE_REISSUED: 'Invite re-issued', ADMIN_INVITE_CANCELLED: 'Invite cancelled', ADMIN_INVITE_ACCEPTED: 'Invite accepted',
+    RESTAURANT_DELETED: 'Restaurant deleted',
     ONBOARDING_APPROVED: 'Registration approved', ONBOARDING_DECLINED: 'Registration declined', ONBOARDING_INFO_REQUESTED: 'More information requested', ONBOARDING_NOTE_ADDED: 'Registration note added',
     ONBOARDING_DELETED: 'Registration deleted', ONBOARDING_CLEANUP: 'Expired registrations deleted',
     ADMIN_ROLE_CHANGED: 'Admin role changed', ADMIN_DISABLED: 'Admin disabled', ADMIN_ENABLED: 'Admin enabled', ADMIN_PASSWORD_CHANGED: 'Password changed', ADMIN_2FA_ENABLED: 'Two-factor turned on', ADMIN_2FA_DISABLED: 'Two-factor turned off', ADMIN_2FA_RESET: 'Two-factor reset by an admin', ADMIN_2FA_RECOVERY_USED: 'Recovery code used', ADMIN_2FA_RECOVERY_REGENERATED: 'Recovery codes replaced'
@@ -978,7 +1017,7 @@
     const toolbar = `${has('restaurants.manage') ? `<button class="btn pf-btn-ghost btn-small" id="pfEdit" type="button">${ic('pencil')}Edit profile</button>` : ''}
       ${has('restaurants.support') ? `<button class="btn pf-btn-ghost btn-small" id="pfReset" type="button">${ic('lock')}Reset owner PIN</button>` : ''}
       ${has('restaurants.support') && locked ? `<button class="btn pf-btn-ghost btn-small" id="pfUnlock" type="button">Unlock owner login</button>` : ''}
-      ${!has('restaurants.manage') ? '' : d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
+      ${!has('restaurants.manage') ? '' : d.status === 'suspended' ? '<button class="btn btn-gold btn-small" id="pfReact" type="button">Reactivate</button>' + (has('restaurants.delete') ? '<button class="btn pf-btn-danger btn-small" id="pfPurge" type="button">Delete permanently</button>' : '') : `<button class="btn pf-btn-danger btn-small" id="pfSuspend" type="button">${ic('pause')}Suspend</button>`}`;
     const profile = card('Profile', `${kv('Country', d.country)}${kv('Timezone', d.timezone)}${kv('Currency', d.currency)}${kv('POS', d.posType)}${kv('Code', d.code)}${kv('Created', date(d.createdAt))}<div class="pf-kv pf-ownline"><span>Ownership</span><span>${esc(d.owner ? d.owner.roleLabel + ' (owner)' : '-')}${has('restaurants.transfer') ? ' <button class="pf-link" id="pfTransfer" type="button">Transfer ownership</button>' : ''}</span></div>${kv('Owner login', d.owner ? d.owner.username + (d.owner.active ? ' (on)' : ' (off)') : 'none')}
       <div class="pf-kv" style="display:block;"><span class="pf-muted">Internal note</span><div class="pf-note">${d.internalNote ? esc(d.internalNote) : '<i class="pf-faint">No note available.</i>'}</div></div>`,
       has('restaurants.manage') ? '<button class="pf-link" id="pfEdit2" type="button">Edit</button>' : '');
@@ -1007,6 +1046,7 @@
     const sus = document.getElementById('pfSuspend'), rea = document.getElementById('pfReact'), unl = document.getElementById('pfUnlock');
     if (sus) sus.addEventListener('click', () => actSuspend(id, title, reload));
     if (rea) rea.addEventListener('click', () => actReactivate(id, reload));
+    const pg = document.getElementById('pfPurge'); if (pg) pg.addEventListener('click', () => openPurge(id, title, () => go('restaurants')));
     if (unl) unl.addEventListener('click', () => actUnlock(id, reload));
     const rs0 = document.getElementById('pfReset'); if (rs0) rs0.addEventListener('click', () => actReset(id));
     const tr0 = document.getElementById('pfTransfer'); if (tr0) tr0.addEventListener('click', () => actTransfer(id, reload));
@@ -1168,6 +1208,7 @@
     no_activity: () => 'No activity yet',
     never_counted: () => 'Stock has never been counted',
     stale_count: (n) => 'No stock count for ' + n + ' days',
+    inactive: (n) => n + (n === 1 ? ' restaurant has' : ' restaurants have') + ' been inactive for 60 days or more',
     onboarding: (n) => n + (n === 1 ? ' registration is' : ' registrations are') + ' waiting for review',
     awaiting_reply: (n) => n + (n === 1 ? ' conversation is' : ' conversations are') + ' waiting for your reply'
   };
@@ -1219,7 +1260,7 @@
     PfCharts.mount(document.getElementById('pfActChart'), (w) => PfCharts.area({ labels: ser.labels, series: [{ name: 'Imports', values: ser.imports }, { name: 'Counts', values: ser.counts }], height: 210 }, w));
     PfCharts.mount(document.getElementById('pfErrChart'), (w) => PfCharts.bars({ labels: last(ser.labels, 7), values: last(ser.errors, 7), valueWord: 'error', title: 'Errors per day', cls: 'pf-bar-err', height: 170 }, w));
     document.querySelectorAll('#pfPeriod button').forEach(b => b.addEventListener('click', () => { dashDays = Number(b.dataset.v); go('dashboard'); }));
-    const openAttn = (b) => { if (b.dataset.attn === 'onboarding') { obFilt.status = 'new'; go('onboarding'); } else if (b.dataset.attn === 'awaiting_reply') { cf.restaurantId = b.dataset.r; cf.status = 'active'; commTab = 'conversations'; go('communication'); } else go('restaurants', b.dataset.r); };
+    const openAttn = (b) => { if (b.dataset.attn === 'inactive') { filt.status = 'inactive'; go('restaurants'); } else if (b.dataset.attn === 'onboarding') { obFilt.status = 'new'; go('onboarding'); } else if (b.dataset.attn === 'awaiting_reply') { cf.restaurantId = b.dataset.r; cf.status = 'active'; commTab = 'conversations'; go('communication'); } else go('restaurants', b.dataset.r); };
     const wireAttn = () => main().querySelectorAll('[data-attn]').forEach(b => b.addEventListener('click', () => openAttn(b)));
     wireAttn();
     const all = document.getElementById('pfAttnAll'); if (all) all.addEventListener('click', () => { document.getElementById('pfAttn').innerHTML = items.map(attnRow).join(''); all.remove(); wireAttn(); });

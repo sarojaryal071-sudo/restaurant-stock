@@ -331,6 +331,10 @@
   "count": 2,
   "reason": "CSS class name, constant enum, date or id computed in this file from constants (reviewed)"
  },
+ "frontend/js/platform-admin.js :: days": {
+  "count": 1,
+  "reason": "Reviewed: a number or constant (day count), not text."
+ },
  "frontend/js/platform-admin.js :: errTotal": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
@@ -410,6 +414,22 @@
  "frontend/js/platform-admin.js :: last(r)": {
   "count": 1,
   "reason": "HTML fragment or text built in this file from escaped parts, numbers and constants; callers pass escaped/numeric/constant values (reviewed)"
+ },
+ "frontend/js/platform-admin.js :: line(c.countRecords, 'count records')": {
+  "count": 1,
+  "reason": "Reviewed: count rendered by the local line() helper, which escapes its arguments."
+ },
+ "frontend/js/platform-admin.js :: line(c.products, 'products')": {
+  "count": 1,
+  "reason": "Reviewed: count rendered by the local line() helper, which escapes its arguments."
+ },
+ "frontend/js/platform-admin.js :: line(c.salesRows, 'sales rows')": {
+  "count": 1,
+  "reason": "Reviewed: count rendered by the local line() helper, which escapes its arguments."
+ },
+ "frontend/js/platform-admin.js :: line(c.users, 'users')": {
+  "count": 1,
+  "reason": "Reviewed: count rendered by the local line() helper, which escapes its arguments."
  },
  "frontend/js/platform-admin.js :: n.amber": {
   "count": 1,

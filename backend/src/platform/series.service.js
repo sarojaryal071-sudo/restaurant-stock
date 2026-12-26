@@ -95,6 +95,10 @@ async function attention() {
       WHERE status NOT IN ('resolved','closed') AND last_restaurant_message_at IS NOT NULL
         AND (last_admin_message_at IS NULL OR last_admin_message_at < last_restaurant_message_at) GROUP BY restaurant_id`);
   aw.rows.forEach(r => items.push({ type: 'awaiting_reply', severity: 'info', restaurantId: r.restaurant_id, restaurantName: names.get(r.restaurant_id), count: r.n }));
+  const ina = await query(`SELECT COUNT(*)::int AS n FROM restaurants r WHERE r.status IN ('active','trial')
+    AND GREATEST(COALESCE((SELECT MAX(u.last_login_at) FROM users u WHERE u.restaurant_id = r.id), 'epoch'), COALESCE((SELECT MAX(s.last_activity_at) FROM sessions s WHERE s.restaurant_id = r.id), 'epoch'), COALESCE((SELECT MAX(a.created_at) FROM inventory_adjustments a WHERE a.restaurant_id = r.id), 'epoch'),
+      COALESCE((SELECT MAX(si.created_at) FROM sales_imports si WHERE si.restaurant_id = r.id), 'epoch'), r.created_at) < NOW() - make_interval(days => $1)`, [require('./restaurants.service').INACTIVE_DAYS]);
+  if (ina.rows[0].n) items.push({ type: 'inactive', severity: 'info', restaurantId: null, restaurantName: 'Inactive', count: ina.rows[0].n });
   const ob = await query(`SELECT COUNT(*)::int AS n FROM onboarding_requests WHERE status = 'new'`);
   if (ob.rows[0].n) items.push({ type: 'onboarding', severity: 'amber', restaurantId: null, restaurantName: 'Onboarding', count: ob.rows[0].n });
   const rank = { red: 0, amber: 1, info: 2 };
