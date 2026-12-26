@@ -5,5 +5,5 @@ window.LP_CONFIG = {
   SIGNUP_URL: '',                 // empty for now; later e.g. '/signup'. While empty, "Start free trial" opens an email to CONTACT_EMAIL
   SIGNIN_URL: '/app',
   CONTACT_EMAIL: 'hello@example.com', // PLACEHOLDER - replace with the real address before launch
-  CANONICAL_ORIGIN: 'https://stockcounter.example' // PLACEHOLDER - replace with the real domain before launch
+  CANONICAL_ORIGIN: 'https://restaurant-stock-azure.vercel.app' // the public origin; change it with: node scripts/set-origin.js https://yourdomain.com
 };

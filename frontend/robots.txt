@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /app
 
-Sitemap: https://stockcounter.example/sitemap.xml
+Sitemap: https://restaurant-stock-azure.vercel.app/sitemap.xml

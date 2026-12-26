@@ -38,10 +38,18 @@ The app also sets `sc_returning=1` on load as an extra hint. New visitors and se
 
 * `SIGNUP_URL`: empty for now. When set (for example `/signup`) every "Start free trial" button goes there. While empty, the buttons open an email to `CONTACT_EMAIL` with the subject "Early access request"; if that is empty too, they scroll to Pricing.
 * `CONTACT_EMAIL`: **placeholder `hello@example.com`, replace it.** Used by the trial buttons, the footer Contact link and the legal pages. The HTML also contains the same placeholder as the no-JavaScript fallback: search for `hello@example.com` in `index.html`, `privacy.html`, `terms.html`.
-* `CANONICAL_ORIGIN`: **placeholder `https://stockcounter.example`, replace it with the real domain**, then run `node scripts/stamp-assets.js`. That copies the domain into the canonical link, Open Graph/Twitter tags, `sitemap.xml` and `robots.txt`.
+* `CANONICAL_ORIGIN`: the public origin, currently `https://restaurant-stock-azure.vercel.app`. Never edit it by hand: see "Moving to a custom domain" below.
 * `SIGNIN_URL` (`/app`), `PRODUCT_NAME`.
 
 Run `node scripts/stamp-assets.js` before every frontend commit (it also adds `?v=hash` cache-busting to the css/js files of the app and the landing pages).
+
+## Moving to a custom domain
+
+1. Run `node scripts/set-origin.js https://mydomain.com` (https, no path, no trailing slash). It rewrites the origin in `lp/config.js` (`CANONICAL_ORIGIN`), `index.html` (canonical, `og:url`, `og:image`, `twitter:image`), `privacy.html`, `terms.html`, `sitemap.xml`, `robots.txt` and `.well-known/security.txt`. Running it twice is harmless.
+2. Run `node scripts/check-origin.js` (CI runs it too) and `node scripts/stamp-assets.js`, then commit and push.
+3. Re-scrape the link in the Facebook Sharing Debugger (https://developers.facebook.com/tools/debug/) so Messenger and Facebook drop the cached preview of the old domain.
+
+`scripts/check-origin.js` fails if any static file uses an origin different from `CANONICAL_ORIGIN`, if a canonical/og/sitemap/robots URL contains "example", or if `og-image.png` is missing or not 1200x630.
 
 ## Removing the Draft banner and `noindex` (Privacy and Terms)
 

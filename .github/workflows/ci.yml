@@ -47,6 +47,8 @@ jobs:
         working-directory: backend
       - name: Frontend HTML-injection guard
         run: node scripts/check-innerhtml.js
+      - name: Landing origin check (no placeholder domain, og:image 1200x630)
+        run: node scripts/check-origin.js
 
   audit:
     name: npm audit (fails on high or critical)

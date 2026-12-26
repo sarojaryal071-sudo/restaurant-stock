@@ -37,7 +37,7 @@ test('SEC-G1 no inline scripts, inline event handlers or javascript: URLs in any
     assert.strictEqual(inline.length, 0, f + ' has an inline script');
     assert.ok(!/\son[a-z]+\s*=\s*["']/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, '')), f + ' has an inline event handler');
     assert.ok(!/javascript:/i.test(html), f + ' has a javascript: URL');
-    const ext = [...html.matchAll(/(?:src|href)=["'](https?:)?\/\/([^"'/]+)/gi)].map((m) => m[2]).filter((h) => !/^stockcounter\.example$/.test(h));
+    const ext = [...html.matchAll(/(?:src|href)=["'](https?:)?\/\/([^"'/]+)/gi)].map((m) => m[2]).filter((h) => !/^restaurant-stock-azure\.vercel\.app$/.test(h));
     assert.deepStrictEqual(ext, [], f + ' loads from a third party: ' + ext.join(','));
   }
   for (const f of ['css/styles.css', 'css/platform-admin.css', 'lp/css/landing.css']) {
