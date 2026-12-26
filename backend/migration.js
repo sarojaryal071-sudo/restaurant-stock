@@ -952,6 +952,14 @@ async function runMigrations() {
     `);
     // Finland is seeded WITHOUT VAT values (filled in from the admin UI).
     await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format) VALUES ('FI', 'Finland', 'Europe/Helsinki', 'EUR', 'dmy') ON CONFLICT (code) DO NOTHING;`);
+    // Every ISO 3166 country (migration "countries_international"): name, default zone and currency from the reviewed data file.
+    // ON CONFLICT DO NOTHING: Finland and any country an admin already edited stay exactly as they are. VAT rates stay empty:
+    // owners enter their own tax rates in Settings.
+    {
+      const countries = require('./src/data/countries').list;
+      await tx(`INSERT INTO country_presets (code, name, timezone, currency, date_format)
+                SELECT c->>'code', c->>'name', c->>'timezone', c->>'currency', 'auto' FROM jsonb_array_elements($1::jsonb) AS c ON CONFLICT (code) DO NOTHING`, [JSON.stringify(countries)]);
+    }
     await tx(`ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pin BOOLEAN NOT NULL DEFAULT FALSE;`);
 
     // ---- Platform error log (5xx only; filled by src/platform/errors.js, purged after 30 days)

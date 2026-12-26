@@ -19,8 +19,12 @@ const GENERIC_DUP = 'We could not accept this request with these details. If you
 
 const slug = rest.slug;
 async function countries() {
-  const r = await query(`SELECT code, name FROM country_presets ORDER BY name`);
-  return r.rows.map((x) => ({ code: x.code, name: x.name }));
+  const r = await query(`SELECT code, name, currency, timezone FROM country_presets ORDER BY lower(name), code`);
+  const { zonesOf } = require('../data/countries');
+  return r.rows.map((x) => {
+    const zones = zonesOf(x.code);
+    return { code: x.code, name: x.name, currency: x.currency || null, timezone: x.timezone, zones: zones.length ? (zones.includes(x.timezone) ? zones : [x.timezone, ...zones]) : [x.timezone] };
+  });
 }
 async function suggestUsername(fullName, venueName) {
   const first = slug(String(fullName || '').trim().split(/\s+/)[0]) || 'owner';
