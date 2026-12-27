@@ -6,7 +6,7 @@
 (function () {
   const root = () => document.getElementById('onboardingScreen');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const STEPS = ['Your details', 'Your venue', 'Your login', 'Review'];
+  const STEPS = ['About you', 'Your venue', 'Review and submit'];
   let S = null;   // wizard state (memory only)
 
   function show() {
@@ -156,59 +156,90 @@
     wrap.appendChild(p);
   }
 
+  // The wizard page: brand row, then a layout of [aside: title, intro, "What happens next", login link] and [main: progress + form].
+  // On phones the aside dissolves into the column (title, then the form; the numbered list sits inside the form on step 1 only).
+  const NEXT_ITEMS = ['You send this request.', 'We review it by hand, usually within a day.', 'Log in with the details you choose here to see your status. When we approve it, the same login opens your restaurant.'];
+  const nextList = (cls) => { const box = el('div', cls); box.appendChild(el('h2', 'ob-next-title', 'What happens next')); const ol = el('ol', 'ob-next-list'); NEXT_ITEMS.forEach((t) => ol.appendChild(el('li', null, t))); box.appendChild(ol); return box; };
+
+  function wizardShell() {
+    const r = root(); r.textContent = '';
+    const wrap = el('div', 'ob-wrap ob-wizard');
+    const head = el('div', 'ob-head');
+    const logo = el('img', 'ob-logo'); logo.src = 'assets/stock-logo.png'; logo.alt = '';
+    head.append(logo, el('div', 'ob-brand', 'Stock Counter'));
+    const layout = el('div', 'ob-layout');
+    const aside = el('div', 'ob-aside');
+    aside.append(el('h1', 'ob-title', 'Request access'), el('p', 'ob-sub', 'Tell us about you and your venue. We review every request by hand, usually within a day.'));
+    aside.appendChild(nextList('ob-next ob-next-aside'));
+    const lg = el('p', 'ob-loginline'); lg.append('Already have a login? ');
+    const lb = el('button', 'ob-linkbtn', 'Log in'); lb.type = 'button'; lb.addEventListener('click', toLogin); lg.appendChild(lb); aside.appendChild(lg);
+    const main = el('div', 'ob-main');
+    layout.append(aside, main); wrap.append(head, layout); r.appendChild(wrap);
+    return main;
+  }
+
   function draw() {
-    const wrap = shell('Request access', 'Tell us about you and your venue. We review every request by hand, usually within a day.');
-    progress(wrap);
+    const main = wizardShell();
+    progress(main);
     const form = el('form', 'ob-form'); form.setAttribute('novalidate', ''); form.autocomplete = 'off';
-    wrap.appendChild(form);
+    main.appendChild(form);
     const d = S.d; let fs = {};
+    const group = (title, editStep) => {
+      const g = el('section', 'ob-group'); const h = el('div', 'ob-group-head'); h.appendChild(el('h2', 'ob-group-title', title));
+      if (editStep != null) { const eb = el('button', 'ob-linkbtn', 'Edit'); eb.type = 'button'; eb.setAttribute('aria-label', 'Edit ' + title.toLowerCase()); eb.addEventListener('click', () => { collect(); S.step = editStep; draw(); }); h.appendChild(eb); }
+      g.appendChild(h); form.appendChild(g); return g;
+    };
     if (S.step === 0) {
       fs.fullName = field(form, 'obName', 'Full name', { value: d.fullName, max: 80, auto: 'name' });
       fs.email = field(form, 'obEmail', 'Email', { value: d.email, max: 160, type: 'email', auto: 'email', mode: 'email', noCap: true, help: 'We use it only to contact you about this request. It is not verified.' });
+      fs.password = field(form, 'obPw', 'Password', { value: d.password, max: 128, type: 'password', auto: 'new-password', noCap: true, help: '10 to 128 characters. Spaces are allowed, so a short sentence works well.' });
+      const meter = el('div', 'acc-meter'); meter.dataset.level = '0'; meter.appendChild(el('span', 'acc-meter-bar'));
+      const hint = el('div', 'field-help'); hint.setAttribute('aria-live', 'polite');
+      fs.password.wrap.insertBefore(meter, fs.password.err); fs.password.wrap.insertBefore(hint, fs.password.err);
+      const paint = () => { const r = window.accStrength ? window.accStrength(fs.password.input.value) : { level: 0, text: '' }; meter.dataset.level = String(r.level); hint.textContent = r.text; };
+      fs.password.input.addEventListener('input', paint); if (d.password) paint();
+      fs.password2 = field(form, 'obPw2', 'Repeat password', { value: d.password2 != null ? d.password2 : d.password, max: 128, type: 'password', auto: 'new-password', noCap: true });
+      form.appendChild(nextList('ob-next ob-next-inline'));   // phones only, step 1 only (CSS); desktop shows the aside copy
     } else if (S.step === 1) {
-      fs.country = countryField(form, d);
       fs.venueName = field(form, 'obVenue', 'Venue name', { value: d.venueName, max: 80 });
+      fs.venueType = field(form, 'obType', 'Type of venue', { options: [['', 'Choose a type']].concat((S.venueTypes.length ? S.venueTypes : ['restaurant', 'bar', 'cafe', 'hotel', 'club', 'catering', 'other']).map((v) => [v, v.charAt(0).toUpperCase() + v.slice(1)])), value: d.venueType });
+      fs.country = countryField(form, d);
       fs.city = field(form, 'obCity', 'City', { value: d.city, max: 80, auto: 'address-level2' });
       fs.geo = geoBlock(form, d);
-      fs.venueType = field(form, 'obType', 'Type of venue', { options: [['', 'Choose a type']].concat((S.venueTypes.length ? S.venueTypes : ['restaurant', 'bar', 'cafe', 'hotel', 'club', 'catering', 'other']).map((v) => [v, v.charAt(0).toUpperCase() + v.slice(1)])), value: d.venueType });
       fs.posSystem = field(form, 'obPos', 'Which POS system do you use?', { options: [['', 'Choose one'], ['flatpay', 'Flatpay'], ['other', 'Other (tell us which)'], ['none', 'None']], value: d.posSystem });
       fs.posOther = field(form, 'obPosOther', 'Which POS system?', { value: d.posOther, max: 40 });
       const posNote = el('div', 'field-help ob-posnote', 'Importing sales reports works with Flatpay today. Stock counting, purchases and recipes work with any POS, or none.');
       fs.posSystem.wrap.insertBefore(posNote, fs.posSystem.err);
       const syncPos = () => { fs.posOther.wrap.hidden = fs.posSystem.input.value !== 'other'; };
       fs.posSystem.input.addEventListener('change', syncPos); syncPos();
-      fs.businessId = field(form, 'obBiz', 'Business or tax ID', { value: d.businessId, max: 40, optional: true, noCap: true });
-      fs.staffCount = field(form, 'obStaff', 'Number of staff', { value: d.staffCount, max: 6, optional: true, mode: 'numeric' });
       form.appendChild(el('p', 'field-help ob-langnote', 'The app is in English and uses metric units (ml, cl, kg) for now.'));
-    } else if (S.step === 2) {
-      fs.username = field(form, 'obUser', 'Username', { value: d.username, max: 60, noCap: true, auto: 'username', help: 'You sign in with this. It must contain an @, for example name@venue.' });
+    } else {
+      const cname = ((S.countries || []).find((c) => c.code === d.country) || {}).name || d.country;
+      const dl = (g, rows) => { const sum = el('dl', 'ob-summary'); rows.forEach(([k, v]) => { if (v) sum.append(el('dt', null, k), el('dd', null, v)); }); g.appendChild(sum); };
+      dl(group('About you', 0), [['Name', d.fullName], ['Email', d.email], ['Password', '•'.repeat(Math.min(12, [...d.password].length)) + ' (hidden)']]);
+      dl(group('Your venue', 1), [['Venue', d.venueName], ['Type', d.venueType.charAt(0).toUpperCase() + d.venueType.slice(1)], ['Country', cname], ['City', d.city], ['Currency', d.currency], ['Time zone', (d.timezone || '').replace(/_/g, ' ')],
+        ['POS system', d.posSystem === 'flatpay' ? 'Flatpay' : d.posSystem === 'none' ? 'None' : d.posSystem === 'other' ? 'Other: ' + d.posOther : d.posSystem]]);
+      const gl = group('Your login');
+      fs.username = field(gl, 'obUser', 'Username', { value: d.username, max: 60, noCap: true, auto: 'username', help: 'You sign in with this. It must contain an @, for example name@venue.' });
       const st = el('div', 'field-help ob-userstate'); st.setAttribute('aria-live', 'polite'); fs.username.wrap.insertBefore(st, fs.username.err);
-      fs.password = field(form, 'obPw', 'Password', { value: d.password, max: 128, type: 'password', auto: 'new-password', noCap: true, help: '10 to 128 characters. Spaces are allowed, so a short sentence works well.' });
-      const meter = el('div', 'acc-meter'); meter.dataset.level = '0'; meter.appendChild(el('span', 'acc-meter-bar'));
-      const hint = el('div', 'field-help'); hint.setAttribute('aria-live', 'polite');
-      fs.password.wrap.insertBefore(meter, fs.password.err); fs.password.wrap.insertBefore(hint, fs.password.err);
-      fs.password.input.addEventListener('input', () => { const r = window.accStrength ? window.accStrength(fs.password.input.value) : { level: 0, text: '' }; meter.dataset.level = String(r.level); hint.textContent = r.text; });
-      fs.password2 = field(form, 'obPw2', 'Repeat password', { value: d.password, max: 128, type: 'password', auto: 'new-password', noCap: true });
-      if (!d.username) suggestUser(fs.username.input, st);
+      // The suggestion follows the name and venue until the person types their own; after that it is never overwritten.
+      fs.username.input.addEventListener('input', (e) => { if (e.isTrusted) S.userTouched = true; });
+      if (!S.userTouched) { d.username = ''; fs.username.input.value = ''; suggestUser(fs.username.input); }
       let tmr = null;
       const check = async () => {
         const v = fs.username.input.value.trim().toLowerCase(); S.userOk = null; st.textContent = '';
         if (!v) return;
         if (!/^[a-z0-9._@-]{3,60}$/.test(v) || v.indexOf('@') < 1) { st.textContent = 'Use letters, digits and . _ @ - and include an @.'; st.className = 'field-help ob-userstate bad'; return; }
         st.textContent = 'Checking…'; st.className = 'field-help ob-userstate';
-        try { const r = await apiCall('POST', '/onboarding/username-available', { username: v }); if (fs.username.input.value.trim().toLowerCase() !== v) return; S.userOk = !!r.available; st.textContent = r.available ? 'Available.' : (r.reason || 'That username is taken.'); st.className = 'field-help ob-userstate ' + (r.available ? 'ok' : 'bad'); }
+        try { const r = await apiCall('POST', '/onboarding/username-available', { username: v }); if (fs.username.input.value.trim().toLowerCase() !== v) return; S.userOk = !!r.available; st.textContent = r.available ? 'Available.' : (r.reason || 'That username is taken. Choose another.'); st.className = 'field-help ob-userstate ' + (r.available ? 'ok' : 'bad'); }
         catch (e) { st.textContent = ''; }
       };
       fs.username.input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(check, 450); });
       if (d.username) check();
-    } else {
-      const sum = el('dl', 'ob-summary');
-      const row = (k, v) => { if (!v) return; sum.append(el('dt', null, k), el('dd', null, v)); };
-      const cname = ((S.countries || []).find((c) => c.code === d.country) || {}).name || d.country;
-      row('Name', d.fullName); row('Email', d.email); row('Venue', d.venueName); row('Country', cname); row('City', d.city); row('Currency', d.currency); row('Time zone', (d.timezone || '').replace(/_/g, ' ')); row('POS system', d.posSystem === 'flatpay' ? 'Flatpay' : d.posSystem === 'none' ? 'None' : d.posSystem === 'other' ? 'Other: ' + d.posOther : '');
-      row('Type', d.venueType); row('Business or tax ID', d.businessId); row('Staff', d.staffCount); row('Username', d.username); row('Password', '•'.repeat(Math.min(12, [...d.password].length)) + ' (hidden)');
-      form.appendChild(sum);
-      fs.note = field(form, 'obNote', 'A short note to us', { area: true, max: 600, optional: true, value: d.note });
+      const go = group('Optional');
+      fs.businessId = field(go, 'obBiz', 'Business or tax ID', { value: d.businessId, max: 40, optional: true, noCap: true });
+      fs.staffCount = field(go, 'obStaff', 'Number of staff', { value: d.staffCount, max: 6, optional: true, mode: 'numeric' });
+      fs.note = field(go, 'obNote', 'A short note to us', { area: true, max: 600, optional: true, value: d.note });
       // Honeypot: invisible to people, tempting to bots.
       const hp = el('div', 'ob-hp'); hp.setAttribute('aria-hidden', 'true');
       const hpl = el('label', null, 'Website'); const hpi = el('input'); hpi.type = 'text'; hpi.name = 'website'; hpi.tabIndex = -1; hpi.autocomplete = 'off'; hpi.id = 'obWebsite'; hpl.htmlFor = 'obWebsite'; hp.append(hpl, hpi); form.appendChild(hp);
@@ -221,20 +252,21 @@
       fs.hp = { input: hpi };
     }
     const msg = el('div', 'field-help ob-err ob-formerr'); msg.setAttribute('role', 'alert'); form.appendChild(msg);
+    // Action row: on phones a footer that sticks to the bottom of the scrolling screen (CSS); on desktop it follows the form.
     const acts = el('div', 'ob-actions');
-    const back = el('button', 'btn btn-ghost', S.step === 0 ? 'Back to login' : 'Back'); back.type = 'button';
+    const back = el('button', S.step === 0 ? 'ob-linkbtn ob-backlogin' : 'btn btn-ghost', S.step === 0 ? 'Back to login' : 'Back'); back.type = 'button';
     const next = el('button', 'btn btn-gold', S.step === STEPS.length - 1 ? 'Submit request' : 'Next'); next.type = 'submit';
     acts.append(back, next); form.appendChild(acts);
-    const collect = () => {
+    function collect() {
       Object.keys(fs).forEach((k) => { if (k === 'hp' || k === 'accept' || k === 'password2' || k === 'country' || k === 'geo' || !fs[k].input) return; d[k] = fs[k].input.value; });
-      if (fs.password && fs.password2) d.password2 = fs.password2.input.value;
+      if (fs.password2) d.password2 = fs.password2.input.value;
       if (fs.accept) d.accept = fs.accept.input.checked;
-    };
+    }
     back.addEventListener('click', () => { collect(); if (S.step === 0) { toLogin(); return; } S.step--; draw(); });
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); collect(); msg.textContent = '';
       if (!validate(fs)) return;
-      if (S.step < STEPS.length - 1) { S.step++; draw(); return; }
+      if (S.step < STEPS.length - 1) { S.step++; draw(); root().scrollTop = 0; return; }
       next.disabled = true; back.disabled = true; next.textContent = 'Sending…';
       try {
         const r = await apiCall('POST', '/onboarding/register', {
@@ -247,16 +279,16 @@
       } catch (x) {
         next.disabled = false; back.disabled = false; next.textContent = 'Submit request';
         msg.textContent = x.message || 'Could not send the request. Try again.';
-        if (x.code === 'USERNAME_TAKEN') { S.step = 2; S.userOk = false; draw(); const m2 = root().querySelector('.ob-formerr'); if (m2) m2.textContent = x.message; }
+        if (x.code === 'USERNAME_TAKEN') { S.userOk = false; S.userTouched = true; draw(); const m2 = root().querySelector('.ob-formerr'); if (m2) m2.textContent = x.message; }
       }
     });
     const first = form.querySelector('input,select,textarea'); if (first && !('ontouchstart' in window)) first.focus();
   }
 
-  async function suggestUser(input, st) {
+  async function suggestUser(input) {
     try {
       const r = await apiCall('POST', '/onboarding/suggest', { fullName: S.d.fullName, venueName: S.d.venueName });
-      if (S && !input.value && r.username) { input.value = r.username; input.dispatchEvent(new Event('input')); }
+      if (S && !S.userTouched && r.username && input.isConnected) { input.value = r.username; S.d.username = r.username; input.dispatchEvent(new Event('input')); }
     } catch (e) { /* the person can type one */ }
   }
 
@@ -266,26 +298,28 @@
     if (S.step === 0) {
       chk(fs.fullName, d.fullName.trim().length > 0, 'Enter your full name.');
       chk(fs.email, EMAIL_RE.test(d.email.trim()), 'Enter a valid email address.');
+      const len = [...d.password].length;
+      chk(fs.password, len >= 10 && len <= 128 && d.password.trim() !== '', 'Use 10 to 128 characters.');
+      chk(fs.password2, d.password === d.password2, 'The two passwords do not match.');
     } else if (S.step === 1) {
-      chk(fs.country, !!d.country && !!countryOf(d.country), 'Choose your country from the list.');
       chk(fs.venueName, d.venueName.trim().length > 0, 'Enter the name of your venue.');
+      chk(fs.venueType, !!d.venueType, 'Choose the type of venue.');
+      chk(fs.country, !!d.country && !!countryOf(d.country), 'Choose your country from the list.');
       chk(fs.city, d.city.trim().length > 0, 'Enter the city.');
       chk(fs.posSystem, ['flatpay', 'other', 'none'].includes(d.posSystem), 'Choose your POS system, or None.');
       if (d.posSystem === 'other') chk(fs.posOther, d.posOther.trim().length > 0, 'Tell us which POS system you use.');
-      chk(fs.venueType, !!d.venueType, 'Choose the type of venue.');
-      chk(fs.staffCount, d.staffCount === '' || /^\d{1,6}$/.test(String(d.staffCount).trim()), 'Use a whole number.');
-    } else if (S.step === 2) {
+    } else {
       const u = d.username.trim().toLowerCase();
       chk(fs.username, /^[a-z0-9._@-]{3,60}$/.test(u) && u.indexOf('@') > 0, 'Use letters, digits and . _ @ - (3 to 60 characters) and include an @.');
       if (ok && S.userOk === false) { setErr(fs.username, 'That username is taken. Choose another.'); ok = false; }
       d.username = u;
-      const len = [...d.password].length;
-      chk(fs.password, len >= 10 && len <= 128 && d.password.trim() !== '', 'Use 10 to 128 characters.');
-      chk(fs.password2, d.password === d.password2, 'The two passwords do not match.');
-    } else {
+      chk(fs.staffCount, d.staffCount === '' || /^\d{1,6}$/.test(String(d.staffCount).trim()), 'Use a whole number.');
       chk(fs.accept, d.accept === true, 'Please accept the Terms and the Privacy page.');
     }
-    if (!ok) { const bad = root().querySelector('[aria-invalid="true"]'); if (bad) bad.focus(); }
+    if (!ok) {
+      const bad = root().querySelector('[aria-invalid="true"]');
+      if (bad) { bad.focus({ preventScroll: true }); bad.scrollIntoView({ block: 'center' }); }   // centred, so the sticky footer never covers it
+    }
     return ok;
   }
 

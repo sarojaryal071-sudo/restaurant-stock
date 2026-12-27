@@ -13,7 +13,7 @@ const ok = (n, c, x) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') +
 const PW = 'harbour lantern kettle', RUN = Date.now().toString(36);
 
 async function ctxFor(browser, W, scheme) {
-  const ctx = await browser.newContext({ viewport: { width: W, height: W < 768 ? 800 : 900 }, colorScheme: scheme, hasTouch: W < 768 });
+  const ctx = await browser.newContext({ viewport: { width: W, height: W < 768 ? 844 : 900 }, colorScheme: scheme, hasTouch: W < 768 });
   await ctx.route('**/js/state.js*', async (route) => { const r = await route.fetch(); route.fulfill({ response: r, body: (await r.text()).replace(/https:\/\/restaurant-stock[^'"]*\/api/, 'http://localhost:3900/api') }); });
   return ctx;
 }
@@ -39,18 +39,45 @@ async function layout(p) {
       p.on('pageerror', (e) => errs.push(e.message));
       await p.goto('http://localhost:5500/app.html?signup=1');
       await p.waitForSelector('#onboardingScreen:not(.hidden) .ob-form', { timeout: 10000 });
+      const H = W < 768 ? 844 : 900, phone = W < 900, SH = __dirname + '/shots/req-';
+      const shotName = (st) => SH + `step${st}-${W}x${H}-${scheme}.png`;
       ok(`${T}: /app?signup=1 opens the wizard, login hidden`, await p.evaluate(() => document.getElementById('authScreen').classList.contains('hidden')));
-      ok(`${T}: progress indicator "Step 1 of 4"`, /Step 1 of 4/.test(await p.textContent('.ob-progress-label')) && (await p.getAttribute('.ob-progress', 'aria-valuenow')) === '1');
+      ok(`${T}: progress indicator "Step 1 of 3 . About you", 3 segments`, /Step 1 of 3 · About you/.test(await p.textContent('.ob-progress-label')) && (await p.getAttribute('.ob-progress', 'aria-valuenow')) === '1' && (await p.locator('.ob-seg').count()) === 3);
       let l = await layout(p); ok(`${T}: step 1 no horizontal scroll, 44px targets, 16px inputs, buttons not stretched`, !l.hscroll && !l.shortTargets.length && !l.smallInputs.length && l.wideButtons === 0, JSON.stringify(l));
-      // validation: empty Next stays and shows errors
-      await p.click('.ob-actions .btn-gold'); ok(`${T}: empty step 1 is refused with messages`, (await p.locator('.ob-err:not(:empty)').count()) >= 2 && /Step 1/.test(await p.textContent('.ob-progress-label')));
+      // ---- structure: sticky footer on phones, two columns on desktop, "What happens next"
+      const st = await p.evaluate(() => {
+        const a = document.querySelector('.ob-actions').getBoundingClientRect(), cs = getComputedStyle(document.querySelector('.ob-actions'));
+        const vis = (s) => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; };
+        const asideR = document.querySelector('.ob-aside').getBoundingClientRect(), mainR = document.querySelector('.ob-main').getBoundingClientRect();
+        const fld = document.querySelector('.ob-form .field-input').getBoundingClientRect();
+        return { pos: cs.position, bottom: Math.round(a.bottom), ih: innerHeight, borderTop: cs.borderTopWidth, nextAside: vis('.ob-next-aside'), nextInline: vis('.ob-next-inline'), ol: !!document.querySelector('.ob-next-list') && document.querySelector('.ob-next-list').tagName === 'OL', items: document.querySelectorAll('.ob-next-inline li').length,
+          loginLine: vis('.ob-loginline'), asideW: Math.round(asideR.width), asideRight: Math.round(asideR.right), mainLeft: Math.round(mainR.left), fieldW: Math.round(fld.width), title: document.querySelector('.ob-title').textContent, backToLogin: !!document.querySelector('.ob-actions .ob-backlogin'), pos2: getComputedStyle(document.querySelector('.ob-aside')).position };
+      });
+      if (phone) {
+        ok(`${T}: action row is a sticky footer pinned to the bottom edge, with a top border`, st.pos === 'sticky' && Math.abs(st.bottom - st.ih) <= 1 && st.borderTop === '1px', JSON.stringify(st));
+        ok(`${T}: "What happens next" is an ordered list of 3 under the form on step 1; the aside copy is hidden`, st.nextInline && !st.nextAside && st.ol && st.items === 3 && !st.loginLine, JSON.stringify(st));
+      } else {
+        ok(`${T}: two columns (about 300 px aside, sticky), action row not pinned, list on the left, "Already have a login?"`, st.asideW === 300 && st.pos2 === 'sticky' && st.pos !== 'sticky' && st.nextAside && !st.nextInline && st.loginLine && st.mainLeft > st.asideRight, JSON.stringify(st));
+        ok(`${T}: desktop fields are not stretched (<= 460 px)`, st.fieldW <= 460, 'w=' + st.fieldW);
+      }
+      ok(`${T}: "Back to login" is a link-style secondary button on step 1`, st.backToLogin);
+      await p.screenshot({ path: shotName(1) });
+      // validation: empty Next stays and shows errors for all four fields
+      await p.click('.ob-actions .btn-gold'); ok(`${T}: empty step 1 is refused with messages (name, email, password)`, (await p.locator('.ob-err:not(:empty)').count()) >= 3 && /Step 1/.test(await p.textContent('.ob-progress-label')));
+      ok(`${T}: focus moved to the first invalid field`, await p.evaluate(() => document.activeElement && document.activeElement.id === 'obName'));
       await p.fill('#obName', 'Pat Applicant'); await p.fill('#obEmail', 'not-an-email'); await p.click('.ob-actions .btn-gold');
       ok(`${T}: bad email refused`, /valid email/i.test(await p.textContent('.ob-err:not(:empty)')));
-      await p.fill('#obEmail', email); await p.click('.ob-actions .btn-gold');
-      await p.waitForSelector('#obVenue'); ok(`${T}: step 2`, /Step 2 of 4/.test(await p.textContent('.ob-progress-label')));
-      await p.click('.ob-actions .btn-gold'); ok(`${T}: step 2 required fields enforced`, (await p.locator('.ob-err:not(:empty)').count()) >= 4);
-      // Country first, searchable; currency and zone follow as read-only defaults.
-      ok(`${T}: country is the first field of step 2`, (await p.locator('#obCountry').evaluate((e) => e.closest('form').querySelector('input,select') === e)));
+      await p.fill('#obEmail', email);
+      await p.fill('#obPw', 'short'); await p.fill('#obPw2', 'short'); await p.click('.ob-actions .btn-gold'); ok(`${T}: short password refused`, /10 to 128/.test(await p.textContent('.ob-err:not(:empty)')));
+      await p.fill('#obPw', PW); await p.fill('#obPw2', PW + 'x'); await p.click('.ob-actions .btn-gold'); ok(`${T}: mismatch refused`, /do not match/.test(await p.textContent('.ob-err:not(:empty)')));
+      ok(`${T}: strength meter reacts`, (await p.getAttribute('.acc-meter', 'data-level')) !== '0');
+      ok(`${T}: show/hide eye on the password`, (await p.locator('#obPw').evaluate((e) => !!e.closest('.pw-wrap'))));
+      await p.fill('#obPw2', PW); await p.click('.ob-actions .btn-gold');
+      await p.waitForSelector('#obVenue'); ok(`${T}: step 2 "Your venue"`, /Step 2 of 3 · Your venue/.test(await p.textContent('.ob-progress-label')));
+      ok(`${T}: "What happens next" hidden on step 2 on phones, shown in the aside on desktop`, phone ? (await p.locator('.ob-next:visible').count()) === 0 : (await p.locator('.ob-next-aside:visible').count()) === 1);
+      await p.click('.ob-actions .btn-gold'); ok(`${T}: step 2 required fields enforced (venue, type, country, city, POS)`, (await p.locator('.ob-err:not(:empty)').count()) >= 5);
+      // Order: venue name, type, country, city
+      ok(`${T}: venue name is the first field of step 2, then type, country, city`, await p.evaluate(() => { const ids = [...document.querySelectorAll('.ob-form input,.ob-form select')].filter((e) => e.offsetParent).map((e) => e.id); return ids.slice(0, 4).join() === 'obVenue,obType,obCountry,obCity'; }));
       ok(`${T}: no currency or zone shown before a country is chosen`, (await p.locator('.ob-geo:visible').count()) === 0);
       await p.waitForFunction(() => document.getElementById('obCountry').placeholder.startsWith('Start'));
       await p.fill('#obCountry', 'unit'); await p.waitForSelector('.ob-opt');
@@ -74,29 +101,53 @@ async function layout(p) {
       ok(`${T}: Other text box hidden until Other`, await p.locator('#obPosOther').isHidden());
       await p.selectOption('#obPos', 'other'); ok(`${T}: Other shows the text box`, await p.locator('#obPosOther').isVisible());
       await p.click('.ob-actions .btn-gold'); ok(`${T}: Other without a name refused`, /which POS/i.test(await p.textContent('.ob-err:not(:empty)')));
-      await p.fill('#obPosOther', 'Lightspeed'); await p.selectOption('#obPos', 'none');
-      ok(`${T}: business ID field renamed`, /Business or tax ID \(optional\)/.test(await p.textContent('label[for=obBiz]')));
+      await p.fill('#obPosOther', 'Lightspeed');
       ok(`${T}: English and metric notice`, /The app is in English and uses metric units \(ml, cl, kg\) for now\./.test(await p.textContent('.ob-langnote')));
+      ok(`${T}: business ID, staff and note are NOT on step 2`, (await p.locator('#obBiz, #obStaff, #obNote').count()) === 0);
       l = await layout(p); ok(`${T}: step 2 layout`, !l.hscroll && !l.shortTargets.length && !l.smallInputs.length, JSON.stringify(l));
-      await p.screenshot({ path: __dirname + '/shots/intl-step2-' + W + '-' + scheme + '.png', fullPage: false });
-      await p.click('.ob-actions .btn-ghost'); await p.waitForSelector('#obName'); ok(`${T}: Back keeps what was typed`, (await p.inputValue('#obEmail')) === email);
-      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('#obVenue'); ok(`${T}: step 2 keeps values`, (await p.inputValue('#obVenue')).startsWith('Obvenue'));
-      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('#obUser');
+      await p.screenshot({ path: shotName(2) });
+      await p.click('.ob-actions .btn-ghost'); await p.waitForSelector('#obName'); ok(`${T}: Back keeps what was typed (name, email, both passwords)`, (await p.inputValue('#obEmail')) === email && (await p.inputValue('#obPw')) === PW && (await p.inputValue('#obPw2')) === PW);
+      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('#obVenue'); ok(`${T}: step 2 keeps values`, (await p.inputValue('#obVenue')).startsWith('Obvenue') && (await p.inputValue('#obCity')) === 'Helsinki' && (await p.inputValue('#obPos')) === 'other' && (await p.inputValue('#obPosOther')) === 'Lightspeed');
+      await p.selectOption('#obPos', 'none');
+      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('.ob-summary');
+      ok(`${T}: step 3 "Review and submit"`, /Step 3 of 3 · Review and submit/.test(await p.textContent('.ob-progress-label')) && (await p.textContent('.ob-actions .btn-gold')) === 'Submit request');
       await p.waitForFunction(() => document.getElementById('obUser').value.length > 2); const sug = await p.inputValue('#obUser');
       ok(`${T}: suggested username name@code`, /^pat@obvenue/.test(sug), sug);
-      await p.fill('#obUser', user); await p.waitForFunction(() => /Available/.test(document.querySelector('.ob-userstate').textContent), null, { timeout: 5000 });
-      ok(`${T}: availability shown`, true);
-      await p.fill('#obPw', 'short'); await p.fill('#obPw2', 'short'); await p.click('.ob-actions .btn-gold'); ok(`${T}: short password refused`, /10 to 128/.test(await p.textContent('.ob-err:not(:empty)')));
-      await p.fill('#obPw', PW); await p.fill('#obPw2', PW + 'x'); await p.click('.ob-actions .btn-gold'); ok(`${T}: mismatch refused`, /do not match/.test(await p.textContent('.ob-err:not(:empty)')));
-      ok(`${T}: strength meter reacts`, (await p.getAttribute('.acc-meter', 'data-level')) !== '0');
-      ok(`${T}: show/hide eye on the password`, (await p.locator('#obPw').evaluate((e) => !!e.closest('.pw-wrap'))));
-      await p.fill('#obPw2', PW); l = await layout(p); ok(`${T}: step 3 layout`, !l.hscroll && !l.shortTargets.length && !l.smallInputs.length, JSON.stringify(l));
-      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('.ob-summary');
+      const groups = await p.locator('.ob-group-title').allTextContents(); ok(`${T}: review groups About you / Your venue / Your login / Optional, each summary group has Edit`, groups.join('|') === 'About you|Your venue|Your login|Optional' && (await p.locator('.ob-group-head .ob-linkbtn').count()) === 2, groups.join('|'));
+      ok(`${T}: optional fields (business ID, staff, note) are on the review step and empty`, (await p.inputValue('#obBiz')) === '' && (await p.inputValue('#obStaff')) === '' && (await p.inputValue('#obNote')) === '');
       ok(`${T}: review shows summary, never the password`, (await p.textContent('.ob-summary')).includes('Pat Applicant') && !(await p.textContent('#onboardingScreen')).includes(PW));
       ok(`${T}: password is not in any storage`, await p.evaluate((pw) => !JSON.stringify(Object.assign({}, localStorage, sessionStorage)).includes(pw), PW));
+      // Edit jumps back, keeps values, and an edited username is not overwritten when the person comes back
+      await p.fill('#obUser', user); await p.waitForFunction(() => /Available/.test(document.querySelector('.ob-userstate').textContent), null, { timeout: 5000 });
+      ok(`${T}: availability shown`, true);
+      await p.fill('#obUser', 'taken-name'); await p.waitForFunction(() => /Use letters|taken|Checking/.test(document.querySelector('.ob-userstate').textContent)); await p.fill('#obUser', user); await p.waitForFunction(() => /Available/.test(document.querySelector('.ob-userstate').textContent));
+      await p.click('.ob-group >> nth=1 >> .ob-linkbtn'); await p.waitForSelector('#obVenue'); ok(`${T}: Edit on "Your venue" jumps to step 2 with values kept`, /Step 2 of 3/.test(await p.textContent('.ob-progress-label')) && (await p.inputValue('#obCity')) === 'Helsinki');
+      await p.fill('#obVenue', 'Obvenue ' + RUN + n + ' Two'); await p.click('.ob-actions .btn-gold'); await p.waitForSelector('.ob-summary');
+      await p.waitForTimeout(900);
+      ok(`${T}: an edited username is kept after Edit and return`, (await p.inputValue('#obUser')) === user, await p.inputValue('#obUser'));
+      await p.click('.ob-group >> nth=0 >> .ob-linkbtn'); await p.waitForSelector('#obName'); ok(`${T}: Edit on "About you" jumps to step 1`, /Step 1 of 3/.test(await p.textContent('.ob-progress-label')) && (await p.inputValue('#obPw2')) === PW);
+      await p.click('.ob-actions .btn-gold'); await p.waitForSelector('#obVenue'); await p.click('.ob-actions .btn-gold'); await p.waitForSelector('.ob-summary');
       await p.click('.ob-actions .btn-gold'); ok(`${T}: submit without accepting Terms is refused`, /accept the Terms/.test(await p.textContent('.ob-err:not(:empty)')));
       ok(`${T}: Terms and Privacy links`, (await p.locator('.ob-check a[href="/terms"]').count()) === 1 && (await p.locator('.ob-check a[href="/privacy"]').count()) === 1);
-      l = await layout(p); ok(`${T}: step 4 layout`, !l.hscroll && !l.shortTargets.length && !l.smallInputs.length, JSON.stringify(l));
+      await p.waitForTimeout(500);
+      if (phone) {
+        const cov = await p.evaluate(() => {
+          const f = document.querySelector('.ob-actions').getBoundingClientRect(), e = [...document.querySelectorAll('.ob-err')].filter((x) => x.textContent && x.offsetParent).pop(), cb = document.getElementById('obAccept').getBoundingClientRect();
+          const r = e.getBoundingClientRect(); return { errBottom: Math.round(r.bottom), cbBottom: Math.round(cb.bottom), footTop: Math.round(f.top) };
+        });
+        ok(`${T}: the Terms error and its checkbox sit above the sticky footer (not covered)`, cov.errBottom <= cov.footTop + 1 && cov.cbBottom <= cov.footTop + 1, JSON.stringify(cov));
+        for (const sel of ['#obNote', '#obStaff', '#obBiz']) {
+          await p.focus(sel); await p.waitForTimeout(450);
+          const c2 = await p.evaluate((q) => { const f = document.querySelector('.ob-actions').getBoundingClientRect(), r = document.querySelector(q).getBoundingClientRect(); return { b: Math.round(r.bottom), t: Math.round(r.top), footTop: Math.round(f.top) }; }, sel);
+          ok(`${T}: focused ${sel} is not covered by the sticky footer`, c2.b <= c2.footTop + 1 && c2.t >= 0, JSON.stringify(c2));
+        }
+        await p.evaluate(() => document.querySelector('.ob-screen').scrollTo(0, 0)); await p.waitForTimeout(200);
+        const foot = await p.evaluate(() => Math.round(document.querySelector('.ob-actions').getBoundingClientRect().bottom) === innerHeight);
+        ok(`${T}: step 3 scrolls and the footer stays pinned`, foot);
+      }
+      l = await layout(p); ok(`${T}: step 3 layout`, !l.hscroll && !l.shortTargets.length && !l.smallInputs.length, JSON.stringify(l));
+      await p.evaluate(() => document.querySelector('.ob-screen').scrollTo(0, 0)); await p.waitForTimeout(200);
+      await p.screenshot({ path: shotName(3) });
       await p.fill('#obNote', 'Hello, we run a small bar.'); await p.check('#obAccept'); await p.click('.ob-actions .btn-gold');
       await p.waitForSelector('.ob-username', { timeout: 15000 });
       ok(`${T}: "Request received" with the username shown once`, (await p.textContent('.ob-title')) === 'Request received' && (await p.textContent('.ob-username')) === user);
@@ -139,7 +190,7 @@ async function layout(p) {
     await p.goto('http://localhost:5500/app.html'); await p.waitForSelector('#usernameInput', { state: 'visible' });
     const link = await p.locator('#requestAccessBtn').boundingBox(); ok('login screen has a small "Request access" link (44px target, not full width)', link && link.height >= 44 && link.width < 300, JSON.stringify(link));
     await p.click('#requestAccessBtn'); await p.waitForSelector('#onboardingScreen .ob-form'); ok('Request access opens the wizard', true);
-    await p.click('.ob-actions .btn-ghost'); await p.waitForSelector('#authScreen:not(.hidden)'); ok('Back to login from step 1', true);
+    await p.click('.ob-actions .ob-backlogin'); await p.waitForSelector('#authScreen:not(.hidden)'); ok('Back to login from step 1', true);
     // the landing page's primary button goes to /app?signup=1
     await ctx.close();
   } finally {

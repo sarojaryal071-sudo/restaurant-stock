@@ -5287,7 +5287,7 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .ob-seg.done { background: var(--accent); opacity: .55; }
 .ob-seg.on { background: var(--accent); }
 .ob-progress-label { margin-top: 6px; font-size: var(--fs-sm); color: var(--text-secondary); }
-.ob-form { max-width: 420px; }
+.ob-form { max-width: 440px; }
 .ob-field { margin-bottom: var(--space-3); }
 .ob-field .field-input { width: 100%; box-sizing: border-box; font-size: 16px; min-height: var(--control-h); }
 .ob-area { min-height: 88px; resize: vertical; font-family: inherit; }
@@ -5295,8 +5295,9 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .ob-err:empty { display: none; }
 .ob-userstate.ok { color: var(--success); }
 .ob-userstate.bad { color: var(--danger); }
-.ob-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
-.ob-actions .btn { flex: none; min-width: 120px; }
+.ob-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.ob-actions .btn { flex: none; min-width: 96px; }
+.ob-actions .ob-backlogin { padding: 0 var(--space-2) 0 0; }
 .ob-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--space-3); margin: 0 0 var(--space-3); font-size: var(--fs-base); }
 .ob-summary dt { color: var(--text-secondary); }
 .ob-summary dd { margin: 0; overflow-wrap: anywhere; }
@@ -5334,6 +5335,38 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .ob-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-base); }
 .status-chip.bad { border-color: var(--danger); color: var(--danger); }
 @media (min-width: 720px) { .ob-wrap { padding-top: var(--space-5); } }
+
+/* ---- Request access wizard layout: 3 steps. Phones: one column, the action row is a sticky footer inside the scrolling screen
+   (no position:fixed, no keyboard code: sticky follows the visible area, see js/keyboard.js). Desktop: two columns. ---- */
+.ob-group { border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: var(--space-4); }
+.ob-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ob-group-title { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 600; }
+.ob-group .ob-summary { margin-top: var(--space-1); }
+.ob-next { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.ob-next-title { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--fs-base); font-weight: 600; }
+.ob-next-list { margin: 0; padding-left: 1.3em; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.55; }
+.ob-next-list li + li { margin-top: var(--space-1); }
+.ob-loginline { display: flex; flex-wrap: wrap; align-items: center; margin: var(--space-3) 0 0; color: var(--text-secondary); font-size: var(--fs-sm); }
+.ob-loginline .ob-linkbtn { padding: 0 var(--space-1); }
+.ob-wizard .ob-title { margin-top: 0; }
+@media (max-width: 899px) {
+  .ob-wizard { min-height: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+  .ob-layout { flex: 1; display: flex; flex-direction: column; }
+  .ob-aside { display: contents; }
+  .ob-main { flex: 1; display: flex; flex-direction: column; }
+  .ob-next-aside, .ob-loginline { display: none; }
+  .ob-form { flex: 1; display: flex; flex-direction: column; max-width: none; }
+  .ob-actions { position: sticky; bottom: 0; z-index: 2; flex-wrap: nowrap; margin: auto calc(-1 * var(--space-3)) 0; padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg); }
+  .ob-screen { scroll-padding-bottom: calc(var(--tap) + 2 * var(--space-3) + env(safe-area-inset-bottom, 0px)); }
+}
+@media (min-width: 900px) {
+  .ob-wizard { max-width: 960px; padding-top: var(--space-5); }
+  .ob-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-6, 48px); align-items: start; }
+  .ob-aside { position: sticky; top: var(--space-5); }
+  .ob-aside .ob-sub { margin-bottom: 0; }
+  .ob-main .ob-progress { margin-top: 0; }
+  .ob-next-inline { display: none; }
+}
 
 /* ---- On-screen keyboard (phones and tablets). js/keyboard.js is the ONLY thing that decides it: it sets html.kbd-open / #app.kbd-open and
    --vvh (visible height), --vvtop (visual viewport offset), --kb-inset (keyboard height), --kb-cover (bottom of the layout viewport that is hidden).
