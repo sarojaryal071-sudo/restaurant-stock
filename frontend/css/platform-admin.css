@@ -725,7 +725,7 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
   #platformRoot .pf-msgthread { padding-bottom: 0; }
 }
 @media (max-width: 767px) {
-  #platformRoot .pf-msgs.pf-has-thread .pf-msgthread { position: fixed; left: 0; right: 0; top: var(--pf-mtop, 60px); height: calc(100vh - var(--pf-mtop, 60px) - var(--pf-bar)); height: var(--msg-h, calc(100dvh - var(--pf-mtop, 60px) - var(--pf-bar))); z-index: 25; margin: 0; border-radius: 0; border-left: 0; border-right: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); padding: var(--space-3) var(--space-3) 0; box-sizing: border-box; }
+  #platformRoot .pf-msgs.pf-has-thread .pf-msgthread { position: fixed; left: 0; right: 0; top: var(--pf-mtop, 60px); height: calc(100vh - var(--pf-mtop, 60px) - var(--pf-bar)); height: calc(100dvh - var(--pf-mtop, 60px) - var(--pf-bar)); z-index: 25; margin: 0; border-radius: 0; border-left: 0; border-right: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); padding: var(--space-3) var(--space-3) 0; box-sizing: border-box; }
   #platformRoot .pf-th-mount { min-height: 0; }
   #platformRoot .pf-th-mount .th-scroll { max-height: none; }
   #platformRoot .pf-msgs.pf-has-thread .pf-th-head { flex: none; }
@@ -842,3 +842,7 @@ html:has(#platformRoot:not(.hidden)) { scrollbar-width: thin; scrollbar-color: v
 #platformRoot .pf-check { width: 44px; }
 #platformRoot .pf-pick, #platformRoot .pf-bulkall input { width: 20px; height: 20px; accent-color: var(--gold); }
 #platformRoot .pf-confirm-list { margin: 8px 0 12px; padding-left: 20px; }
+/* On-screen keyboard on a phone: the support thread fills exactly the visible height (see keyboard.js and docs/ui-layout-rules.md). */
+@media (max-width: 767px) {
+  html.kbd-open #platformRoot .pf-msgs.pf-has-thread .pf-msgthread { height: calc(var(--vvh) - max(0px, var(--pf-mtop, 60px) - var(--vvtop, 0px))); }
+}

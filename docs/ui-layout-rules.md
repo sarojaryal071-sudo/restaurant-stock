@@ -19,3 +19,18 @@ Check with `tools/app-checks/scroll-check.js` (measures `scrollTop` of both pane
 ## Outer gap of full-height screens
 
 Every full-height panel or two-pane screen has the same outer gap on all four sides (header, sidebar, viewport edge, bottom bar): the `--fill-gap` token (24 px on desktop, 14 px on phones; the platform admin uses 24 px from 768 px up). It is applied once at the container level: restaurant-app pages that fill the viewport carry the `fill-screen` class (`#pageMessages`, `#pageSettings`), the platform admin sets it on `.pf-main`. New screens inherit the gap by using that class / container, never by per-screen margins.
+
+## On-screen keyboard
+
+All keyboard behaviour goes through `frontend/js/keyboard.js` - it is the only place that decides "the keyboard is open". Do not
+listen to `visualViewport`, guess from `focusin`, or call `window.scrollTo(0, 0)` anywhere else.
+
+* It sets `kbd-open` on `<html>` and `#app` and publishes `--vvh` (visible height), `--vvtop`, `--kb-inset` (keyboard height) and
+  `--kb-cover` (how much of the layout viewport's bottom edge is hidden). It also fires `keyboardchange` on `window` (`detail: { open, inset }`).
+* It works when the layout viewport shrinks (Home Screen app, WebView, Android Chrome) and when only the visual viewport shrinks (iOS Safari).
+  Size things from `--vvh`, never from both `100dvh` and `--vvh` (that shrinks twice).
+* **Every new `position: fixed` bar at the bottom of the screen must hide on `kbd-open`**: add it to the first selector of the
+  "On-screen keyboard" block at the end of `css/styles.css` (`display: none`, so it is not focusable or read out), and drop any bottom
+  padding that was reserved for it.
+* A sheet or modal with inputs gets its height from `--vvh` (already done for `.modal-overlay`, sheets and full-screen steps), so Save/Cancel stay above the keyboard.
+* Check with `tools/app-checks/keyboard-check.js` (both viewport behaviours) and `backend/test/keyboard.test.js` (detection logic).

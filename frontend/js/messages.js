@@ -317,7 +317,6 @@ function msgLeave() {
   if (msgState.openTicket && msgState.socket) msgState.socket.emit('ticket:leave', msgState.openTicket);
   msgState.openTicket = null;
   if (msgState.unbindVv) { msgState.unbindVv(); msgState.unbindVv = null; }
-  const app = document.getElementById('app'); if (app) app.classList.remove('kbd-open');
   document.body.classList.remove('msg-active');
 }
 // The page fills the screen between the header and the bottom bar (100dvh, with a 100vh fallback in CSS).

@@ -225,26 +225,10 @@
     return ctl;
   }
 
-  // Phone keyboard: the visual viewport shrinks while the layout viewport may not (iOS). Size the page to what is really visible
-  // so the composer stays above the keyboard, and hide the bottom bar while typing (same idea as #app.kbd-open).
+  // The keyboard itself is decided by keyboard.js (the only place); this just forwards its changes to the caller.
   function bindViewport(pageEl, onChange) {
-    const vv = window.visualViewport;
-    if (!vv) return () => {};
-    let on = false;
-    const fn = () => {
-      if (!pageEl.offsetParent) return;
-      const open = coarse() && (window.innerHeight - vv.height) > 120;
-      if (open) {
-        const top = pageEl.getBoundingClientRect().top;
-        pageEl.style.setProperty('--msg-h', Math.max(220, Math.floor(vv.height - Math.max(0, top - vv.offsetTop))) + 'px');
-      } else if (on) pageEl.style.removeProperty('--msg-h');
-      const app = document.getElementById('app'); if (app) app.classList.toggle('kbd-open', open);
-      if (open) window.scrollTo(0, 0);
-      on = open;
-      if (onChange) onChange(open);
-    };
-    vv.addEventListener('resize', fn); vv.addEventListener('scroll', fn);
-    return () => { vv.removeEventListener('resize', fn); vv.removeEventListener('scroll', fn); pageEl.style.removeProperty('--msg-h'); };
+    if (!window.ScreenKeyboard || !onChange) return () => {};
+    return window.ScreenKeyboard.on((d) => { if (pageEl.offsetParent) onChange(d.open); });
   }
 
   window.ChatThread = { create, bindViewport, dayLabel, timeLabel };

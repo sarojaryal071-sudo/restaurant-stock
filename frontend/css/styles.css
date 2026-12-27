@@ -1651,20 +1651,6 @@ button {
   touch-action: manipulation;
 }
 
-/* On a touch device, iOS floats position:fixed elements (the dirty
-   bar, the bottom nav) above the on-screen keyboard instead of the
-   page resizing around it, leaving them stranded mid-screen while a
-   quantity input is focused. #app.kbd-open (toggled from inventory.js
-   on focusin/focusout of a .qty-input, touch devices only) hides both
-   for as long as the keyboard is up. Desktop (pointer: fine) is
-   unaffected - there is no on-screen keyboard to float over. */
-@media (pointer: coarse) {
-  #app.kbd-open .dirty-bar,
-  #app.kbd-open .bottom-nav {
-    display: none !important;
-  }
-}
-
 /* Bug 2: with the dirty bar up, the list needs enough bottom padding
    that the last item of the last category can scroll fully clear of
    it (on top of the page's own baseline padding). */
@@ -5046,7 +5032,7 @@ button.pf-tile { cursor: pointer; }
 /* ---- Messages page: fills the screen between the header and the bottom bar ---- */
 #pageMessages { --msg-bottom: var(--nav-height); height: calc(100vh - var(--app-top, 120px) - var(--msg-bottom)); height: calc(100dvh - var(--app-top, 120px) - var(--msg-bottom)); min-height: 0; }
 @media (min-width: 900px) { #pageMessages { --msg-bottom: 20px; padding: 0 var(--desktop-gutter, 24px); box-sizing: border-box; max-width: 1180px; } }
-@media (max-width: 899px) { #pageMessages { height: var(--msg-h, calc(100dvh - var(--app-top, 120px) - var(--msg-bottom))); } }
+@media (max-width: 899px) { #pageMessages { height: calc(100dvh - var(--app-top, 120px) - var(--msg-bottom)); } }
 body.msg-active { overflow: hidden; padding-bottom: 0; }
 .msg-shell { height: 100%; display: grid; grid-template-columns: minmax(280px, 340px) 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .msg-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
@@ -5348,3 +5334,30 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 .ob-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-base); }
 .status-chip.bad { border-color: var(--danger); color: var(--danger); }
 @media (min-width: 720px) { .ob-wrap { padding-top: var(--space-5); } }
+
+/* ---- On-screen keyboard (phones and tablets). js/keyboard.js is the ONLY thing that decides it: it sets html.kbd-open / #app.kbd-open and
+   --vvh (visible height), --vvtop (visual viewport offset), --kb-inset (keyboard height), --kb-cover (bottom of the layout viewport that is hidden).
+   Rule: every new position:fixed bar at the bottom of the screen must be added to the first selector below. ---- */
+html.kbd-open .bottom-nav,
+html.kbd-open .fab,
+html.kbd-open .dirty-bar,
+html.kbd-open .item-page-bottombar,
+#app.kbd-open .bottom-nav,
+#app.kbd-open .fab,
+#app.kbd-open .dirty-bar { display: none !important; }   /* display:none: not focusable, not read by screen readers */
+/* ...and the room that was reserved for them goes too, so no empty strip is left. */
+html.kbd-open body { padding-bottom: var(--space-4); }
+html.kbd-open #categoriesRoot.with-dirty-bar,
+html.kbd-open .item-page-content,
+html.kbd-open #platformRoot .pf-main { padding-bottom: var(--space-4); }
+html.kbd-open .toast-stack, html.kbd-open .undo-toast { bottom: calc(var(--kb-cover, 0px) + 24px); }
+/* Chat pages fill exactly the visible height (one source: --vvh, so a shrunk layout viewport is not shrunk twice). */
+@media (max-width: 899px) {
+  html.kbd-open #pageMessages { --msg-bottom: 0px; height: max(220px, calc(var(--vvh) - max(0px, var(--app-top, 120px) - var(--vvtop, 0px)))); }
+}
+/* Overlays, sheets and full-screen steps follow the visible area, so a Save/Cancel row is never under the keyboard. */
+html.kbd-open .modal-overlay, html.kbd-open .pf-sheet-ov, html.kbd-open .pf-invite,
+html.kbd-open .pin-screen, html.kbd-open .ob-screen, html.kbd-open #authScreen { top: var(--vvtop, 0px); bottom: auto; height: var(--vvh); }
+html.kbd-open #authScreen { justify-content: flex-start; overflow-y: auto; }
+html.kbd-open .modal-overlay .modal-card, html.kbd-open .modal-overlay .more-sheet, html.kbd-open .ft-sheet-overlay .ft-sheet, html.kbd-open .team-sheet,
+html.kbd-open #platformRoot .pf-sheet, html.kbd-open #platformRoot .pf-modal { max-height: calc(var(--vvh) - 32px); overflow-y: auto; }
