@@ -359,4 +359,6 @@ function requirePinChange(knownCurrent) {
   });
 }
 
+// Opens the public landing page on purpose. The flag lasts for this tab only and tells lp/js/redirect.js not to bounce a returning user back.
+document.getElementById('aboutBtn').addEventListener('click', () => { try { sessionStorage.setItem('lp_visit', '1'); } catch (e) { /* storage blocked: the landing page may redirect back, which is harmless */ } location.href = '/'; });
 document.getElementById('requestAccessBtn').addEventListener('click', () => { window.Onboarding.openWizard(); });

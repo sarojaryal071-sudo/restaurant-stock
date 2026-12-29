@@ -29,6 +29,19 @@ The first thing in the landing page `<head>` is a tiny inline script. It runs `l
 
 The app also sets `sc_returning=1` on load as an extra hint. New visitors and search crawlers have none of these and see the landing page. The landing page never writes to storage.
 
+## Opening the landing page on purpose ("What is Stock Counter?")
+
+The app's login screen has one quiet text button, "What is Stock Counter?". It sets `sessionStorage.lp_visit = '1'` (this tab only) and goes to `/`.
+It exists only on the login screen: not in the platform admin login, the registration wizard, the status screens, or anywhere after login.
+
+Two rules in `lp/js/redirect.js`:
+
+1. **While `lp_visit` is `'1'`, the two soft redirects are skipped**: the saved-keys redirect (`stock_counter_token`, `sc_*`, `sc:*`) and the installed-app (standalone) redirect. Everything else still applies: the `LANDING_ENABLED: false` kill switch and the `invite`, `reset`, `verify` and `signup` links always redirect.
+2. **Only the button can set it.** Nothing in the URL (query, hash, `/?lp_visit=1`, `/#visit`) is read, so a plain visit to `/` by a returning user redirects exactly as before.
+
+The flag is removed when someone clicks any "Log in" or "Start free trial" link on the landing page (`lp/js/landing.js`), and it disappears when the tab closes. The landing page sets no cookie, loads no script from elsewhere and sends no analytics.
+Check: `NODE_PATH=tools/landing-screenshots/node_modules node tools/app-checks/landing-visit-check.js` (390 and 1440 px, dark and light).
+
 ## Kill switch and rollback
 
 * Set `LANDING_ENABLED: false` in `lp/config.js`: `/` immediately redirects everyone to `/app`.

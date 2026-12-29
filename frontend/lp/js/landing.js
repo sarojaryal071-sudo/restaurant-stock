@@ -5,6 +5,9 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
   // ---- config wiring ----
+  // Leaving the landing page for the app ends the "visit on purpose" flag, so the next visit to / redirects as usual.
+  function endVisit() { try { sessionStorage.removeItem('lp_visit'); } catch (e) { } }
+  $$('[data-lp-signin], [data-lp-trial]').forEach(function (a) { a.addEventListener('click', endVisit); a.addEventListener('auxclick', endVisit); });
   $$('[data-lp-signin]').forEach(function (a) { if (C.SIGNIN_URL) a.setAttribute('href', C.SIGNIN_URL); });
   var mail = C.CONTACT_EMAIL || '';
   $$('[data-lp-contact]').forEach(function (a) {

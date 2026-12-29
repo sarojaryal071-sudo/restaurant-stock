@@ -314,6 +314,7 @@ button {
 
 .auth-login-wrapper {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
@@ -5274,6 +5275,9 @@ html:has(body.fill-page) { scrollbar-gutter: auto; }
 /* ==== Request access wizard + pending status (js/onboarding.js) ============================================ */
 .auth-link { display: block; margin: var(--space-3) auto 0; min-height: var(--tap); padding: 0 var(--space-3); background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .auth-link:hover, .auth-link:focus-visible { color: var(--accent); }
+.auth-link-quiet { margin-top: var(--space-2); text-decoration: none; color: var(--text-muted, var(--text-secondary)); opacity: .85; }
+.auth-form:has(#authLoadingState:not(.hidden)) ~ .auth-link-quiet, #authScreen:has(#authLoadingState:not(.hidden)) .auth-link-quiet { display: none; }
+.auth-link-quiet:hover, .auth-link-quiet:focus-visible { text-decoration: underline; opacity: 1; }
 .ob-screen { position: fixed; inset: 0; z-index: 50; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); color: var(--text-primary); -webkit-overflow-scrolling: touch; }
 .ob-wrap { box-sizing: border-box; width: 100%; max-width: 520px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-5); }
 .ob-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
