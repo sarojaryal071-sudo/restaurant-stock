@@ -24,6 +24,22 @@
     if (cn) cn.setAttribute('href', C.CANONICAL_ORIGIN.replace(/\/$/, '') + (location.pathname === '/' ? '/' : location.pathname));
   }
 
+  // ---- walkthrough video: play button over the poster; without JavaScript the native controls work ----
+  var vid = document.getElementById('lpVideo'), player = document.getElementById('lpPlayer');
+  if (vid && player) {
+    var src = vid.querySelector('source');   // the HTML already carries the real paths; only differing config values are applied (before any download: preload is none)
+    if (C.WALKTHROUGH_POSTER && vid.getAttribute('poster') !== C.WALKTHROUGH_POSTER) vid.setAttribute('poster', C.WALKTHROUGH_POSTER);
+    if (C.WALKTHROUGH_VIDEO && src && src.getAttribute('src') !== C.WALKTHROUGH_VIDEO) { src.setAttribute('src', C.WALKTHROUGH_VIDEO); vid.load(); }
+    var pb = document.createElement('button');
+    pb.type = 'button'; pb.className = 'lp-play'; pb.setAttribute('aria-label', 'Play the walkthrough video');
+    pb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z"/></svg>';
+    player.insertBefore(pb, vid);   // first in tab order, drawn over the video
+    pb.addEventListener('click', function () { var p = vid.play(); if (p && p.catch) p.catch(function () { pb.hidden = false; }); vid.focus({ preventScroll: true }); });
+    vid.addEventListener('play', function () { pb.hidden = true; });
+    vid.addEventListener('playing', function () { pb.hidden = true; });
+    vid.addEventListener('ended', function () { pb.hidden = false; });
+  }
+
   // ---- mobile menu: full-screen overlay, scroll lock without jump, focus trap, Escape ----
   var burger = document.getElementById('lpBurger'), menu = document.getElementById('lpMenu');
   var header = document.querySelector('.lp-nav'), main = document.getElementById('main');

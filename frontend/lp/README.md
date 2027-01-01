@@ -42,6 +42,35 @@ Two rules in `lp/js/redirect.js`:
 The flag is removed when someone clicks any "Log in" or "Start free trial" link on the landing page (`lp/js/landing.js`), and it disappears when the tab closes. The landing page sets no cookie, loads no script from elsewhere and sends no analytics.
 Check: `NODE_PATH=tools/landing-screenshots/node_modules node tools/app-checks/landing-visit-check.js` (390 and 1440 px, dark and light).
 
+## Replacing the walkthrough video
+
+The "See how it works" section (`#how-it-works` in `index.html`) plays a self-hosted video: `lp/video/stock-counter-walkthrough.mp4`, poster `lp/img/walkthrough-poster.webp`. No YouTube or other embed; it loads only when the visitor presses play (`preload="none"`), so the page itself never downloads it.
+
+**Rules**
+- The web copy must be **10 MB or less**. The repository guard test allows exactly this one file above 2 MB.
+- The master (about 100 MB) is **never committed**, nor the SRT, audio or extracted frames. Only the compressed mp4 and the poster are.
+- Captions are burned into the video, so there is no `<track>`. Do not add one (captions would show twice).
+- Commit the mp4 in exactly one commit: every replaced version stays in git history forever. Decide the settings first.
+
+**Making the web copy** (from the master, in a temp folder outside the repo):
+
+```
+ffmpeg -i MASTER.mp4 -map 0:v:0 -map 0:a:0 -vf fps=30 -c:v libx264 -profile:v high -preset slow -crf 27 \
+  -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart stock-counter-walkthrough.mp4
+ffmpeg -i stock-counter-poster.png -vf scale=1280:720:flags=lanczos -c:v libwebp -quality 85 -preset text walkthrough-poster.webp
+```
+
+CRF 27 gave 8.9 MB at 1920x1080 (CRF 26 was 10.26 MB, too big). If a new master is longer, raise the CRF or drop to 1280x720. Loudness is not re-normalised. Check with `ffprobe` (H.264 + AAC, duration) and that the poster is 70 KB or less.
+
+**Three places to edit when the file changes**
+1. `lp/video/stock-counter-walkthrough.mp4` and `lp/img/walkthrough-poster.webp` (same names keep everything working).
+2. If a name changes: `src` and `poster` in `index.html` (the page must work without JavaScript) and `WALKTHROUGH_VIDEO` / `WALKTHROUGH_POSTER` in `lp/config.js`. `landing.js` applies the config values only when they differ from the HTML, before anything is downloaded.
+3. The `width`/`height` on the `<video>` (real size of the file) and the transcript `<details>` in `index.html`.
+
+**When sign-up changes**: only the last scene ("Request access") has to be re-made. Update the transcript text in the page to match the new voiceover (`tools/walkthrough-video/voiceover.json` is the source; the page has one paragraph per scene, word for word).
+
+Check: `NODE_PATH=tools/landing-screenshots/node_modules node tools/app-checks/landing-video-check.js`.
+
 ## Kill switch and rollback
 
 * Set `LANDING_ENABLED: false` in `lp/config.js`: `/` immediately redirects everyone to `/app`.

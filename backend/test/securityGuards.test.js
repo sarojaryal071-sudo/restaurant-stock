@@ -25,8 +25,11 @@ test('GD-2 nothing sensitive is tracked right now (env files, keys, dumps, node_
   const files = git('ls-files', '-z').stdout.split('\0').filter(Boolean);
   const bad = files.filter((f) => scanner.badName(f));
   assert.deepStrictEqual(bad, []);
-  const big = files.filter((f) => fs.statSync(path.join(ROOT, f)).size > 2 * 1024 * 1024);
+  // One named exception: the landing page walkthrough video (web copy, own cap of 10 MB). Nothing else may pass 2 MB.
+  const VIDEO = 'frontend/lp/video/stock-counter-walkthrough.mp4';
+  const big = files.filter((f) => f !== VIDEO && fs.statSync(path.join(ROOT, f)).size > 2 * 1024 * 1024);
   assert.deepStrictEqual(big, [], 'files over 2 MB are tracked: ' + big.join(', '));
+  if (files.includes(VIDEO)) assert.ok(fs.statSync(path.join(ROOT, VIDEO)).size <= 10e6, 'the walkthrough video must stay <= 10 MB');
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'scan-secrets.js'), '--all'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
