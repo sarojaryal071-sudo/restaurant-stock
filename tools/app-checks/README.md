@@ -16,3 +16,7 @@ Bottom-anchored chat checks (Team chat and the platform admin thread with intern
     ADMIN_USER=<synthetic platform admin> ADMIN_PASS=<its password> node tools/app-checks/thread-check.js
 
 It refuses any DATABASE_URL that is not localhost, and only rewrites the demo restaurant's team messages. Needs the API on :3900 with `PLATFORM_ADMIN_ENABLED=true` (socket hub), the static frontend on :5500 and the demo restaurant (`backend/scripts/seed-demo-restaurant.js`).
+
+## count-field-check.js
+
+The count field on the stock screen, desktop and phone: what is typed stays as typed (`4.5`, `12.75`, `1.05`, `0.5`), a point can be added in the middle of a number, plus and minus still update the field, and undo brings the count back. It never saves.

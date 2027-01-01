@@ -405,7 +405,9 @@ function changeQty(iid, delta) {
         if (!row) return;
         const q = row.querySelector('.qty-value');
         if (q) {
-          q.value = it.qty;
+          // This also runs on every keystroke in the field itself. Writing the same number back would turn a half-typed "4."
+          // into "4" and move the cursor to the front, so "4.5" became "54": only write when the field holds another number.
+          if (q.value === '' || Number(q.value) !== Number(it.qty)) q.value = it.qty;
           q.className = 'qty-value qty-input ' + qtyClass(it.qty);
         }
 
