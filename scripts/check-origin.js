@@ -26,6 +26,19 @@ for (const f of FILES) {
     }
   });
 }
+// JSON-LD blocks (structured data): must parse, and every absolute URL in them must use the canonical origin.
+{
+  const html = fs.readFileSync(path.join(FE, 'index.html'), 'utf8');
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  blocks.forEach((b, n) => {
+    let data; try { data = JSON.parse(b[1]); } catch (e) { problems.push(`index.html: JSON-LD block ${n + 1} is not valid JSON`); return; }
+    const walk = (v, key) => {
+      if (typeof v === 'string') { if (/^https?:\/\//.test(v)) { const o = (/^https?:\/\/[^/]+/.exec(v) || [''])[0]; if (!/schema\.org$/.test(o) && origin && o !== origin) problems.push(`index.html: JSON-LD ${key} uses origin ${o}, expected ${origin}`); } }
+      else if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], k);
+    };
+    walk(data, '$');
+  });
+}
 if (!ogImage) problems.push('index.html: no og:image');
 else {
   const rel = ogImage.replace(origin || '', '').replace(/^\//, '');

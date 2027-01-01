@@ -11,13 +11,14 @@ const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: tr
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
 const CLEAN = { '/': 'index.html', '/app': 'app.html' };
 const requests = [];
+const VHEAD = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')).headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]));   // the real CSP and friends, as Vercel sends them
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, BASE); requests.push(u.pathname);
   const full = path.join(ROOT, CLEAN[u.pathname] || u.pathname.slice(1));
   if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); return res.end('nf'); }
   const size = fs.statSync(full).size, type = TYPES[path.extname(full)] || 'application/octet-stream', m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  if (m) { const s = m[1] ? +m[1] : 0, e = m[2] ? +m[2] : size - 1; res.writeHead(206, { 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${s}-${e}/${size}`, 'content-length': e - s + 1 }); return fs.createReadStream(full, { start: s, end: e }).pipe(res); }
-  res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(full).pipe(res);
+  if (m) { const s = m[1] ? +m[1] : 0, e = m[2] ? +m[2] : size - 1; res.writeHead(206, { ...VHEAD, 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${s}-${e}/${size}`, 'content-length': e - s + 1 }); return fs.createReadStream(full, { start: s, end: e }).pipe(res); }
+  res.writeHead(200, { ...VHEAD, 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(full).pipe(res);
 });
 let fails = 0, total = 0;
 const ok = (n, c, x) => { total++; if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x !== undefined ? '  [' + x + ']' : '')); };
@@ -35,6 +36,17 @@ const MP4 = path.join(ROOT, 'lp/video/stock-counter-walkthrough.mp4'), POSTER = 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   ok('no <track> element and no autoplay/loop/muted on the video', !/<track/i.test(html) && !/<video[^>]*(autoplay|loop|muted)/i.test(html));
   const vo = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/walkthrough-video/voiceover.json'), 'utf8'));
+  // ---- JSON-LD (VideoObject) ----
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  let ld = null; try { ld = blocks.map((b) => JSON.parse(b[1])); } catch (e) { /* reported below */ }
+  ok('JSON-LD: exactly one block, valid JSON, exactly one VideoObject', !!ld && blocks.length === 1 && ld.filter((d) => d['@type'] === 'VideoObject').length === 1);
+  const L = (ld && ld[0]) || {}, origin = /CANONICAL_ORIGIN:\s*'([^']*)'/.exec(fs.readFileSync(path.join(ROOT, 'lp/config.js'), 'utf8'))[1];
+  const iso = /^PT(?:(\d+)M)?(?:(\d+)S)?$/.exec(L.duration || ''), isoSec = iso ? (+iso[1] || 0) * 60 + (+iso[2] || 0) : -1;
+  ok('JSON-LD: @context, name, inLanguage, uploadDate', L['@context'] === 'https://schema.org' && L.name === 'Stock Counter walkthrough' && L.inLanguage === 'en' && L.uploadDate === '2027-01-01');
+  ok('JSON-LD: duration equals the real file (+-1 s)', Math.abs(isoSec - dur) <= 1, L.duration + ' vs ' + dur);
+  ok('JSON-LD: absolute URLs on the canonical origin, pointing at the real files', L.contentUrl === origin + '/lp/video/stock-counter-walkthrough.mp4' && L.thumbnailUrl === origin + '/lp/img/walkthrough-poster.webp');
+  ok('JSON-LD: transcript equals voiceover.json (seven paragraphs joined by one space)', L.transcript === vo.map((s) => s.join(' ')).join(' '));
+  ok('JSON-LD: nothing beyond the allowed fields (no rating, review, price, publisher, offers)', Object.keys(L).sort().join() === ['@context', '@type', 'contentUrl', 'description', 'duration', 'inLanguage', 'name', 'thumbnailUrl', 'transcript', 'uploadDate'].sort().join());
   await new Promise((r) => server.listen(PORT, r));
   const browser = await chromium.launch();
   try {
@@ -48,6 +60,7 @@ const MP4 = path.join(ROOT, 'lp/video/stock-counter-walkthrough.mp4'), POSTER = 
       const T = 'w' + W;
       ok(`${T}: #how-it-works exists with exactly one <video preload=none>, no autoplay, poster + width/height`, await p.evaluate(() => { const s = document.getElementById('how-it-works'), v = s && s.querySelectorAll('video'); return !!s && v.length === 1 && v[0].getAttribute('preload') === 'none' && !v[0].autoplay && v[0].getAttribute('poster') === '/lp/img/walkthrough-poster.webp' && v[0].getAttribute('width') === '1920' && v[0].getAttribute('height') === '1080' && v[0].controls; }));
       ok(`${T}: the mp4 is NOT downloaded on page load; the poster is`, !requests.some((x) => x.endsWith('.mp4')) && requests.includes('/lp/img/walkthrough-poster.webp'), requests.filter((x) => /mp4|poster/.test(x)).join(','));
+      ok(`${T}: the page is served with the real CSP and it produces no console violation (JSON-LD data block is not blocked)`, await p.evaluate(async () => { const h = (await fetch('/')).headers.get('content-security-policy'); return !!h && /default-src 'self'/.test(h); }) && viol.length === 0);
       ok(`${T}: no third-party requests, no CSP/console violations`, hosts.size === 0 && viol.length === 0, [...hosts].concat(viol).join(' | '));
       ok(`${T}: no horizontal scroll`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const geo = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), pl = r('#lpPlayer'), st = r('.lp-how-steps'), no = r('.lp-how-note'), tr = r('.lp-transcript'); return { pw: pl.width, ph: pl.height, ar: pl.width / pl.height, noteAfter: no.top >= pl.bottom - 1, stepsAfter: st.top >= no.bottom - 1, trAfter: tr.top >= st.bottom - 1, inView: pl.left >= 0 && pl.right <= innerWidth }; });
@@ -55,6 +68,12 @@ const MP4 = path.join(ROOT, 'lp/video/stock-counter-walkthrough.mp4'), POSTER = 
       ok(`${T}: play button is a real <button> with the label, >= 56 px`, await p.evaluate(() => { const b = document.querySelector('#lpPlayer button.lp-play'); const r = b.getBoundingClientRect(); return b.tagName === 'BUTTON' && b.getAttribute('aria-label') === 'Play the walkthrough video' && r.width >= 56 && r.height >= 56; }));
       if (W === 390 || W === 1280) {
         ok(`${T}: text: "See how it works", the sentence, "Shown with demo data.", three steps`, await p.evaluate(() => { const s = document.getElementById('how-it-works'); const t = (q) => [...s.querySelectorAll(q)].map((e) => e.textContent.trim()); return t('h2')[0] === 'See how it works' && t('.lp-how-lead')[0] === 'Count, import your sales, see the difference.' && t('.lp-how-note')[0] === 'Shown with demo data.' && JSON.stringify(t('.lp-how-steps li')) === JSON.stringify(['1Count on your phone', '2Import your POS sales report', '3See the difference']); }));
+        if (W === 390) {
+          const vis = await p.evaluate(() => [...document.querySelectorAll('.lp-transcript p')].map((e) => e.textContent).join(' '));
+          ok(`${T}: JSON-LD transcript equals the visible transcript text`, L.transcript === vis);
+          const st = await Promise.all([L.contentUrl, L.thumbnailUrl].map((u) => p.evaluate(async (x) => (await fetch(x, { method: 'HEAD' })).status, u.replace(origin, ''))));
+          ok(`${T}: contentUrl and thumbnailUrl return 200 on the local server`, st.every((c) => c === 200), st.join(','));
+        }
         const tr = await p.evaluate(() => [...document.querySelectorAll('.lp-transcript p')].map((e) => e.textContent));
         ok(`${T}: transcript equals voiceover.json (7 scenes, word for word)`, JSON.stringify(tr) === JSON.stringify(vo.map((s) => s.join(' '))), tr.length);
         ok(`${T}: old steps section and unused tile images are gone`, !(await p.evaluate(() => !!document.querySelector('.lp-steps, .lp-step'))) && !/03-sales-import/.test(html));

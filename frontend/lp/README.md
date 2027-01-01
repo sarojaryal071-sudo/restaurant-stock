@@ -67,6 +67,8 @@ CRF 27 gave 8.9 MB at 1920x1080 (CRF 26 was 10.26 MB, too big). If a new master 
 2. If a name changes: `src` and `poster` in `index.html` (the page must work without JavaScript) and `WALKTHROUGH_VIDEO` / `WALKTHROUGH_POSTER` in `lp/config.js`. `landing.js` applies the config values only when they differ from the HTML, before anything is downloaded.
 3. The `width`/`height` on the `<video>` (real size of the file) and the transcript `<details>` in `index.html`.
 
+**Structured data.** `index.html` has one `<script type="application/ld+json">` `VideoObject` block in the head (name, description, `thumbnailUrl`, `contentUrl`, `uploadDate`, `duration`, `inLanguage`, `transcript`). It must describe only what is on the page and in the video: no ratings, reviews, prices, publisher logo or offers. When the video is replaced, update in that block: `duration` (ISO 8601 from `ffprobe`, for example `PT1M5S`), `uploadDate`, `description` and `transcript`. The transcript is the visible "Read the transcript" text joined with single spaces (no hidden text). The URLs are absolute and follow the origin (see "Moving to a custom domain").
+
 **When sign-up changes**: only the last scene ("Request access") has to be re-made. Update the transcript text in the page to match the new voiceover (`tools/walkthrough-video/voiceover.json` is the source; the page has one paragraph per scene, word for word).
 
 Check: `NODE_PATH=tools/landing-screenshots/node_modules node tools/app-checks/landing-video-check.js`.
@@ -90,6 +92,8 @@ Run `node scripts/stamp-assets.js` before every frontend commit (it also adds `?
 1. Run `node scripts/set-origin.js https://mydomain.com` (https, no path, no trailing slash). It rewrites the origin in `lp/config.js` (`CANONICAL_ORIGIN`), `index.html` (canonical, `og:url`, `og:image`, `twitter:image`), `privacy.html`, `terms.html`, `sitemap.xml`, `robots.txt` and `.well-known/security.txt`. Running it twice is harmless.
 2. Run `node scripts/check-origin.js` (CI runs it too) and `node scripts/stamp-assets.js`, then commit and push.
 3. Re-scrape the link in the Facebook Sharing Debugger (https://developers.facebook.com/tools/debug/) so Messenger and Facebook drop the cached preview of the old domain.
+
+The `VideoObject` JSON-LD block in `index.html` head (`thumbnailUrl`, `contentUrl`) is rewritten by `set-origin.js` too, and `check-origin.js` fails if it is not valid JSON or any URL in it uses another origin.
 
 `scripts/check-origin.js` fails if any static file uses an origin different from `CANONICAL_ORIGIN`, if a canonical/og/sitemap/robots URL contains "example", or if `og-image.png` is missing or not 1200x630.
 
