@@ -24,3 +24,7 @@ dump*.sql
 *_dump.sql
 backup*.sql
 tools/app-checks/shots/
+
+# Walkthrough video (tools/walkthrough-video): the voice files, recordings and finished film stay out of git
+tools/walkthrough-video/audio/
+tools/walkthrough-video/work/

@@ -1,0 +1,10 @@
+{
+  "fps": 30, "width": 1920, "height": 1080,
+  "leadIn": 0.5, "tail": 0.7, "overlap": 0.6, "endHold": 0,
+  "captionFade": 0.15,
+  "transitions": ["dissolve", "whip", "hairline", "sweep", "dissolve", "crossfade"],
+  "title": "Stock Counter", "tagline": "Every bottle accounted for.", "endLine": "Access by request",
+  "tillLabel": "Your till system's sales report",
+  "crf": 20, "preset": "veryfast",
+  "audio": { "targetLufs": -16, "truePeakDb": -1.5, "sfxUnderVoiceDb": 12, "roomUnderVoiceDb": 27, "duckSfxDb": 4, "musicGainDb": -20, "duckMusicDb": 6, "musicFadeIn": 1.5, "musicFadeOut": 2.5 }
+}
