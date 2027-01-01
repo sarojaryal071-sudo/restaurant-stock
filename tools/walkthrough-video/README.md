@@ -12,6 +12,8 @@ tools/walkthrough-video/render.sh
 
 The film, captions, poster, contact sheet and sound stems land in `tools/walkthrough-video/work/out/` (also ignored by git).
 
+The finished poster (1920x1080) is kept in git as [`stock-counter-poster.png`](stock-counter-poster.png). A rebuild writes its own copy to `work/out/` and does not change this one.
+
 ## Add music
 
 ```bash
